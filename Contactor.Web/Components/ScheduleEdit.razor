@@ -8,6 +8,8 @@
 @using Contactor.Web.Features.Relays
 @using Contactor.Web.Features.Schedules
 @using Contactor.Web.Persistence
+@using Microsoft.Data.Sqlite
+@using Microsoft.EntityFrameworkCore
 @inject SchedulesHandler Schedules
 @inject RelaySettingsHandler Relays
 @inject GroupsHandler Groups
@@ -15,6 +17,7 @@
 @inject LocationHandler Location
 @inject LocalClock Clock
 @inject NavigationManager Navigation
+@inject ILogger<ScheduleEdit> Log
 
 <PageTitle>@(Texts["Common.PageTitle", Texts[IsNew ? "Common.Screen.NewSchedule" : "Common.Screen.EditSchedule"]])</PageTitle>
 
@@ -422,7 +425,24 @@
                     return;
                 }
 
-                _error = await Location.SaveAsync(picked, _user.Email, CancellationToken.None);
+                // A schedule that would be refused doesn't change the location for everyone.
+                _error = Schedules.Validate(_days, OnSide, OffSide);
+                if (_error is not null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _error = await Location.SaveAsync(picked, _user.Email, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+                {
+                    // Left to the page's connection, it would end it: nothing is saved, with a word about it.
+                    Log.LogError(ex, "The location couldn't be saved");
+                    _error = Texts["Location.NotSaved"];
+                }
+
                 if (_error is not null)
                 {
                     return;
