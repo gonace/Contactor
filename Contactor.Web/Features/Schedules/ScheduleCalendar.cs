@@ -17,10 +17,11 @@ public sealed record ScheduleWindow(int ScheduleId, int? RelayId, int? GroupId, 
 /// midnight. Daylight saving: a local time that doesn't exist (02:30 on the spring change) moves to the first valid
 /// minute after it, and one that exists twice (02:30 on the autumn change) counts once, at its first occurrence.
 /// A side that follows the sun (Issue #652) takes that day's sunrise or sunset at the location, moved by its offset.
-/// When both sides are times of day, an off time not after the on time is the next day. When one follows the sun: an off
-/// after the on the same day is that day; else an off that comes after the on in the schedule's shape (sunrise counted
-/// as 06:00 and sunset as 18:00, with the offsets) is the next day, e.g. sunset to sunrise or sunset to 01:00; else the
-/// day is skipped, e.g. sunset to 22:00 in June, when the sun sets after 22:00. A day without the sun's time (polar day
+/// When both sides are times of day, an off time not after the on time is the next day. When both follow the sun, the
+/// schedule's shape alone decides (sunrise counted as 06:00 and sunset as 18:00, with the offsets): sunset to sunrise is
+/// the next day, sunrise to sunset the same day, and the day is skipped when the off doesn't come after the on. When one
+/// follows the sun: an off after the on the same day is that day; else an off that comes after the on in the shape is
+/// the next day, e.g. sunset to 01:00; else the day is skipped, e.g. sunset to 22:00 in June, when the sun sets after 22:00. A day without the sun's time (polar day
 /// or night), or without a location, is skipped too.
 /// </summary>
 public static class ScheduleCalendar
@@ -108,17 +109,26 @@ public static class ScheduleCalendar
             return (null, null);
         }
 
-        if (At(day, schedule.OffKind, schedule.OffTime, schedule.OffOffsetMinutes, zone, location) is { } sameDay && sameDay > onUtc)
+        var on = ScheduleSide.OnOf(schedule);
+        var off = ScheduleSide.OffOf(schedule);
+        var overnight = ScheduleSide.OffIsNextDay(on, off);
+        var sameDay = At(day, off.Kind, off.Time, off.OffsetMinutes, zone, location);
+        var nextDay = overnight ? At(day.AddDays(1), off.Kind, off.Time, off.OffsetMinutes, zone, location) : null;
+
+        // Both sides follow the sun: the shape decides, so "2 h before sunset to 2 h after sunrise" stays a night's
+        // run on the shortest days far north, when the off would come after the on the same day.
+        if (on.FollowsTheSun && off.FollowsTheSun)
+        {
+            var end = overnight ? nextDay : sameDay;
+            return end > onUtc ? (onUtc, end) : (null, null);
+        }
+
+        if (sameDay > onUtc)
         {
             return (onUtc, sameDay);
         }
 
-        if (ScheduleSide.OffIsNextDay(ScheduleSide.OnOf(schedule), ScheduleSide.OffOf(schedule)) && At(day.AddDays(1), schedule.OffKind, schedule.OffTime, schedule.OffOffsetMinutes, zone, location) is { } nextDay)
-        {
-            return (onUtc, nextDay);
-        }
-
-        return (null, null);
+        return nextDay > onUtc ? (onUtc, nextDay) : (null, null);
     }
 
     /// <summary>When a side is on <paramref name="day"/>, in UTC: its time of day, or the sun's time moved by the

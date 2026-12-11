@@ -75,6 +75,20 @@ public sealed class SunScheduleTests
             Schedule(ScheduleSide.Sun(ScheduleTimeKind.Sunset), ScheduleSide.At(new TimeOnly(22, 0))), june, Stockholm, InStockholm));
     }
 
+    // Luleå on the shortest day: 2 h after sunrise comes before 2 h before sunset, yet the shape says overnight.
+    [Fact]
+    public void Should_KeepANightsRun_WhenBothSidesFollowTheSun_OnTheShortestDays()
+    {
+        var lulea = new AppLocation(null, 65.58, 22.16);
+        var day = new DateOnly(2026, 12, 21);
+        var schedule = Schedule(ScheduleSide.Sun(ScheduleTimeKind.Sunset, -120), ScheduleSide.Sun(ScheduleTimeKind.Sunrise, 120));
+        var sunset = SunCalculator.Sunset(day, lulea.Latitude, lulea.Longitude, Stockholm)!.Value;
+        var sunriseNext = SunCalculator.Sunrise(day.AddDays(1), lulea.Latitude, lulea.Longitude, Stockholm)!.Value;
+
+        Assert.True(SunCalculator.Sunrise(day, lulea.Latitude, lulea.Longitude, Stockholm)!.Value.AddMinutes(120) > sunset.AddMinutes(-120));
+        Assert.Equal((sunset.AddMinutes(-120), sunriseNext.AddMinutes(120)), ScheduleCalendar.Run(schedule, day, Stockholm, lulea));
+    }
+
     [Fact]
     public void Should_SkipTheDay_WithoutTheSunsTimeOrALocation()
     {
