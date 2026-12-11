@@ -50,6 +50,7 @@ public sealed class RelayStatusText
     /// <param name="offSinceLocal">When it was last turned off, or null if that isn't in the log.</param>
     /// <param name="turnedOffBy">Who turned it off, in words: "you", a name, "schedule", "auto-off" or "outside the app".</param>
     /// <param name="nextScheduleOnLocal">When a schedule next turns it on (within 24 h), or null.</param>
+    /// <param name="scheduleSkippedToday">A schedule that follows the sun has no run today.</param>
     public string For(
         bool isOn,
         DateTime? onSinceLocal,
@@ -58,7 +59,8 @@ public sealed class RelayStatusText
         DateTime nowLocal,
         DateTime? offSinceLocal = null,
         string? turnedOffBy = null,
-        DateTime? nextScheduleOnLocal = null)
+        DateTime? nextScheduleOnLocal = null,
+        bool scheduleSkippedToday = false)
     {
         if (!isOn)
         {
@@ -66,6 +68,11 @@ public sealed class RelayStatusText
             if (nextScheduleOnLocal is not null)
             {
                 return _texts["Relays.Status.ScheduleOn", When(nextScheduleOnLocal.Value, nowLocal)];
+            }
+
+            if (scheduleSkippedToday)
+            {
+                return _texts["Relays.Status.ScheduleSkipped"];
             }
 
             if (offSinceLocal is null)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Contactor.Web.Features.Languages;
+using Contactor.Web.Features.Relays;
 using Contactor.Web.Persistence;
 using Contactor.Web.Resources;
 using Microsoft.EntityFrameworkCore;
@@ -20,15 +21,19 @@ public sealed partial class LocationHandler
     private readonly LocalClock _clock;
     private readonly IStringLocalizer<Texts> _texts;
     private readonly ILogger<LocationHandler> _log;
+    private readonly RelayChanges? _relayChanges;
 
+    // RelayChanges is optional: the relay screens' status lines read the sun's times again on a change of location.
     public LocationHandler(
         IDbContextFactory<ContactorDbContext> dbFactory,
         CityIndex cities,
         AppLanguage language,
         LocalClock clock,
         IStringLocalizer<Texts> texts,
-        ILogger<LocationHandler> log)
+        ILogger<LocationHandler> log,
+        RelayChanges? relayChanges = null)
     {
+        _relayChanges = relayChanges;
         _dbFactory = dbFactory;
         _cities = cities;
         _language = language;
@@ -44,6 +49,20 @@ public sealed partial class LocationHandler
     public async Task<AppLocation?> GetAsync(CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await ReadAsync(db, cancellationToken);
+    }
+
+    /// <summary>How many schedules follow sunrise or sunset: a change of location moves their times.</summary>
+    public async Task<int> CountSunSchedulesAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Schedules.CountAsync(s => s.OnKind != ScheduleTimeKind.Time || s.OffKind != ScheduleTimeKind.Time, cancellationToken);
+    }
+
+    /// <summary>The saved location in <paramref name="db"/>, or null: for the scheduler, in its own read.</summary>
+    public static async Task<AppLocation?> ReadAsync(ContactorDbContext db, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
         var saved = await db.Installations.AsNoTracking()
             .Select(i => new { i.LocationCityId, i.Latitude, i.Longitude })
             .SingleOrDefaultAsync(cancellationToken);
@@ -97,6 +116,7 @@ public sealed partial class LocationHandler
         await db.SaveChangesAsync(cancellationToken);
         LogChanged(location.CityId is null ? "coordinates" : "a city");
         Changed?.Invoke(this, EventArgs.Empty);
+        _relayChanges?.Notify();
         return null;
     }
 
@@ -110,6 +130,13 @@ public sealed partial class LocationHandler
         return location.CityId is { } id && _cities.Find(id) is { } city
             ? _cities.Label(city, _language.Current.Code)
             : Coordinates(location);
+    }
+
+    /// <summary>The city's name alone, "Göteborg", or null for coordinates: for "Sunset in Göteborg today 14:48".</summary>
+    public string? CityName(AppLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        return location.CityId is { } id && _cities.Find(id) is { } city ? CityIndex.Name(city, _language.Current.Code) : null;
     }
 
     /// <summary>"59.3293° N, 18.0686° E", in the language's number format.</summary>

@@ -604,10 +604,22 @@ namespace Contactor.Web.Persistence.Migrations
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("OffKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("OffOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("OffTime")
                         .IsRequired()
                         .HasMaxLength(5)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("OnKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("OnOffsetMinutes")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("OnTime")
                         .IsRequired()
@@ -626,6 +638,8 @@ namespace Contactor.Web.Persistence.Migrations
                     b.ToTable("Schedule", null, t =>
                         {
                             t.HasCheckConstraint("CK_Schedule_Days", "\"Days\" BETWEEN 1 AND 127");
+
+                            t.HasCheckConstraint("CK_Schedule_Sun", "\"OnKind\" IN (0, 1, 2) AND \"OffKind\" IN (0, 1, 2) AND \"OnOffsetMinutes\" BETWEEN -120 AND 120 AND \"OffOffsetMinutes\" BETWEEN -120 AND 120 AND (\"OnKind\" <> 0 OR \"OnOffsetMinutes\" = 0) AND (\"OffKind\" <> 0 OR \"OffOffsetMinutes\" = 0)");
 
                             t.HasCheckConstraint("CK_Schedule_Target", "(\"RelayId\" IS NULL) <> (\"GroupId\" IS NULL)");
                         });

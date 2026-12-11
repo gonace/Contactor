@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Contactor.Boards;
 using Contactor.Web.Features.Boards;
+using Contactor.Web.Features.Location;
 using Contactor.Web.Features.Relays;
 using Contactor.Web.Persistence;
 using Contactor.Web.Resources;
@@ -12,9 +13,26 @@ namespace Contactor.Web.Features.Schedules;
 
 /// <summary>
 /// A schedule as the screens show and edit it; <see cref="Id"/> is 0 for a new one. It is a relay's
-/// (<see cref="RelayId"/>) or a group's (<see cref="GroupId"/>).
+/// (<see cref="RelayId"/>) or a group's (<see cref="GroupId"/>). A side may follow the sun (Issue #652): its kind and
+/// offset; its time is then not used.
 /// </summary>
-public sealed record ScheduleModel(int Id, int? RelayId, ScheduleDays Days, TimeOnly OnTime, TimeOnly OffTime, bool IsEnabled, int? GroupId = null);
+public sealed record ScheduleModel(
+    int Id,
+    int? RelayId,
+    ScheduleDays Days,
+    TimeOnly OnTime,
+    TimeOnly OffTime,
+    bool IsEnabled,
+    int? GroupId = null,
+    ScheduleTimeKind OnKind = ScheduleTimeKind.Time,
+    int OnOffsetMinutes = 0,
+    ScheduleTimeKind OffKind = ScheduleTimeKind.Time,
+    int OffOffsetMinutes = 0)
+{
+    public ScheduleSide On => new(OnKind, OnTime, OnOffsetMinutes);
+
+    public ScheduleSide Off => new(OffKind, OffTime, OffOffsetMinutes);
+}
 
 /// <summary>
 /// Creates, changes, pauses and deletes schedules, and logs each change with who made it.
@@ -56,7 +74,7 @@ public sealed class SchedulesHandler
         return [.. schedules
             .Select(ToModel)
             .OrderBy(s => FirstDayIndex(s.Days))
-            .ThenBy(s => s.OnTime)];
+            .ThenBy(s => s.On.InShape)];
     }
 
     public async Task<ScheduleModel?> GetAsync(int id, CancellationToken cancellationToken)
@@ -69,12 +87,23 @@ public sealed class SchedulesHandler
     /// <summary>Checks a schedule before it is saved; null when it is fine, otherwise the message to show.</summary>
     public string? Validate(ScheduleDays days, TimeOnly onTime, TimeOnly offTime)
     {
+        return Validate(days, ScheduleSide.At(onTime), ScheduleSide.At(offTime));
+    }
+
+    /// <summary>Checks a schedule whose sides may follow the sun; null when it is fine, otherwise the message to show.</summary>
+    public string? Validate(ScheduleDays days, ScheduleSide on, ScheduleSide off)
+    {
         if ((days & ScheduleDays.All) == ScheduleDays.None || (days & ~ScheduleDays.All) != ScheduleDays.None)
         {
             return _texts["Schedules.Save.NoDay"];
         }
 
-        return onTime == offTime ? _texts["Schedules.Save.SameTime"].Value : null;
+        if (!on.IsValid || !off.IsValid)
+        {
+            return _texts["Schedules.Save.BadTime"];
+        }
+
+        return on.SameAs(off) ? _texts["Schedules.Save.SameTime"].Value : null;
     }
 
     /// <summary>Adds a schedule (Id 0) or changes one. Returns null when saved, otherwise the message to show.</summary>
@@ -82,14 +111,21 @@ public sealed class SchedulesHandler
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
-        var onTime = WholeMinute(model.OnTime);
-        var offTime = WholeMinute(model.OffTime);
-        if (Validate(model.Days, onTime, offTime) is { } error)
+        var on = model.On with { Time = WholeMinute(model.OnTime) };
+        var off = model.Off with { Time = WholeMinute(model.OffTime) };
+        if (Validate(model.Days, on, off) is { } error)
         {
             return error;
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        // The sun's times need the location; the screen asks for it first.
+        if ((on.FollowsTheSun || off.FollowsTheSun) && await LocationHandler.ReadAsync(db, cancellationToken) is null)
+        {
+            return _texts["Schedules.Save.NoLocation"];
+        }
+
         Schedule schedule;
         string action;
         if (model.Id == 0)
@@ -134,7 +170,7 @@ public sealed class SchedulesHandler
                 return _texts["Schedules.Missing"];
             }
 
-            if (existing.Days == model.Days && existing.OnTime == onTime && existing.OffTime == offTime)
+            if (existing.Days == model.Days && ScheduleSide.OnOf(existing) == on && ScheduleSide.OffOf(existing) == off)
             {
                 return null;
             }
@@ -144,8 +180,12 @@ public sealed class SchedulesHandler
         }
 
         schedule.Days = model.Days;
-        schedule.OnTime = onTime;
-        schedule.OffTime = offTime;
+        schedule.OnTime = on.Time;
+        schedule.OffTime = off.Time;
+        schedule.OnKind = on.Kind;
+        schedule.OnOffsetMinutes = on.OffsetMinutes;
+        schedule.OffKind = off.Kind;
+        schedule.OffOffsetMinutes = off.OffsetMinutes;
         await LogAsync(db, schedule, userEmail, action, enabled: null, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         _changes.Notify();
@@ -206,8 +246,8 @@ public sealed class SchedulesHandler
             Action = action,
             Details = JsonSerializer.Serialize(new ScheduleDetails(
                 (int)schedule.Days,
-                ScheduleText.Time(schedule.OnTime),
-                ScheduleText.Time(schedule.OffTime),
+                ScheduleSide.OnOf(schedule).Code,
+                ScheduleSide.OffOf(schedule).Code,
                 enabled)),
         });
     }
@@ -233,14 +273,25 @@ public sealed class SchedulesHandler
 
     private static ScheduleModel ToModel(Schedule schedule)
     {
-        return new ScheduleModel(schedule.Id, schedule.RelayId, schedule.Days, schedule.OnTime, schedule.OffTime, schedule.IsEnabled, schedule.GroupId);
+        return new ScheduleModel(
+            schedule.Id,
+            schedule.RelayId,
+            schedule.Days,
+            schedule.OnTime,
+            schedule.OffTime,
+            schedule.IsEnabled,
+            schedule.GroupId,
+            schedule.OnKind,
+            schedule.OnOffsetMinutes,
+            schedule.OffKind,
+            schedule.OffOffsetMinutes);
     }
 }
 
 /// <summary>The Details of a schedule event, so the log can say which schedule it was even after it is deleted.</summary>
 /// <param name="Days">The <see cref="ScheduleDays"/> mask.</param>
-/// <param name="On">"HH:mm".</param>
-/// <param name="Off">"HH:mm".</param>
+/// <param name="On">"HH:mm", or the sun's time as <see cref="ScheduleSide.Code"/> ("sunset-30").</param>
+/// <param name="Off">The same for the off.</param>
 /// <param name="Enabled">Set when the schedule was paused (false) or resumed (true).</param>
 public sealed record ScheduleDetails(
     [property: JsonPropertyName("days")] int Days,

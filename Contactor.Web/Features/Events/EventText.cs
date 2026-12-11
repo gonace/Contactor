@@ -552,16 +552,14 @@ public sealed class EventText
     private string WithSchedule(string key, string fallbackKey, string? details)
     {
         var days = Number(details, "days");
-        var on = Text(details, "on");
-        var off = Text(details, "off");
         if (days is not (> 0 and <= (int)ScheduleDays.All)
-            || !TimeOnly.TryParseExact(on, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var onTime)
-            || !TimeOnly.TryParseExact(off, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var offTime))
+            || ScheduleSide.Parse(Text(details, "on")) is not { } on
+            || ScheduleSide.Parse(Text(details, "off")) is not { } off)
         {
             return Line(fallbackKey);
         }
 
-        return Line(key, _schedules.Inline((ScheduleDays)days.Value, onTime, offTime));
+        return Line(key, _schedules.Inline((ScheduleDays)days.Value, on, off));
     }
 
     // The line of an event: the text of key with "{0}" kept where the name goes, and the values after it. A value's own

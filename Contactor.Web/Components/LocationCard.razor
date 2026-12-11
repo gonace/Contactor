@@ -1,9 +1,11 @@
 @using Contactor.Web.Features.Identity
 @using Contactor.Web.Features.Location
+@using Contactor.Web.Features.Schedules
 @using Microsoft.Data.Sqlite
 @using Microsoft.EntityFrameworkCore
 @inject LocationHandler Location
 @inject CurrentUser CurrentUser
+@inject LocalClock Clock
 @inject ILogger<LocationCard> Log
 
 @* Settings → "Location" (Issue #652): the installation's one location for sunrise and sunset. A city picked or
@@ -15,9 +17,15 @@
     @if (_picked is { } picked)
     {
         <p class="place">@Location.Label(picked)</p>
+        <p class="sun">@SunToday(picked)</p>
         @if (Location.IsInOtherTimeZone(picked))
         {
             <p class="note">@Texts["Location.OtherTimeZone"]</p>
+        }
+
+        @if (_saved is not null && _sunSchedules > 0)
+        {
+            <p class="note">@(_sunSchedules == 1 ? Texts["Location.MovesOne"] : Texts["Location.Moves", _sunSchedules])</p>
         }
 
         @if (_message is not null)
@@ -33,6 +41,7 @@
     else if (_saved is { } saved && !_changing)
     {
         <p class="place">@Location.Label(saved)</p>
+        <p class="sun">@SunToday(saved)</p>
         @if (Location.IsInOtherTimeZone(saved))
         {
             <p class="note">@Texts["Location.OtherTimeZone"]</p>
@@ -67,11 +76,24 @@
     private bool _changing;
     private bool _busy;
     private string? _message;
+    private int _sunSchedules;
 
     protected override async Task OnInitializedAsync()
     {
         _user = await CurrentUser.GetAsync();
         _saved = await Location.GetAsync(CancellationToken.None);
+        _sunSchedules = await Location.CountSunSchedulesAsync(CancellationToken.None);
+    }
+
+    // "Today: sunrise 08:34, sunset 14:48", in the app's time.
+    private string SunToday(AppLocation location)
+    {
+        var today = DateOnly.FromDateTime(Clock.Now);
+        string Local(DateTime? utc) => utc is { } at ? ScheduleText.Time(TimeOnly.FromDateTime(Clock.ToLocal(at))) : Texts["Location.SunNone"];
+        return Texts[
+            "Location.SunToday",
+            Local(SunCalculator.Sunrise(today, location.Latitude, location.Longitude, Clock.Zone)),
+            Local(SunCalculator.Sunset(today, location.Latitude, location.Longitude, Clock.Zone))];
     }
 
     private void Pick(AppLocation location)

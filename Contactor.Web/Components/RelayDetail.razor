@@ -165,12 +165,12 @@
                         <div class="schedule" @key="schedule.Id">
                             <a href="schedule/@schedule.Id" class="schedule-text">
                                 <span class="schedule-days">@ScheduleText.ShortDays(schedule.Days)</span>
-                                <span class="schedule-times">@ScheduleText.Times(schedule.OnTime, schedule.OffTime)</span>
+                                <span class="schedule-times">@ScheduleText.Times(schedule.On, schedule.Off)</span>
                             </a>
                             <button type="button"
                                     class="schedule-toggle"
                                     aria-pressed="@(schedule.IsEnabled ? "true" : "false")"
-                                    aria-label="@($"{ScheduleText.ShortDays(schedule.Days)} {ScheduleText.Times(schedule.OnTime, schedule.OffTime)}")"
+                                    aria-label="@($"{ScheduleText.ShortDays(schedule.Days)} {ScheduleText.Times(schedule.On, schedule.Off)}")"
                                     disabled="@_busy"
                                     @onclick="() => SetEnabledAsync(schedule)">@Texts[schedule.IsEnabled ? "Common.Schedule.Active" : "Common.Schedule.Paused"]</button>
                         </div>

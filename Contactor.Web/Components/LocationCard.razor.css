@@ -26,6 +26,12 @@ h2 {
     font-weight: 600;
 }
 
+.sun {
+    margin: -6px 0 0;
+    font-size: 14px;
+    color: var(--muted);
+}
+
 .place.none {
     font-weight: 400;
     color: var(--muted);

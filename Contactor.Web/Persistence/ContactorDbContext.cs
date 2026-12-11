@@ -188,6 +188,13 @@ public sealed class ContactorDbContext : DbContext
 
             // A schedule switches a relay or a group, never both and never neither.
             t.HasCheckConstraint("CK_Schedule_Target", "(\"RelayId\" IS NULL) <> (\"GroupId\" IS NULL)");
+
+            // A side follows a time of day, sunrise or sunset (Issue #652); only the sun's time is moved, by at most 2 h.
+            t.HasCheckConstraint(
+                "CK_Schedule_Sun",
+                "\"OnKind\" IN (0, 1, 2) AND \"OffKind\" IN (0, 1, 2)"
+                + " AND \"OnOffsetMinutes\" BETWEEN -120 AND 120 AND \"OffOffsetMinutes\" BETWEEN -120 AND 120"
+                + " AND (\"OnKind\" <> 0 OR \"OnOffsetMinutes\" = 0) AND (\"OffKind\" <> 0 OR \"OffOffsetMinutes\" = 0)");
         });
         schedule.Property(s => s.CreatedBy).HasMaxLength(User.EmailMaxLength);
         schedule.HasIndex(s => s.RelayId);
