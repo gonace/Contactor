@@ -5,8 +5,8 @@ using System.Text;
 namespace Contactor.Web.Features.Location;
 
 /// <summary>
-/// The app's list of cities, for the location of sunrise and sunset (Issue #652): every city with more than 15,000
-/// people, from GeoNames (CC BY 4.0), in the file <c>cities.tsv.gz</c> that <c>scripts/cities/make.mjs</c> makes. It is
+/// The app's list of cities, for the location of sunrise and sunset (Issue #652): the cities with more than 15,000
+/// people and the capitals, from GeoNames (CC BY 4.0), in the file <c>cities.tsv.gz</c> that <c>scripts/cities/make.mjs</c> makes. It is
 /// part of the app, so a search sends nothing out. Read once, the first time it is needed, and kept.
 /// </summary>
 public sealed class CityIndex

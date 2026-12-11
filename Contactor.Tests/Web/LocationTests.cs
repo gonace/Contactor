@@ -53,6 +53,19 @@ public sealed class LocationTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Should_WarnAboutAnotherTime_OnlyForACityThatKeepsOne()
+    {
+        // The app keeps Stockholm's time. Copenhagen keeps the same today, though its zone's history differs.
+        AppLocation In(string name) => AppLocation.Of(Cities.Search(name)[0]);
+
+        Assert.False(Handler.IsInOtherTimeZone(In("Stockholm")));
+        Assert.False(Handler.IsInOtherTimeZone(In("Copenhagen")));
+        Assert.True(Handler.IsInOtherTimeZone(In("Helsinki")));
+        Assert.True(Handler.IsInOtherTimeZone(In("New York")));
+        Assert.False(Handler.IsInOtherTimeZone(new AppLocation(null, 59.3, 18.1)));
+    }
+
+    [Fact]
     public async Task Should_SaveTheLocationForEveryone_AndLogEachChange()
     {
         var stockholm = AppLocation.Of(Cities.Find(Stockholm)!);

@@ -1,5 +1,5 @@
-// Makes the app's list of cities for the location of sunrise and sunset (Issue #652): every city with more than 15,000
-// people, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its region and
+// Makes the app's list of cities for the location of sunrise and sunset (Issue #652): the cities with more than 15,000
+// people and the capitals, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its region and
 // country, its coordinates and its time zone. Needs Node 20 or later and `unzip`. Run from the repository root:
 //
 //   node scripts/cities/make.mjs

@@ -126,7 +126,8 @@ public sealed partial class LocationHandler
 
     /// <summary>
     /// Whether the city keeps another time than the app's <c>TimeZone</c> setting: sunrise and sunset are then shown in
-    /// the app's time, which isn't the city's. False for coordinates, whose zone the app doesn't know.
+    /// the app's time, which isn't the city's. It compares the time both keep each day of the coming year. False for
+    /// coordinates, whose zone the app doesn't know.
     /// </summary>
     public bool IsInOtherTimeZone(AppLocation location)
     {
@@ -143,7 +144,20 @@ public sealed partial class LocationHandler
 
         try
         {
-            return !TimeZoneInfo.FindSystemTimeZoneById(city.TimeZone).HasSameRules(_clock.Zone);
+            // The time the zones keep over the coming year, not HasSameRules: that compares their whole history, so
+            // Copenhagen and Stockholm would differ, and it differs between Linux and Windows.
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(city.TimeZone);
+            var now = _clock.UtcNow;
+            for (var day = 0; day <= 366; day++)
+            {
+                var moment = now.AddDays(day);
+                if (zone.GetUtcOffset(moment) != _clock.Zone.GetUtcOffset(moment))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
         {
