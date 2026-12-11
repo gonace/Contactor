@@ -863,6 +863,12 @@
   <data name="Events.List.And" xml:space="preserve">
     <value> och </value>
   </data>
+  <data name="Events.Location.ChangedFrom" xml:space="preserve">
+    <value>{0} ändrade platsen från {1} till {2}</value>
+  </data>
+  <data name="Events.Location.Set" xml:space="preserve">
+    <value>{0} satte platsen till {1}</value>
+  </data>
   <data name="Events.More" xml:space="preserve">
     <value>Visa fler</value>
   </data>
@@ -1732,6 +1738,78 @@
   </data>
   <data name="Inputs.WhyUnknownLabel" xml:space="preserve">
     <value>Varför är tiden okänd?</value>
+  </data>
+  <data name="Location.Change" xml:space="preserve">
+    <value>Ändra platsen</value>
+  </data>
+  <data name="Location.City" xml:space="preserve">
+    <value>Stad</value>
+  </data>
+  <data name="Location.CityMissing" xml:space="preserve">
+    <value>Den staden finns inte längre i listan. Välj den igen.</value>
+  </data>
+  <data name="Location.Coordinates.Hint" xml:space="preserve">
+    <value>I grader, t.ex. 59,33 och 18,07. Söder och väster är negativa.</value>
+  </data>
+  <data name="Location.Coordinates.NotNumber" xml:space="preserve">
+    <value>Skriv båda som tal, t.ex. 59,33.</value>
+  </data>
+  <data name="Location.Coordinates.OutOfRange" xml:space="preserve">
+    <value>Latituden går från −90 till 90 och longituden från −180 till 180.</value>
+  </data>
+  <data name="Location.Coordinates.Text" xml:space="preserve">
+    <value>{0}° {1}, {2}° {3}</value>
+  </data>
+  <data name="Location.Coordinates.Use" xml:space="preserve">
+    <value>Använd koordinaterna</value>
+  </data>
+  <data name="Location.East" xml:space="preserve">
+    <value>Ö</value>
+  </data>
+  <data name="Location.Hint" xml:space="preserve">
+    <value>För scheman som följer soluppgång eller solnedgång. En plats för hela appen.</value>
+  </data>
+  <data name="Location.Latitude" xml:space="preserve">
+    <value>Latitud</value>
+  </data>
+  <data name="Location.Longitude" xml:space="preserve">
+    <value>Longitud</value>
+  </data>
+  <data name="Location.None" xml:space="preserve">
+    <value>Ingen plats vald än.</value>
+  </data>
+  <data name="Location.North" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="Location.NotSaved" xml:space="preserve">
+    <value>Platsen kunde inte sparas. Försök igen.</value>
+  </data>
+  <data name="Location.OtherTimeZone" xml:space="preserve">
+    <value>Den här platsen har en annan tid än appen. Soluppgång och solnedgång visas i appens tid.</value>
+  </data>
+  <data name="Location.Search.NoMatch" xml:space="preserve">
+    <value>Ingen stad med det namnet. Prova en annan stavning eller ange koordinater.</value>
+  </data>
+  <data name="Location.Search.Placeholder" xml:space="preserve">
+    <value>Börja skriva en stad</value>
+  </data>
+  <data name="Location.Search.Suggestions" xml:space="preserve">
+    <value>Städer</value>
+  </data>
+  <data name="Location.South" xml:space="preserve">
+    <value>S</value>
+  </data>
+  <data name="Location.Title" xml:space="preserve">
+    <value>Plats</value>
+  </data>
+  <data name="Location.UseCity" xml:space="preserve">
+    <value>Sök efter en stad i stället</value>
+  </data>
+  <data name="Location.UseCoordinates" xml:space="preserve">
+    <value>Ange koordinater i stället</value>
+  </data>
+  <data name="Location.West" xml:space="preserve">
+    <value>V</value>
   </data>
   <data name="OwnRules.Also.AutoOn" xml:space="preserve">
     <value>Gör också att kortet inte längre slår på {0} igen av sig självt.</value>

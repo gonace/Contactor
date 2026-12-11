@@ -274,7 +274,18 @@ public sealed class ContactorDbContext : DbContext
 
     private static void ConfigureInstallation(EntityTypeBuilder<Installation> installation)
     {
-        installation.ToTable("Installation", t => t.HasCheckConstraint("CK_Installation_Id", $"\"Id\" = {Installation.SingletonId}"));
+        installation.ToTable("Installation", t =>
+        {
+            t.HasCheckConstraint("CK_Installation_Id", $"\"Id\" = {Installation.SingletonId}");
+
+            // A location is both coordinates or neither, each in its range; a city only with them. NOT NULL spelled
+            // out: a check whose result is NULL passes in SQLite.
+            t.HasCheckConstraint(
+                "CK_Installation_Location",
+                "(\"Latitude\" IS NULL AND \"Longitude\" IS NULL AND \"LocationCityId\" IS NULL) OR "
+                + "(\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL "
+                + "AND \"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180)");
+        });
         installation.Property(i => i.Id).ValueGeneratedNever();
         installation.Property(i => i.AccessType).HasMaxLength(Installation.MethodTypeMaxLength);
         installation.Property(i => i.SignInType).HasMaxLength(Installation.MethodTypeMaxLength);

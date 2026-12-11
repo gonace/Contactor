@@ -9,6 +9,11 @@
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <!-- The list of cities for sunrise and sunset (Features/Location, made by scripts/cities/make.mjs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Features/Location/cities.tsv.gz" LogicalName="Contactor.Web.Cities" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />

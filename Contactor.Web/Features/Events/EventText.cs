@@ -511,6 +511,9 @@ public sealed class EventText
                 ? (Line("Events.Board.RenamedFrom", oldName, Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null)
                 : (Line("Events.Board.Renamed", Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),
             EventActions.BoardRemoved => (BoardRemoved(entry.Details), null),
+            EventActions.LocationChanged => Text(entry.Details, "from") is { } fromPlace
+                ? (Line("Events.Location.ChangedFrom", fromPlace, Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null)
+                : (Line("Events.Location.Set", Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),
             EventActions.BoardAddressChanged => Text(entry.Details, "from") is { } from
                 ? (Line("Events.Board.AddressFrom", from, Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null)
                 : (Line("Events.Board.Address", Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),

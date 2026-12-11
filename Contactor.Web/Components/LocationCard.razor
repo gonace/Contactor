@@ -1,0 +1,119 @@
+@using Contactor.Web.Features.Identity
+@using Contactor.Web.Features.Location
+@using Microsoft.Data.Sqlite
+@using Microsoft.EntityFrameworkCore
+@inject LocationHandler Location
+@inject CurrentUser CurrentUser
+@inject ILogger<LocationCard> Log
+
+@* Settings → "Location" (Issue #652): the installation's one location for sunrise and sunset. A city picked or
+   coordinates typed in are shown first and saved only by "Save". *@
+<section class="card">
+    <h2>@Texts["Location.Title"]</h2>
+    <p class="hint">@Texts["Location.Hint"]</p>
+
+    @if (_picked is { } picked)
+    {
+        <p class="place">@Location.Label(picked)</p>
+        @if (Location.IsInOtherTimeZone(picked))
+        {
+            <p class="note">@Texts["Location.OtherTimeZone"]</p>
+        }
+
+        @if (_message is not null)
+        {
+            <p class="error" role="alert">@_message</p>
+        }
+
+        <div class="buttons">
+            <button type="button" class="secondary" disabled="@_busy" @onclick="Cancel">@Texts["Common.Cancel"]</button>
+            <button type="button" class="save" disabled="@(_busy || _user is null)" @onclick="SaveAsync">@Texts["Common.Save"]</button>
+        </div>
+    }
+    else if (_saved is { } saved && !_changing)
+    {
+        <p class="place">@Location.Label(saved)</p>
+        @if (Location.IsInOtherTimeZone(saved))
+        {
+            <p class="note">@Texts["Location.OtherTimeZone"]</p>
+        }
+
+        @if (_message is not null)
+        {
+            <p class="saved" role="status">@_message</p>
+        }
+
+        <button type="button" class="secondary" @onclick="() => { _changing = true; _message = null; }">@Texts["Location.Change"]</button>
+    }
+    else
+    {
+        @if (_saved is null)
+        {
+            <p class="place none">@Texts["Location.None"]</p>
+        }
+
+        <LocationSearch Id="settings-location" OnChosen="Pick" />
+        @if (_saved is not null)
+        {
+            <button type="button" class="secondary" @onclick="() => _changing = false">@Texts["Common.Cancel"]</button>
+        }
+    }
+</section>
+
+@code {
+    private SignedInUser? _user;
+    private AppLocation? _saved;
+    private AppLocation? _picked;
+    private bool _changing;
+    private bool _busy;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.GetAsync();
+        _saved = await Location.GetAsync(CancellationToken.None);
+    }
+
+    private void Pick(AppLocation location)
+    {
+        _picked = location;
+        _message = null;
+    }
+
+    private void Cancel()
+    {
+        _picked = null;
+        _message = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_user is null || _picked is not { } picked || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _message = await Location.SaveAsync(picked, _user.Email, CancellationToken.None);
+            if (_message is null)
+            {
+                _saved = picked;
+                _picked = null;
+                _changing = false;
+                _message = Texts["Common.Saved"];
+            }
+        }
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+        {
+            // Left to the page's connection, it would end it: the location stays as it was, with a word about it.
+            Log.LogError(ex, "The location couldn't be saved");
+            _message = Texts["Location.NotSaved"];
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
