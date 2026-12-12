@@ -718,6 +718,11 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             };
             request.Headers.ConnectionClose = true;
 
+            // HttpCheckPriviledgedAccess turns away a /cm request whose Referer doesn't start with the device's own
+            // name or address, one without a Referer too, unless SetOption128 is 1 (0 by default).
+            // The address the app was given is that name or address, so the request names it.
+            request.Headers.Referrer = new Uri($"http://{target}/");
+
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
             if (response.Content.Headers.ContentLength > TasmotaApi.MaxResponseBytes)
             {

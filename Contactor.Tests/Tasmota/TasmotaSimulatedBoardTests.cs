@@ -69,6 +69,25 @@ public sealed class TasmotaSimulatedBoardTests
     }
 
     [Fact]
+    public async Task Should_CloseACommand_WhoseRefererIsntTheDevice_UnlessSetOption128IsOn()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays, Password, NullLogger.Instance);
+        device.Start();
+        const string target = "/cm?user=admin&password=joker&cmnd=Power1%20On";
+
+        // HttpCheckPriviledgedAccess: no Referer, another name, or the name not right after "http://": nothing sent.
+        Assert.Equal("", await GetAsync(device.Port, target, null));
+        Assert.Equal("", await GetAsync(device.Port, target, "http://plug.example/"));
+        Assert.Equal("", await GetAsync(device.Port, target, "https://127.0.0.1/"));
+        Assert.Equal(ChannelMask.None, device.State.Relays);
+
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, target, "HTTP://LOCALHOST:8190/")));
+
+        device.AllowAnyReferer = true;
+        Assert.Equal("{\"POWER1\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=Power1%20Off", null)));
+    }
+
+    [Fact]
     public async Task Should_AskForThePassword_AsHandleHttpCommandDoes()
     {
         await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays, Password, NullLogger.Instance);
@@ -199,7 +218,13 @@ public sealed class TasmotaSimulatedBoardTests
 
     private static Task<string> GetAsync(int port, string target)
     {
-        return RawAsync(port, $"GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        return GetAsync(port, target, $"http://127.0.0.1:{port}/");
+    }
+
+    private static Task<string> GetAsync(int port, string target, string? referer)
+    {
+        var header = referer is null ? "" : $"Referer: {referer}\r\n";
+        return RawAsync(port, $"GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n{header}Connection: close\r\n\r\n");
     }
 
     private static async Task<string> RawAsync(int port, string request)

@@ -187,7 +187,7 @@ public static class TasmotaJson
             {
                 TasmotaApi.On => true,
                 TasmotaApi.Off => false,
-                _ => throw new TasmotaProtocolException($"The device names a relay's state in a way the app can't read: {TasmotaTraceText.Printable(property.Value.GetRawText())}. Its StateText1 and StateText2 must be OFF and ON."),
+                _ => throw new TasmotaProtocolException($"The device names a relay's state in a way the app can't read: {TasmotaTraceText.Shown(property.Value.GetRawText())}. Its StateText1 and StateText2 must be OFF and ON."),
             };
             if (powers.TryGetValue(relay, out var before) && before != isOn)
             {

@@ -32,7 +32,7 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | File, function | What the app takes |
 |---|---|
 | `tasmota_xdrv_driver/xdrv_01_9_webserver.ino`, the `WebServerDispatch` table and `HandleHttpCommand` | The route `cm`, for any method. A password check by `WebAuthenticate` (HTTP Basic, user `WEB_USERNAME`), else the `user` and `password` arguments; when they don't match, 401 with the JSON body `{"WARNING":"Need user=<username>&password=<password>"}`. A `cmnd` shorter than `MQTT_MAX_PACKET_SIZE` is run, and the answer, 200 and `application/json`, is every JSON message the command logged at level INFO or more important, their outer braces taken off, joined with "," and put in one pair of braces. Without `cmnd`: `{"WARNING":"Enter command cmnd="}` |
-| `xdrv_01_9_webserver.ino`, `HttpCheckPriviledgedAccess` | A request with a `Referer` header that isn't the device's own name or address is turned away unless `SetOption128` is 1. Without a `Referer`, as the app sends, it goes through. With `WebServer 1` (user level) the device answers its main page instead |
+| `xdrv_01_9_webserver.ino`, `HttpCheckPriviledgedAccess` | Unless `SetOption128` is 1 (0 by default: `DISABLE_REFERER_CHK` is commented out in `my_user_config.h`), a request is turned away when its `Referer`, in capitals, doesn't have the device's own host name or IP address at index 7, right after `http://`; a request without a `Referer` too. Turned away, nothing is sent. So the app sends `Referer: http://<the address it was given>/`, which passes when that address is the device's IP address or its own host name. With `WebServer 1` (user level) the device answers its main page instead |
 | `xdrv_01_9_webserver.ino`, `WSContentBegin`, `WSHeaderSend` | Every answer without a length (`CONTENT_LENGTH_UNKNOWN`, so chunked), with the `Server` header `Tasmota/<version> (<hardware>)` |
 | `xdrv_01_9_webserver.ino`, `HandleNotFound` | Any other path: 404, `text/plain`, a page that repeats the path, the method and every argument, the password too |
 | `tasmota_support/support_command.ino`, `CommandHandler` | The command name in capitals, its index from its last digits (1 without), the data after the spaces. A command not carried out answers `{"Command":"Error","Input":"<command>"}`, an unknown one `{"Command":"Unknown","Input":"<command>"}` |
@@ -153,4 +153,5 @@ does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnSta
 - The 401 and its body with a wrong password, with a language other than English (`D_NEED_USER_AND_PASSWORD`, `language/en_GB.h`,
   is translated), and with no password set.
 - That a `PowerOnState` changed on the device's own console shows in the app within a minute.
-- That the device takes a request without a `Referer` with `SetOption128` 0.
+- That the device takes the app's requests with `SetOption128` 0, when the app has its IP address and when it has its host name.
+- What the app gets from a device that turns its `Referer` away, e.g. when the app has a DNS name other than the device's host name: the source sends nothing.

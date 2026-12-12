@@ -38,6 +38,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
     private readonly BoardModel _model;
     private string _password;
+    private int _allowAnyReferer;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<TcpClient, byte> _connections = new();
@@ -119,6 +120,17 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     {
         get => Volatile.Read(ref _useIndexes) != 0;
         set => Volatile.Write(ref _useIndexes, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// <c>SetOption128</c>: when true, a command is carried out whatever its <c>Referer</c>. False, as by default, a
+    /// command whose <c>Referer</c> doesn't start with "http://" and the device's own name or address (here
+    /// <c>localhost</c> or <c>127.0.0.1</c>) is closed without an answer (<c>HttpCheckPriviledgedAccess</c>).
+    /// </summary>
+    public bool AllowAnyReferer
+    {
+        get => Volatile.Read(ref _allowAnyReferer) != 0;
+        set => Volatile.Write(ref _allowAnyReferer, value ? 1 : 0);
     }
 
     /// <summary>
@@ -387,6 +399,12 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             }
 
             var response = Handle(request);
+            if (response.Length == 0)
+            {
+                // Turned away by the Referer check: the firmware sends nothing, and the connection closes.
+                return;
+            }
+
             Interlocked.Increment(ref _requestCount);
             await DelayAnswerAsync(cancellationToken).ConfigureAwait(false);
             await stream.WriteAsync(response, cancellationToken).ConfigureAwait(false);
@@ -428,9 +446,22 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
         var lines = Encoding.Latin1.GetString(buffer, 0, headEnd).Split("\r\n");
         var parts = lines[0].Split(' ');
-        return parts.Length != 3 || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal) || parts[1].Length == 0
-            ? null
-            : new HttpRequest(parts[0], parts[1]);
+        if (parts.Length != 3 || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal) || parts[1].Length == 0)
+        {
+            return null;
+        }
+
+        var referer = "";
+        foreach (var line in lines.Skip(1))
+        {
+            var colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && line[..colon].Trim().Equals("Referer", StringComparison.OrdinalIgnoreCase))
+            {
+                referer = line[(colon + 1)..].Trim();
+            }
+        }
+
+        return new HttpRequest(parts[0], parts[1], referer);
     }
 
     private byte[] Handle(HttpRequest http)
@@ -459,6 +490,13 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             }
 
             return Respond(HttpStatusCode.NotFound, "text/plain", page.ToString(), "Not found", isError: true);
+        }
+
+        // HttpCheckPriviledgedAccess, before the password: the Referer must name the device right after "http://".
+        if (!AllowAnyReferer && !NamesThisDevice(http.Referer))
+        {
+            Trace(BoardTraceDirection.None, "Referer turned away (SetOption128 is 0): connection closed", null, isError: true);
+            return [];
         }
 
         // HandleHttpCommand: with a password set, the user must be WEB_USERNAME and the password the one set.
@@ -766,5 +804,12 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
     }
 
-    private sealed record HttpRequest(string Method, string Target);
+    // As the firmware compares: in capitals, the name or address found first at index 7, right after "http://".
+    private static bool NamesThisDevice(string referer)
+    {
+        var upper = referer.ToUpperInvariant();
+        return upper.Length > 0 && (upper.IndexOf("LOCALHOST", StringComparison.Ordinal) == 7 || upper.IndexOf("127.0.0.1", StringComparison.Ordinal) == 7);
+    }
+
+    private sealed record HttpRequest(string Method, string Target, string Referer);
 }

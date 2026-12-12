@@ -171,6 +171,13 @@ public static class TasmotaTraceText
         }
     }
 
+    /// <summary>A value from an answer, for a message: anything unprintable as "·", cut after 200 characters.</summary>
+    public static string Shown(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Shorten(Printable(text));
+    }
+
     private static string Shorten(string text)
     {
         return text.Length <= MaxShownLength ? text : text[..MaxShownLength] + "…";
