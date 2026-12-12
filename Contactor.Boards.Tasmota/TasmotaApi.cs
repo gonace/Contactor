@@ -89,6 +89,49 @@ public static class TasmotaApi
     public const int PowerOnPulseTimeOn = 5;
 
     /// <summary>
+    /// "Timers control" (docs, <i>Timers</i>); without a value it answers the switch for all timers and every timer,
+    /// <c>{"Timers":"ON","Timer1":{…},…,"Timer16":{…}}</c> (<c>CmndTimers</c>, <c>PrepShowTimer</c>,
+    /// <c>xdrv_09_timers.ino</c>). A firmware built without timers answers <c>{"Command":"Unknown",…}</c>.
+    /// </summary>
+    public const string TimersCommand = "Timers";
+
+    /// <summary>How many timers a device has: <c>MAX_TIMERS</c> (<c>tasmota.h</c>); <c>Timer&lt;x&gt;</c>, "x = 1..16" (docs).</summary>
+    public const int MaxTimers = 16;
+
+    /// <summary>A timer's key in an answer, with its number: <c>Timer3</c> (<c>D_CMND_TIMER</c>, <c>i18n.h</c>).</summary>
+    public const string TimerKey = "Timer";
+
+    /// <summary>Whether a timer is armed: <c>0</c> "disarm or disable timer", <c>1</c> "arm or enable timer" (docs; <c>D_JSON_TIMER_ARM</c>).</summary>
+    public const string TimerEnableKey = "Enable";
+
+    /// <summary>The output a timer switches, 1 to 16 (docs; <c>D_JSON_TIMER_OUTPUT</c>). Only in an answer from a device with outputs.</summary>
+    public const string TimerOutputKey = "Output";
+
+    /// <summary>What a timer does: 0 off, 1 on, 2 toggle, 3 rule or blink (docs; <c>D_JSON_TIMER_ACTION</c>).</summary>
+    public const string TimerActionKey = "Action";
+
+    /// <summary>The highest timer action: <c>3</c> "RULE/BLINK" (docs); <c>CmndTimer</c> keeps two bits.</summary>
+    public const int MaxTimerAction = 3;
+
+    /// <summary>
+    /// What the app can know and do about the device's own rules: it reads its timers and turns them off, one timer at a
+    /// time; its rules, <c>Interlock</c>, <c>PulseTime</c>, buttons and switches, and any Berry script, it can't see yet.
+    /// </summary>
+    public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
+
+    /// <summary>
+    /// The command that disarms one timer and leaves the rest of it: <c>Timer&lt;x&gt; {"Enable":0}</c> (docs,
+    /// <i>Timers</i>: "set all or individual parameters using JSON payload"; <c>CmndTimer</c> changes only the names
+    /// given). Never <c>Timer&lt;x&gt; 0</c>, which clears the timer. The answer is the timer as kept.
+    /// </summary>
+    public static string TimerOff(int timer)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timer, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer, MaxTimers);
+        return string.Create(CultureInfo.InvariantCulture, $"{TimerKey}{timer} {{\"{TimerEnableKey}\":0}}");
+    }
+
+    /// <summary>
     /// What the device does after a power cut, for every relay at once: the three of <see cref="PowerOnState"/> that a
     /// <c>PowerOnState</c> value means as it is (0, 3 and 1). The others (2, 4 and 5) are left out: the app shows them as
     /// unknown and never sets them.

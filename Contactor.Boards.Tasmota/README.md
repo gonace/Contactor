@@ -8,9 +8,9 @@ This project has the client, the adapters for the app and a simulator. It has no
 Nobody has tested the app on a real Tasmota device yet. The list in "To check on a real device" shows what is not
 known.
 
-This is part A of Issue #653: the relays, the password and the state after a power cut. The device's own rules
-(Timers, Rules, `Interlock`, `PulseTime`, its buttons) come in part B. Until then the app says it can't tell whether the
-device has any.
+Issue #653 brings it in two parts. Part A: the relays, the password and the state after a power cut. Part B: the
+device's own rules. So far the app reads the device's timers and turns them off on a person's press. Its rules,
+`Interlock`, `PulseTime`, buttons and switches it can't see yet, so it says the device may have rules it can't see.
 
 ## Sources
 
@@ -25,6 +25,14 @@ Tasmota's own documentation, the page *Commands* (https://tasmota.github.io/docs
 | Commands List → *Wi-Fi* | `WebPassword`: "set webUI password (32 char limit) for user `WEB_USERNAME` (Default WEB_USERNAME = `admin`)" |
 | Commands List → *MQTT* | `StateText<x>`: 1 is the `OFF` state text, 2 the `ON` state text |
 | Commands List → *SetOptions* | `SetOption0` "Save power state and use after restart", 1 by default. `SetOption26` "Use indexes even when only one relay is present": `0` "messages use POWER (default)", `1` "messages use POWER1". `SetOption128` "Allow HTTP API access without Web referer check", 0 by default |
+
+The page *Timers* (https://tasmota.github.io/docs/Timers/, its source `docs/Timers.md`, same repository and date):
+
+| Section | What the app takes |
+|---|---|
+| The introduction | "16 timers are programmable", set with `Timer<x>` "followed by a JSON payload with optional parameters", e.g. `Timer1 {"Enable":1,"Time":"02:23","Window":0,"Days":"--TW--S","Repeat":1,"Output":1,"Action":1}` |
+| *Commands* | `Timers`: `0` "disable all timers", `1` "enable all timers", `2` "toggle all timers". `Timer<x>`, x = `1..16`: `0` "clear parameters", `1..16` "copy Timer<y> parameters", or a JSON payload "to set all or individual parameters" |
+| *JSON Payload Anatomy* | `Enable`: `0` "disarm or disable timer", `1` "arm or enable timer". `Output`: `1..16`. `Action`: `0` off, `1` on, `2` toggle, `3` "RULE/BLINK": with rules (in all pre-compiled binaries) it triggers a rule `Clock#Timer=<timer>`, without them it blinks the output |
 
 Where the documentation doesn't say what a command answers, the firmware's own source code says it. All of it is
 from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmota/`):
@@ -45,7 +53,15 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `support_tasmota.ino`, `GetStateText`; `tasmota_support/settings.ino`; `my_user_config.h` | A relay's state is `StateText1` (`OFF`) or `StateText2` (`ON`) by default (`MQTT_STATUS_OFF`, `MQTT_STATUS_ON`). Also `WEB_USERNAME` `admin`, port 80 (`WEB_PORT`), and `APP_POWERON_STATE` 3 |
 | `tasmota_support/support.ino`, `GetPowerDevice`, `GetStateNumber` | The key `POWER` with the relay's number added only when the device has more than one relay or `SetOption26` is 1. The words `off`, `on`, `toggle` and the others a command takes |
 | `tasmota_xdrv_driver/xdrv_02_9_mqtt.ino`, `MqttPublishPowerState` | `Power<x>`'s answer: `{"POWER<x>":"ON"}`, logged at level INFO even without MQTT, so in the `/cm` answer |
-| `include/tasmota.h` | `PowerOnStateOptions`, the names of the values 0 to 5 |
+| `include/tasmota.h` | `PowerOnStateOptions`, the names of the values 0 to 5. `MAX_TIMERS` 16 |
+| `tasmota_xdrv_driver/xdrv_09_timers.ino`, `CmndTimers` | `Timers` without a value answers `{"Timers":"ON"` (or `"OFF"`, `GetStateText`), then `,` and each timer's `PrepShowTimer`, then `}`. `0` and `1` set the switch for all timers, `2` toggles it |
+| `xdrv_09_timers.ino`, `PrepShowTimer` | A timer as `"Timer<x>":{"Enable":<0/1>,"Mode":<n>,"Time":"<hh:mm>","Window":<n>,"Days":"<7 digits, Sunday first>","Repeat":<0/1>,"Output":<n>,"Action":<n>}` with `USE_SUNRISE` (`Mode` left out without it); `Output` only on a device with outputs (`devices_present`). For sunrise and sunset a time of 12:00 or more is a negative offset, shown with a `-` |
+| `xdrv_09_timers.ino`, `CmndTimer` | `Timer<x>` for x from 1 to 16 only (another index answers nothing, so `Command` `Error`). A value of 0 clears the timer, 1 to 16 copies that timer; otherwise JSON, each name given changing only its part (`Enable` to `arm`, `Output` to `device`, kept only when below `devices_present`, otherwise 0), and `{"Timer<x>":"Invalid JSON"}` when it can't be parsed. The answer is `{` + `PrepShowTimer` + `}` |
+| `xdrv_09_timers.ino`, `TimerEverySecond` | A timer runs only while `Timers` is on (`flag3.timers_enable`) and the timer is armed (`arm`), on its days at its time; then `arm` becomes its `Repeat`. Action 3 triggers a rule with rules or a script built in, otherwise every action goes to `ExecuteCommandPower(device + 1, action)` |
+| `tasmota_support/support_tasmota.ino`, `ExecuteCommandPower` | A device number below 1 or above `devices_present` runs relay 1 |
+| `include/i18n.h` | The names `Timer`, `Timers`, `Enable`, `Mode`, `Time`, `Window`, `Days`, `Repeat`, `Output`, `Action` and the text `Invalid JSON` |
+| `my_user_config.h` | `USE_TIMERS` and `USE_SUNRISE` on, `TIMERS_ENABLED` false: `Timers` is off until a person turns it on. `USE_RULES` on |
+| `tasmota_support/support_command.ino`, `CommandHandler` | A firmware without `USE_TIMERS` doesn't know `Timers` or `Timer<x>`: `{"Command":"Unknown",…}` |
 
 No community source is used.
 
@@ -62,7 +78,7 @@ number than the entry's is refused, with the number it has.
 | Changes | Polled, every 2 s (`Tasmota:PollSeconds`) |
 | Pulse | None. `PulseTime` is a setting kept on the device, one of its own rules (part B) |
 | After a power cut | One `PowerOnState` for every relay: off, as before or on |
-| Own rules | The app can't tell yet (part B) |
+| Own rules | Its 16 timers: read, and turned off on a person's press. Its rules, `Interlock`, `PulseTime`, buttons, switches and Berry scripts it can't see yet |
 | Login | A password only, at most 32 characters; none by default |
 | Port | 80 |
 
@@ -77,6 +93,8 @@ space is `%20`). With a password, `user=admin&password=<password>&` comes before
 | Turn a relay on or off | `Power<x> On`, `Power<x> Off` | `{"POWER<x>":"ON"}` (or `POWER` on a one-relay device), its state now |
 | Read what the relays do after a power cut | `PowerOnState` | `{"PowerOnState":<n>}` |
 | Set it | `PowerOnState 0`, `1` or `3` | `{"PowerOnState":<n>}`, the setting kept |
+| Read the timers | `Timers` | `{"Timers":"ON","Timer1":{…},…,"Timer16":{…}}` |
+| Turn off a timer | `Timer<x> {"Enable":0}` | `{"Timer<x>":{…}}`, the timer as kept |
 
 The client reads an answer as follows:
 
@@ -86,6 +104,14 @@ The client reads an answer as follows:
 - `Power<x>`: the relay is taken when the answer names it in the state asked. Named in the other state (locked with
   `PowerLock`, or held on by `PowerOnState` 4), or not named (`{"Command":"Error",…}`), it is refused; the others of
   the command still go.
+- `Timers`: `"Timers"` `"ON"` or `"OFF"`, and `Timer1` to `Timer16`, each with a whole `Enable` of 0 or 1, `Output` of 1
+  to 16 and `Action` of 0 to 3; the other names aren't read. A timer left out or a value outside those can't be read,
+  and the rules are unknown until the next read. `{"Command":"Unknown",…}` is a firmware without timers: no timer
+  rules. While `Timers` is on, each armed timer is a `Timer` rule on its relay, an output above the relay count being
+  relay 1, whatever its action: action 3 may blink the relay (without rules) or start a rule (with them), and turning
+  the timer off stops either.
+- `Timer<x> {"Enable":0}`: the timer is off when the answer names it with `Enable` 0. Named otherwise, or not named
+  (`Command` `Error`, `Invalid JSON`), it is refused; the other timers of the command still go.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
   person can still choose off, as before or on. Choosing it on one relay's page sets it for every relay, and the page
@@ -105,11 +131,16 @@ The firmware also takes HTTP Basic (`WebAuthenticate`). The app uses the argumen
 
 `TasmotaClient` polls through `BoardPoller`:
 
-- Connect: `State`, the relay count checked, then `PowerOnState`. Connected only once the first poll after that
-  answered.
-- Each poll: `State`. `PowerOnState` again at most once a minute (`SettingsInterval`): nothing tells the app it
-  changed. A `PowerOnState` that can't be read never fails the connect or the poll: the state after a power cut is
-  unknown until the next read.
+- Connect: `State`, the relay count checked, then `PowerOnState` and `Timers`. Connected only once the first poll
+  after that answered.
+- Each poll: `State`. `PowerOnState` and `Timers` again at most once a minute (`SettingsInterval`): nothing tells the
+  app they changed. One that can't be read never fails the connect or the poll: the state after a power cut, or the
+  own rules, are unknown until the next read. A change of the rules alone comes as `OwnRulesChanged`.
+- Turning off a relay's timer rule, only on a person's press: `Timers` again, then one `Timer<x> {"Enable":0}` for
+  each armed timer that switches that relay now (one moved to another relay since the person saw it is left alone;
+  a rule no timer makes any more is taken without a request), then `State` and `Timers` read back. Never
+  `Timer<x> 0`, which would clear the timer. The rule is taken once every timer behind it is off; when some are and
+  some aren't, it is partly off. Nothing is sent to the timers at a connect, a poll or a reconnect.
 - A command: one `Power<x>` per relay of the mask, then `State` at once. Nothing is queued: without a connection it
   fails at once.
 - Every request times out after 5 s (`RequestTimeout`), on the injected `TimeProvider`.
@@ -124,8 +155,9 @@ and the Settings screen set the address and the password.
 ## The simulator
 
 `TasmotaSimulator` is a small HTTP/1.1 server on the loopback interface that answers as the firmware's source above
-does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnState`, the 401, the 404 page, `Command`
-`Error` and `Unknown`, each chunked with the device's headers. The tests and `Contactor.Simulator` use it.
+does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnState`, `Timers` and `Timer<x>` (with
+`USE_SUNRISE`: clear, copy and JSON, `Invalid JSON`), the 401, the 404 page, `Command` `Error` and `Unknown`, each
+chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 
 - `UseIndexes` is `SetOption26`: a one-relay device names its relay `POWER1`.
 - `SetPowerOnState` sets `PowerOnState` 0 to 5 "at the device"; 3 at start. 4 turns every relay on and holds it on.
@@ -136,9 +168,15 @@ does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnSta
 - The `Referer` check: a command whose `Referer` doesn't name `tasmota-5A1B2C-6956`, `127.0.0.1` or `AppAddress` (the
   address the app reaches the simulator by, e.g. `host.docker.internal`) right after `http://` is closed without an
   answer, unless `AllowAnyReferer` (`SetOption128`) is set. By hand (curl, a browser), send `Referer: http://127.0.0.1/`.
-- `Power0` (every relay), `PowerLock`, `Interlock`, `PulseTime`, blinking and `Backlog` aren't simulated.
+- Its 16 timers, all cleared and `Timers` off at start, as by default. `SetTimer` and `SetTimersEnabled` set them "at
+  the device", and `HasTimers` false is a firmware without timers. An armed timer with action 0, 1 or 2 runs now
+  (`RunRuleAsync`, as `TimerEverySecond` would at its time, a timer that doesn't repeat disarming itself); action 3
+  isn't run, as rules and blinking aren't simulated. Timers are kept through a power cut.
+- `Power0` (every relay), `PowerLock`, `Interlock`, `PulseTime`, rules, buttons, switches, blinking and `Backlog` aren't
+  simulated.
 - The simulator's page offers port 8190, because port 80 needs rights a developer doesn't have. It has controls for
-  `PowerOnState` and, on a one-relay device, `SetOption26`.
+  `PowerOnState`, on a one-relay device `SetOption26`, and the timers: `Timers` on or off, each timer in use armed or
+  not, one to add (a relay on, off or toggled every day at a time), a firmware without timers, and "Run now".
 
 ## To check on a real device
 
@@ -150,11 +188,18 @@ does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnSta
 - That a device with lights, shutters or other "devices" (`devices_present`) counts them as `POWER` keys too, and that
   the app then refuses it for the wrong number of relays.
 - That `State` on a real device has `UptimeSec` and the shape `MqttShowState` builds, also on an older firmware.
-- The answer to `Power<x> On` on a real device, including with `Interlock` on, `PowerLock` set and `PulseTime` set
-  (part B).
+- The answer to `Power<x> On` on a real device, including with `Interlock` on, `PowerLock` set and `PulseTime` set.
 - That a device with `WebServer 1` (user level) answers its HTML page to `/cm`, which the app can't read.
 - The 401 and its body with a wrong password, with a language other than English (`D_NEED_USER_AND_PASSWORD`, `language/en_GB.h`,
   is translated), and with no password set.
 - That a `PowerOnState` changed on the device's own console shows in the app within a minute.
 - That the device takes the app's requests with `SetOption128` 0, when the app has its IP address and when it has its host name, and what an IPv6 address gives (the source compares only `WiFi.localIP()`, with "TODO rework if IPv6").
+- That `Timers` on a real device answers one object with the switch and all 16 timers (`Mode` in it, as with
+  `USE_SUNRISE`), also on an ESP32 and an older firmware, and that the `/cm` answer isn't cut short at its length.
+- That `Timer<x> {"Enable":0}` disarms only that timer, keeps its time, days, output and action, and shows on the
+  device's own Timers page, also after a restart.
+- That a timer armed or `Timers` turned on in the device's web page or console shows in the app within a minute.
+- That a timer whose output is above the relay count switches relay 1, and what a timer with action 3 does with and
+  without a rule that uses `Clock#Timer`.
+- What a firmware built without timers answers to `Timers`.
 - What the app gets from a device that turns its `Referer` away, e.g. when the app has a DNS name other than the device's host name: the source sends nothing.

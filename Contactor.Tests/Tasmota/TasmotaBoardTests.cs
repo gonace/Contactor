@@ -21,8 +21,9 @@ public sealed class TasmotaBoardTests
             Assert.Equal(0, m.Capabilities.InputCount);
             Assert.False(m.Capabilities.ReportsChanges);
 
-            // Timers, rules and the rest are part B: until then the app can't tell, and says to check the device.
-            Assert.Equal(OwnRulesAbility.CantTell, m.Capabilities.OwnRules);
+            // The app reads the timers and turns them off; the device's rules, Interlock, PulseTime, buttons and
+            // switches it can't see, so the person checks the device's own page.
+            Assert.Equal(new OwnRulesAbility(Reads: true, TurnsOff: true, MayHaveUnseen: true), m.Capabilities.OwnRules);
 
             // PowerOnState: one setting for every relay.
             Assert.Equal(new PowerOnAbility([PowerOnState.Off, PowerOnState.AsBefore, PowerOnState.On], perRelay: false), m.Capabilities.PowerOn);
@@ -58,9 +59,11 @@ public sealed class TasmotaBoardTests
     }
 
     [Fact]
-    public async Task Should_SwitchReportAndSetPowerOn_ThroughTheBoard()
+    public async Task Should_SwitchReportSetPowerOnAndTurnOffTimers_ThroughTheBoard()
     {
         await using var simulator = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        simulator.SetTimersEnabled(true);
+        simulator.SetTimer(new TasmotaSimulatedTimer(7, Enable: true, Output: 2, Action: 1));
         simulator.Start();
         var time = new ManualTimeProvider();
         using var client = new TasmotaClient(Options.Create(new TasmotaOptions { Host = "127.0.0.1", Port = simulator.Port, PollSeconds = 60 }), TasmotaModels.TwoRelays, time, NullLogger<TasmotaClient>.Instance);
@@ -70,6 +73,14 @@ public sealed class TasmotaBoardTests
         traffic.Traced += (_, _) => Interlocked.Increment(ref traced);
         List<BoardState> states = [];
         List<BoardState> powerOn = [];
+        List<BoardState> ownRules = [];
+        board.OwnRulesChanged += (_, state) =>
+        {
+            lock (ownRules)
+            {
+                ownRules.Add(state);
+            }
+        };
         board.StateChanged += (_, _) => throw new InvalidOperationException("A subscriber's bug.");
         board.StateChanged += (_, state) =>
         {
@@ -115,6 +126,20 @@ public sealed class TasmotaBoardTests
                 }
             });
             Assert.True(Volatile.Read(ref traced) > 0);
+
+            // The timer is relay 2's own rule; a press disarms it, and the board reports the rules without it.
+            Assert.Equal(new OwnRules([new OwnRule(2, OwnRuleKind.Timer)]), board.State.OwnRules);
+            var off = await board.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.Timer)], Cancel);
+            Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], off.Taken);
+            Assert.False(simulator.Timers[6].Enable);
+            Assert.Equal(OwnRules.Empty, board.State.OwnRules);
+            await Wait.UntilAsync(() =>
+            {
+                lock (ownRules)
+                {
+                    return ownRules.Count > 0 && ownRules[^1].OwnRules == OwnRules.Empty;
+                }
+            });
         }
         finally
         {

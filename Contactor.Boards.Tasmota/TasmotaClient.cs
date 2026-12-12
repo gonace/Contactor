@@ -26,13 +26,20 @@ namespace Contactor.Boards.Tasmota;
 /// it with <c>PowerOnState &lt;n&gt;</c>, whose answer is the setting the device kept. The password is never logged or
 /// traced.
 /// </para>
+/// <para>
+/// The device's own rules are its timers (<c>Timers</c>), read with <c>PowerOnState</c> and in the same way: a read that
+/// fails makes them unknown until the next, never fails the connect or the poll. <see cref="TurnOffOwnRulesAsync"/>
+/// disarms them, only on a person's press.
+/// </para>
 /// </summary>
 public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IAsyncDisposable
 {
     /// <summary>How long a request may take before it counts as unanswered.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often a poll reads <c>PowerOnState</c> again: Tasmota gives nothing that tells it changed.</summary>
+    /// <summary>
+    /// How often a poll reads <c>PowerOnState</c> and the timers again: Tasmota gives nothing that tells they changed.
+    /// </summary>
     public static readonly TimeSpan SettingsInterval = TimeSpan.FromSeconds(60);
 
     private const int MaxResponseHeadersKilobytes = 8;
@@ -53,6 +60,12 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     private PowerOnStates? _powerOn;
     private bool _powerOnRead;
     private DateTimeOffset _powerOnReadUtc;
+
+    // Only used under the poller's lock: the timers as last read for the current connection (null for unknown), whether
+    // they were read, and when. ConnectAsync and a turn-off start them afresh.
+    private TasmotaTimers? _timers;
+    private bool _timersRead;
+    private DateTimeOffset _timersReadUtc;
 
     // The reading last reported, to tell whether PowerOn changed when the poller's comparer sees no change.
     private TasmotaStatus? _lastReported;
@@ -121,6 +134,12 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     /// or the connection, which come as <see cref="StateChanged"/>. On the poller's loop: handlers must be quick.
     /// </summary>
     public event EventHandler<TasmotaState>? PowerOnChanged;
+
+    /// <summary>
+    /// Raised when only the device's own rules changed (<see cref="TasmotaState.OwnRules"/>), not the relays or the
+    /// connection, which come as <see cref="StateChanged"/>. On the poller's loop: handlers must be quick.
+    /// </summary>
+    public event EventHandler<TasmotaState>? OwnRulesChanged;
 
     /// <summary>
     /// Every request and answer and every connection step, in plain words. The password never shows. On the poller's
@@ -248,6 +267,72 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         }
     }
 
+    /// <summary>
+    /// Turns off the device's own <paramref name="rules"/>, as a person asked: a <see cref="OwnRuleKind.Timer"/> rule is
+    /// every armed timer that switches its relay, each disarmed with one <c>Timer&lt;x&gt; {"Enable":0}</c>, which keeps
+    /// the rest of the timer. The timers are read again first, in the same command, so a timer moved to another relay
+    /// since the person saw it isn't touched; a rule no timer makes any more is taken without a request. The timers are
+    /// read back after. A rule given twice is taken once. Returns as taken the rules whose every timer the device
+    /// disarmed, in relay order; a rule of which some timers were disarmed and others not is partly off
+    /// (<see cref="OwnRulesTurnOff.From"/>). Throws <see cref="ArgumentOutOfRangeException"/> for a relay the entry
+    /// hasn't or another kind of rule, and <see cref="BoardNotConnectedException"/> without a connection, both before
+    /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
+    /// </summary>
+    public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        List<OwnRule> asked = [];
+        foreach (var rule in rules)
+        {
+            if (rule is null)
+            {
+                throw new ArgumentException("A rule can't be null.", nameof(rules));
+            }
+
+            if (rule.Kind != OwnRuleKind.Timer)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Tasmota device's own rules the app reads are its timers.");
+            }
+
+            if (rule.Relay > _model.Capabilities.RelayCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rules), rule.Relay, $"The {_model.Name} has relays 1–{_model.Capabilities.RelayCount} only.");
+            }
+
+            if (!asked.Contains(rule))
+            {
+                asked.Add(rule);
+            }
+        }
+
+        if (asked.Count == 0)
+        {
+            return OwnRulesTurnOff.None;
+        }
+
+        if (!State.IsConnected)
+        {
+            throw new BoardNotConnectedException();
+        }
+
+        var target = Endpoint;
+        try
+        {
+            var taken = new StrongBox<OwnRulesTurnOff>(OwnRulesTurnOff.None);
+            await _poller.RunSwitchesAsync(token => TurnOffTimersAndReadAsync(target, asked, taken, token), cancellationToken).ConfigureAwait(false);
+            return taken.Value ?? OwnRulesTurnOff.None;
+        }
+        catch (Exception ex) when (IsNoAnswer(ex) || ex is UriFormatException)
+        {
+            // The poller counted it as a failed poll and reads the device at once, rules included.
+            throw new BoardNotConnectedException("The Tasmota device didn't answer; its timers may not have been turned off.", ex);
+        }
+        catch (Exception ex) when (IsNotTaken(ex) || ex is BoardRefusedException)
+        {
+            throw new BoardNotConnectedException($"The Tasmota device didn't turn its timers off: {ex.Message}", ex);
+        }
+    }
+
     /// <summary>Polls at once; the answer comes as <see cref="StateChanged"/> if anything changed.</summary>
     public void Refresh()
     {
@@ -281,11 +366,14 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     {
         _powerOn = null;
         _powerOnRead = false;
+        _timers = null;
+        _timersRead = false;
 
         var target = Endpoint;
         var powers = await GetStateAsync(target, routine: false, cancellationToken).ConfigureAwait(false);
         CheckCount(powers);
         await ReadPowerOnAsync(target, cancellationToken).ConfigureAwait(false);
+        await ReadTimersAsync(target, cancellationToken).ConfigureAwait(false);
     }
 
     async Task<TasmotaStatus> IPolledBoard<TasmotaStatus>.ReadAsync(CancellationToken cancellationToken)
@@ -306,13 +394,18 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         Raise(StateChanged, state);
     }
 
-    // The comparer leaves out the power-on states: they changed.
+    // The comparer leaves out the power-on states and the own rules: one of them changed, or both.
     void IPolledBoard<TasmotaStatus>.OnReadingChanged(PolledState<TasmotaStatus> state)
     {
         var before = Interlocked.Exchange(ref _lastReported, state.Reading);
         if (before is null || before.PowerOn != state.Reading?.PowerOn)
         {
             Raise(PowerOnChanged, state);
+        }
+
+        if (before is null || before.OwnRules != state.Reading?.OwnRules)
+        {
+            Raise(OwnRulesChanged, state);
         }
     }
 
@@ -394,7 +487,7 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     }
 
     // Under the poller's lock: a poll (readSettings), or the read that confirms a switch or a setting, which never reads
-    // PowerOnState: it carries the last one, so a group's next step isn't held up.
+    // PowerOnState or the timers: it carries the last ones, so a group's next step isn't held up.
     private async Task<TasmotaStatus> ReadStatusAsync(BoardEndpoint target, bool readSettings, CancellationToken cancellationToken)
     {
         var powers = await GetStateAsync(target, routine: true, cancellationToken).ConfigureAwait(false);
@@ -407,7 +500,12 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             await ReadPowerOnAsync(target, cancellationToken).ConfigureAwait(false);
         }
 
-        var status = new TasmotaStatus((byte)powers.On, _powerOn);
+        if (readSettings && (!_timersRead || _timeProvider.GetUtcNow() - _timersReadUtc >= SettingsInterval))
+        {
+            await ReadTimersAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+
+        var status = new TasmotaStatus((byte)powers.On, _powerOn, CurrentOwnRules());
         var routine = Interlocked.Exchange(ref _lastTraced, status) == status;
         Trace(BoardTraceDirection.Received, TasmotaTraceText.Status(status, _model.Capabilities.RelayCount), isRoutine: routine);
         return status;
@@ -435,6 +533,128 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         _powerOnRead = true;
         _powerOnReadUtc = _timeProvider.GetUtcNow();
         Trace(BoardTraceDirection.Received, TasmotaTraceText.PowerOnRead(value), isRoutine: true);
+    }
+
+    // Under the poller's lock: one Timers without a value. Never fails the connect or the poll, as PowerOnState: a read
+    // that fails makes the timers unknown until the next read after SettingsInterval. A firmware without timers
+    // (Command Unknown) has none.
+    private async Task ReadTimersAsync(BoardEndpoint target, CancellationToken cancellationToken)
+    {
+        _timers = await TryGetTimersAsync(target, routine: true, cancellationToken).ConfigureAwait(false);
+        _timersRead = true;
+        _timersReadUtc = _timeProvider.GetUtcNow();
+    }
+
+    // Under the poller's lock: one Timers, traced; null when it can't be read. Only a cancelled poll ends it without a
+    // result.
+    private async Task<TasmotaTimers?> TryGetTimersAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
+    {
+        TasmotaTimers? timers = null;
+        try
+        {
+            var body = await CallAsync(TasmotaApi.TimersCommand, routine, target, cancellationToken).ConfigureAwait(false);
+            timers = TasmotaJson.ReadTimers(body);
+        }
+        catch (Exception ex) when (IsNoAnswer(ex) || IsNotTaken(ex) || ex is UriFormatException)
+        {
+            Trace(BoardTraceDirection.None, $"Couldn't read the timers: {ex.Message}", isError: true);
+        }
+
+        Trace(BoardTraceDirection.Received, TasmotaTraceText.TimersRead(timers, _model.Capabilities.RelayCount), isRoutine: routine);
+        return timers;
+    }
+
+    // Under the poller's lock: the own rules as last read, or null while the timers are unknown. A Timer rule on each
+    // relay an armed timer switches while the switch for all timers is on, in relay order. Each stands alone: a timer
+    // switches one relay.
+    private OwnRules? CurrentOwnRules()
+    {
+        if (_timers is not { } timers)
+        {
+            return null;
+        }
+
+        var relays = timers.Relays(_model.Capabilities.RelayCount);
+        return relays.IsEmpty ? Contactor.Boards.OwnRules.Empty : new OwnRules(relays.Channels.Select(r => new OwnRule(r, OwnRuleKind.Timer)));
+    }
+
+    // Under the poller's lock: Timers again, then one Timer<x> {"Enable":0} for each armed timer that switches a relay
+    // asked, then the status and the timers read back. Puts what went off in taken.
+    private async Task<CommandReading<TasmotaStatus>> TurnOffTimersAndReadAsync(BoardEndpoint target, IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
+    {
+        // Another device may be at a new address, unchecked: nothing goes once the address moved or the device was lost.
+        EnsureSameDevice(target);
+
+        // Whatever comes of it, the next read reads the timers again.
+        _timersRead = false;
+        var relayCount = _model.Capabilities.RelayCount;
+
+        // The timers now: one moved to another relay since the person saw them isn't touched. A read that fails ends the
+        // command before anything is sent.
+        var timers = TasmotaJson.ReadTimers(await CallAsync(TasmotaApi.TimersCommand, routine: false, target, cancellationToken).ConfigureAwait(false));
+        Trace(BoardTraceDirection.Received, TasmotaTraceText.TimersRead(timers, relayCount));
+        _timers = timers;
+        HashSet<int> off = [];
+        string? refusal = null;
+        ExceptionDispatchInfo? unreadable = null;
+        var behind = asked.SelectMany(r => timers.Switching(r.Relay, relayCount)).Distinct().OrderBy(t => t.Number).ToList();
+        foreach (var timer in behind)
+        {
+            EnsureSameDevice(target);
+            try
+            {
+                var body = await CallAsync(TasmotaApi.TimerOff(timer.Number), routine: false, target, cancellationToken).ConfigureAwait(false);
+                if (TasmotaJson.ReadTimer(body, timer.Number) is { Enabled: false } kept)
+                {
+                    Trace(BoardTraceDirection.Received, TasmotaTraceText.TimerOff(kept.Number));
+                    off.Add(timer.Number);
+                }
+                else
+                {
+                    var said = TasmotaJson.ReadRefusal(body);
+                    var message = string.Create(CultureInfo.InvariantCulture, $"timer {timer.Number}: {(said is null ? "it is still on" : $"it answered \"{said}\"")}");
+                    refusal ??= message;
+                    Trace(BoardTraceDirection.None, $"The Tasmota device didn't take the change for {message}", isError: true);
+                }
+            }
+            catch (TasmotaProtocolException ex)
+            {
+                // An answer that can't be read: the timer may or may not be off. The others still go; the read after them
+                // shows the truth.
+                var message = string.Create(CultureInfo.InvariantCulture, $"timer {timer.Number}: {ex.Message}");
+                refusal ??= message;
+                unreadable ??= ExceptionDispatchInfo.Capture(ex);
+                Trace(BoardTraceDirection.None, $"The Tasmota device didn't take the change for {message}", isError: true);
+            }
+        }
+
+        // A rule is taken once every timer behind it went off, also when none is behind it any more. A timer that went
+        // off may be one of several behind its relay: that rule is partly off.
+        List<OwnRule> done = [.. asked.Where(r => timers.Switching(r.Relay, relayCount).All(t => off.Contains(t.Number))).OrderBy(r => r.Relay)];
+        var units = timers.Timers.Where(t => timers.Enabled && t.Enabled)
+            .Select(t => ((IReadOnlyCollection<OwnRule>)[new OwnRule(t.Relay(relayCount), OwnRuleKind.Timer)], off.Contains(t.Number)));
+        var result = OwnRulesTurnOff.From(done, units, cantTurnOff: []);
+        if (!result.AnyOff)
+        {
+            unreadable?.Throw();
+            throw new BoardRefusedException(refusal!);
+        }
+
+        taken.Value = result;
+        if (Endpoint != target)
+        {
+            return default;
+        }
+
+        try
+        {
+            return new CommandReading<TasmotaStatus>(await ReadStatusAsync(target, readSettings: true, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (IsNotTaken(ex) || IsNoAnswer(ex))
+        {
+            // The changes went out; the poller keeps the last state and reads again at once, the timers included.
+            return default;
+        }
     }
 
     // Every relay's state after a power cut, all the same: unknown for a value the app doesn't set.

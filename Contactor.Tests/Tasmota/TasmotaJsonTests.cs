@@ -115,6 +115,88 @@ public sealed class TasmotaJsonTests
     }
 
     [Fact]
+    public void Should_WriteTheTimerCommands_AsTheDocsShowThem()
+    {
+        // Timers: "Timer<x>" with "{ "name":value ; .. }", here only Enable, so the rest of the timer stays.
+        Assert.Equal("Timer3 {\"Enable\":0}", TasmotaApi.TimerOff(3));
+        Assert.Equal("/cm?cmnd=Timer16%20%7B%22Enable%22%3A0%7D", TasmotaApi.Target(TasmotaApi.TimerOff(16), ""));
+        Assert.Equal("/cm?cmnd=Timers", TasmotaApi.Target(TasmotaApi.TimersCommand, ""));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TasmotaApi.TimerOff(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TasmotaApi.TimerOff(17));
+    }
+
+    [Fact]
+    public void Should_ReadTheTimers_AsCmndTimersAndPrepShowTimerWriteThem()
+    {
+        // CmndTimers then PrepShowTimer with USE_SUNRISE, on a device with outputs: timer 1 as the docs' first example
+        // (Days written as digits, Sunday first), timer 2 the docs' sunset example, timer 3 an output past the relays.
+        var answer = Timers("ON", (1, "{\"Enable\":1,\"Mode\":0,\"Time\":\"02:23\",\"Window\":0,\"Days\":\"0011001\",\"Repeat\":1,\"Output\":1,\"Action\":1}"),
+            (2, "{\"Enable\":1,\"Mode\":2,\"Time\":\"-02:23\",\"Window\":0,\"Days\":\"1111111\",\"Repeat\":1,\"Output\":2,\"Action\":3}"),
+            (3, "{\"Enable\":1,\"Mode\":0,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"1100110\",\"Repeat\":0,\"Output\":9,\"Action\":2}"));
+        var timers = TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(answer));
+
+        Assert.True(timers.Enabled);
+        Assert.Equal(TasmotaApi.MaxTimers, timers.Timers.Count);
+        Assert.Equal(new TasmotaTimer(1, true, 1, 1), timers.Timers[0]);
+        Assert.Equal(new TasmotaTimer(2, true, 2, 3), timers.Timers[1]);
+        Assert.Equal(new TasmotaTimer(4, false, 1, 0), timers.Timers[3]);
+
+        // ExecuteCommandPower runs an output the device hasn't as relay 1.
+        Assert.Equal(1, timers.Timers[2].Relay(relayCount: 2));
+        Assert.Equal(ChannelMask.Of([1, 2]), timers.Relays(relayCount: 2));
+        Assert.Equal([1, 3], timers.Switching(1, relayCount: 2).Select(t => t.Number));
+
+        // With the switch for all timers off none runs (TimerEverySecond).
+        var off = TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(answer.Replace("\"Timers\":\"ON\"", "\"Timers\":\"OFF\"", StringComparison.Ordinal)));
+        Assert.Equal(ChannelMask.None, off.Relays(2));
+        Assert.Empty(off.Switching(1, 2));
+
+        // A firmware without timers doesn't know the command (CommandHandler).
+        Assert.Same(TasmotaTimers.None, TasmotaJson.ReadTimers("{\"Command\":\"Unknown\",\"Input\":\"TIMERS\"}"u8));
+    }
+
+    [Theory]
+    [InlineData("{\"Timers\":\"AN\"}")]
+    [InlineData("{\"Command\":\"Error\",\"Input\":\"TIMERS\"}")]
+    [InlineData("{\"POWER1\":\"ON\"}")]
+    public void Should_RefuseTimersItCantRead(string body)
+    {
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(body)));
+    }
+
+    [Theory]
+    [InlineData("\"Output\":0")]
+    [InlineData("\"Output\":17")]
+    [InlineData("\"Output\":\"1\"")]
+    [InlineData("\"Enable\":2")]
+    [InlineData("\"Action\":4")]
+    public void Should_RefuseATimer_WithAValueTheFirmwareNeverWrites(string replacement)
+    {
+        var name = replacement[..replacement.IndexOf(':', StringComparison.Ordinal)];
+        var good = "{\"Enable\":1,\"Mode\":0,\"Time\":\"02:23\",\"Window\":0,\"Days\":\"0011001\",\"Repeat\":1,\"Output\":1,\"Action\":1}";
+        var start = good.IndexOf(name, StringComparison.Ordinal);
+        var end = good.IndexOfAny([',', '}'], start);
+        var bad = good[..start] + replacement + good[end..];
+
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(Timers("ON", (1, bad)))));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadTimer(Encoding.UTF8.GetBytes($"{{\"Timer1\":{bad}}}"), 1));
+
+        // A timer left out can't be read either.
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(Timers("ON").Replace(",\"Timer16\":", ",\"TimerX\":", StringComparison.Ordinal))));
+    }
+
+    [Fact]
+    public void Should_ReadTheTimerKept_AsCmndTimerAnswers()
+    {
+        // CmndTimer: "{" PrepShowTimer "}" for the timer asked.
+        var kept = "{\"Timer3\":{\"Enable\":0,\"Mode\":0,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"1100110\",\"Repeat\":0,\"Output\":2,\"Action\":2}}"u8;
+        Assert.Equal(new TasmotaTimer(3, false, 2, 2), TasmotaJson.ReadTimer(kept, 3));
+        Assert.Null(TasmotaJson.ReadTimer(kept, 4));
+        Assert.Null(TasmotaJson.ReadTimer("{\"Timer3\":\"Invalid JSON\"}"u8, 3));
+        Assert.Null(TasmotaJson.ReadTimer("{\"Command\":\"Error\",\"Input\":\"TIMER17\"}"u8, 3));
+    }
+
+    [Fact]
     public void Should_ReadWhatTheDeviceSaid_WhenItRefused()
     {
         // HandleHttpCommand's 401, and CommandHandler's answer to a command it didn't carry out.
@@ -122,5 +204,18 @@ public sealed class TasmotaJsonTests
         Assert.Equal("Error", TasmotaJson.ReadRefusal("{\"Command\":\"Error\",\"Input\":\"POWER5 ON\"}"u8));
         Assert.Null(TasmotaJson.ReadRefusal("{\"POWER1\":\"ON\"}"u8));
         Assert.Null(TasmotaJson.ReadRefusal("not json"u8));
+    }
+
+    // An answer to Timers as CmndTimers writes it: the switch, then timers 1 to 16, those not given cleared (Timer<x> 0:
+    // every field 0, so output 1), the given ones replacing the first.
+    private static string Timers(string state, params (int Number, string Json)[] given)
+    {
+        var timers = Enumerable.Range(1, TasmotaApi.MaxTimers).Select(n =>
+        {
+            var json = given.Where(g => g.Number == n).Select(g => g.Json).FirstOrDefault()
+                ?? "{\"Enable\":0,\"Mode\":0,\"Time\":\"00:00\",\"Window\":0,\"Days\":\"0000000\",\"Repeat\":0,\"Output\":1,\"Action\":0}";
+            return $"\"Timer{n}\":{json}";
+        });
+        return $"{{\"Timers\":\"{state}\",{string.Join(",", timers)}}}";
     }
 }

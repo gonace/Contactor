@@ -278,10 +278,10 @@ public sealed class BoardCatalogueTests
             ["shelly-2"] = readsMayHaveUnseen,
             ["shelly-3"] = readsMayHaveUnseen,
             ["shelly-4"] = readsMayHaveUnseen,
-            ["tasmota-1"] = cantTell,
-            ["tasmota-2"] = cantTell,
-            ["tasmota-3"] = cantTell,
-            ["tasmota-4"] = cantTell,
+            ["tasmota-1"] = readsMayHaveUnseen,
+            ["tasmota-2"] = readsMayHaveUnseen,
+            ["tasmota-3"] = readsMayHaveUnseen,
+            ["tasmota-4"] = readsMayHaveUnseen,
         };
 
         Assert.Equal(

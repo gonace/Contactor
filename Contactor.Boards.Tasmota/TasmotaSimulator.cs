@@ -11,15 +11,16 @@ namespace Contactor.Boards.Tasmota;
 
 /// <summary>
 /// A fake device that runs Tasmota, on a local TCP port: a small HTTP/1.1 server with <c>GET /cm?cmnd=…</c> as Tasmota's
-/// firmware v16.0.0 answers it (<c>HandleHttpCommand</c>): <c>State</c>, <c>Power&lt;x&gt;</c> and <c>PowerOnState</c>,
-/// with 1 to 4 relays, one request per connection, each answer chunked as the device sends it. With a password it
-/// answers 401 to a request without the right <c>user</c> and <c>password</c>. Its <c>SetOption26</c>, its
-/// <c>PowerOnState</c> and relays locked as with <c>PowerLock</c> can be set "at the device". After a power cut each relay
+/// firmware v16.0.0 answers it (<c>HandleHttpCommand</c>): <c>State</c>, <c>Power&lt;x&gt;</c>, <c>PowerOnState</c>,
+/// <c>Timers</c> and <c>Timer&lt;x&gt;</c>, with 1 to 4 relays, one request per connection, each answer chunked as the
+/// device sends it. With a password it answers 401 to a request without the right <c>user</c> and <c>password</c>. Its
+/// <c>SetOption26</c>, its <c>PowerOnState</c>, its timers and relays locked as with <c>PowerLock</c> can be set "at the
+/// device", and an armed timer can run now (<see cref="ISimulatedBoardRules"/>). After a power cut each relay
 /// comes back as its <c>PowerOnState</c> says (<c>SetPowerOnState</c>), the last state taken as saved
 /// (<c>SetOption0</c> 1, the default). It never tells the app anything by itself. Used by the tests and, in development,
 /// by Contactor.Simulator. It listens on the loopback interface only.
 /// </summary>
-public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectConnections, ISimulatedBoardNoAnswer, ISimulatedBoardFailRelays, ISimulatedBoardPower, ISimulatedBoardSlowAnswers, ISimulatedBoardLogin
+public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectConnections, ISimulatedBoardNoAnswer, ISimulatedBoardFailRelays, ISimulatedBoardPower, ISimulatedBoardSlowAnswers, ISimulatedBoardLogin, ISimulatedBoardRules
 {
     /// <summary>How long a client may take to send its whole request before the connection is closed.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
@@ -58,6 +59,12 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private int _noAnswer;
     private int _requestCount;
     private int _useIndexes;
+
+    // Under _lock: the timers (Settings->timer) and the switch for all of them (flag3.timers_enable, TIMERS_ENABLED
+    // false by default, my_user_config.h); whether the firmware has them (USE_TIMERS).
+    private readonly TasmotaSimulatedTimer[] _timers = [.. Enumerable.Range(1, TasmotaApi.MaxTimers).Select(n => new TasmotaSimulatedTimer(n))];
+    private bool _timersEnabled;
+    private int _hasTimers = 1;
 
     /// <summary>A device with this entry's relays and no password.</summary>
     public TasmotaSimulator(BoardModel model)
@@ -154,6 +161,78 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     /// </summary>
     public int PowerOnState => Volatile.Read(ref _powerOnState);
 
+    /// <summary>The device's 16 timers, by number, as it keeps them.</summary>
+    public IReadOnlyList<TasmotaSimulatedTimer> Timers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _timers];
+            }
+        }
+    }
+
+    /// <summary>The switch for all timers (<c>Timers 0</c> or <c>1</c>): off by default (<c>TIMERS_ENABLED</c>).</summary>
+    public bool TimersEnabled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _timersEnabled;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the firmware was built with timers (<c>USE_TIMERS</c>, on by default): without them <c>Timers</c> and
+    /// <c>Timer&lt;x&gt;</c> are unknown commands.
+    /// </summary>
+    public bool HasTimers
+    {
+        get => Volatile.Read(ref _hasTimers) != 0;
+        set
+        {
+            Volatile.Write(ref _hasTimers, value ? 1 : 0);
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>
+    /// The armed timers that switch a relay, while the switch for all timers is on (<c>TimerEverySecond</c>), as rules the
+    /// page can run now. A timer whose action is 3 (a rule, or a blink without rules) isn't: neither is simulated.
+    /// </summary>
+    public IReadOnlyList<SimulatedRule> RunnableRules
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (!HasTimers || !_timersEnabled)
+                {
+                    return [];
+                }
+
+                var count = _model.Capabilities.RelayCount;
+                return [.. _timers.Where(t => t.Enable && t.Action <= 2).Select(t =>
+                {
+                    var relay = t.Output <= count ? t.Output : 1;
+                    var on = t.Action switch
+                    {
+                        0 => false,
+                        1 => true,
+                        _ => (_relays & (1 << (relay - 1))) == 0,
+                    };
+                    var name = t.Action == 2
+                        ? string.Create(CultureInfo.InvariantCulture, $"Timer {t.Number}: toggle relay {relay}")
+                        : string.Create(CultureInfo.InvariantCulture, $"Timer {t.Number}: relay {relay} {(on ? "on" : "off")}");
+                    return new SimulatedRule(TimerRuleId(t.Number), name, [new SimulatedRuleSwitch(relay, on)]);
+                })];
+            }
+        }
+    }
+
     /// <summary>Requests answered since start.</summary>
     public int RequestCount => Volatile.Read(ref _requestCount);
 
@@ -236,6 +315,64 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         ArgumentOutOfRangeException.ThrowIfLessThan(value, TasmotaApi.PowerOnOff);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TasmotaApi.PowerOnPulseTimeOn);
         Change(() => SetPowerOnStateLocked(value));
+    }
+
+    /// <summary>Turns the switch for all timers on or off "at the device", as <c>Timers 1</c> or <c>Timers 0</c> in its console.</summary>
+    public void SetTimersEnabled(bool enabled)
+    {
+        ChangeSettings(() => _timersEnabled = enabled);
+    }
+
+    /// <summary>
+    /// Sets one timer "at the device", as on its own Timers page; its <see cref="TasmotaSimulatedTimer.Number"/> says
+    /// which. Only values the firmware keeps: an output of 1 to 16 (one above the relays, as from an older template, is
+    /// kept), an action of 0 to 3, a mode of 0 to 2, a time within the day and a window of 0 to 15.
+    /// </summary>
+    public void SetTimer(TasmotaSimulatedTimer timer)
+    {
+        ArgumentNullException.ThrowIfNull(timer);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timer.Number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Number, TasmotaApi.MaxTimers);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timer.Output, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Output, TasmotaApi.MaxTimers);
+        ArgumentOutOfRangeException.ThrowIfNegative(timer.Action);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Action, TasmotaApi.MaxTimerAction);
+        ArgumentOutOfRangeException.ThrowIfNegative(timer.Mode);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Mode, 2);
+        ArgumentOutOfRangeException.ThrowIfNegative(timer.Time);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Time, 1439);
+        ArgumentOutOfRangeException.ThrowIfNegative(timer.Window);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timer.Window, 15);
+        ChangeSettings(() => _timers[timer.Number - 1] = timer);
+    }
+
+    /// <summary>
+    /// Runs an armed timer now, as when its time comes (<c>TimerEverySecond</c>): it disarms itself unless it repeats,
+    /// and switches its relay as <c>ExecuteCommandPower</c> would, which leaves a relay locked with <c>PowerLock</c>.
+    /// </summary>
+    public Task<SimulatedRule?> RunRuleAsync(string id)
+    {
+        var rule = RunnableRules.FirstOrDefault(r => r.Id == id);
+        if (rule is null)
+        {
+            return Task.FromResult<SimulatedRule?>(null);
+        }
+
+        var number = int.Parse(id.AsSpan("timer-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
+        var (relay, on) = (rule.Switches[0].Relay, rule.Switches[0].TurnOn);
+        var mask = (byte)(1 << (relay - 1));
+        var locked = (FailRelays & mask) != 0;
+        Change(() =>
+        {
+            var timer = _timers[number - 1];
+            _timers[number - 1] = timer with { Enable = timer.Repeat };
+            if (!locked)
+            {
+                SetRelays(on ? (byte)(_relays | mask) : (byte)(_relays & ~mask));
+            }
+        });
+        RaiseChanged();
+        return Task.FromResult<SimulatedRule?>(rule);
     }
 
     /// <summary>
@@ -568,6 +705,13 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
                 var value = PowerOnState;
                 return (string.Create(CultureInfo.InvariantCulture, $"{{\"PowerOnState\":{value}}}"), TasmotaTraceText.PowerOnRead(value), false);
+            case "TIMERS" when HasTimers:
+                return TimersAnswer(payload);
+            case "TIMER" when HasTimers && index >= 1 && index <= TasmotaApi.MaxTimers:
+                return TimerAnswer(index, data, payload);
+            case "TIMER" when HasTimers:
+                // CmndTimer answers nothing for another index: so "Error".
+                return (CommandAnswer("Error", input), "Command error", true);
             case "POWER":
                 // CmndPower leaves an index the device hasn't alone: nothing answered, so "Error" (Power0 isn't simulated).
                 return (CommandAnswer("Error", input), "Command error", true);
@@ -603,6 +747,178 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             ? string.Create(CultureInfo.InvariantCulture, $"Relay {relay} is locked: {(on ? "on" : "off")}")
             : string.Create(CultureInfo.InvariantCulture, $"Relay {relay} {(on ? "on" : "off")}");
         return ($"{{\"{key}\":\"{(on ? TasmotaApi.On : TasmotaApi.Off)}\"}}", text, locked && payload is 0 or 1 or 2);
+    }
+
+    // CmndTimers: 0 or 1 sets the switch for all timers, 2 toggles it; then the switch and every timer.
+    private (string Answer, string Text, bool IsError) TimersAnswer(int? payload)
+    {
+        if (payload is 0 or 1 or 2)
+        {
+            ChangeSettings(() => _timersEnabled = payload == 2 ? !_timersEnabled : payload == 1);
+        }
+
+        string json;
+        TasmotaTimers shown;
+        lock (_lock)
+        {
+            json = $"{{\"Timers\":\"{(_timersEnabled ? TasmotaApi.On : TasmotaApi.Off)}\",{string.Join(",", _timers.Select(t => t.Json))}}}";
+            shown = new TasmotaTimers(_timersEnabled, [.. _timers.Select(t => new TasmotaTimer(t.Number, t.Enable, t.Output, t.Action))]);
+        }
+
+        return (json, TasmotaTraceText.TimersRead(shown, _model.Capabilities.RelayCount), false);
+    }
+
+    // CmndTimer with USE_RULES: 0 clears the timer, 1 to 16 copies that timer into it, JSON sets the names given (an
+    // answer of "Invalid JSON" when it can't be parsed); then the timer as kept. Without data, only the timer.
+    private (string Answer, string Text, bool IsError) TimerAnswer(int index, string data, int? payload)
+    {
+        if (data.Length > 0)
+        {
+            if (payload is >= 0 and <= TasmotaApi.MaxTimers)
+            {
+                ChangeSettings(() => _timers[index - 1] = payload == 0
+                    ? new TasmotaSimulatedTimer(index)
+                    : _timers[payload.Value - 1] with { Number = index });
+            }
+            else if (ParseTimer(index, data) is { } change)
+            {
+                ChangeSettings(() => _timers[index - 1] = change(_timers[index - 1]));
+            }
+            else
+            {
+                return (string.Create(CultureInfo.InvariantCulture, $"{{\"{TasmotaApi.TimerKey}{index}\":\"Invalid JSON\"}}"), "Invalid JSON", true);
+            }
+        }
+
+        TasmotaSimulatedTimer timer;
+        lock (_lock)
+        {
+            timer = _timers[index - 1];
+        }
+
+        var text = timer.Enable
+            ? string.Create(CultureInfo.InvariantCulture, $"Timer {index} armed: {timer.Text}")
+            : TasmotaTraceText.TimerOff(index);
+        return ($"{{{timer.Json}}}", text, false);
+    }
+
+    // CmndTimer's JSON: each name given changes its part, as the firmware takes it; null when it isn't a JSON object.
+    private Func<TasmotaSimulatedTimer, TasmotaSimulatedTimer>? ParseTimer(int index, string data)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 4 });
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            Dictionary<string, JsonElement> values = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                values.TryAdd(property.Name, property.Value.Clone());
+            }
+
+            var count = _model.Capabilities.RelayCount;
+            return timer =>
+            {
+                if (values.TryGetValue("Enable", out var enable))
+                {
+                    timer = timer with { Enable = Whole(enable) != 0 };
+                }
+
+                if (values.TryGetValue("Mode", out var mode))
+                {
+                    timer = timer with { Mode = Whole(mode) & 0x03 };
+                }
+
+                if (values.TryGetValue("Time", out var time))
+                {
+                    timer = timer with { Time = ParseTime(time.ValueKind == JsonValueKind.String ? time.GetString() ?? "" : time.GetRawText()) };
+                }
+
+                if (values.TryGetValue("Window", out var window))
+                {
+                    timer = timer with { Window = Whole(window) & 0x0F };
+                }
+
+                if (values.TryGetValue("Days", out var days))
+                {
+                    var text = days.ValueKind == JsonValueKind.String ? days.GetString() ?? "" : days.GetRawText();
+                    byte mask = 0;
+                    for (var i = 0; i < Math.Min(7, text.Length); i++)
+                    {
+                        mask |= text[i] is '0' or '-' ? (byte)0 : (byte)(1 << i);
+                    }
+
+                    timer = timer with { Days = mask };
+                }
+
+                if (values.TryGetValue("Repeat", out var repeat))
+                {
+                    timer = timer with { Repeat = Whole(repeat) != 0 };
+                }
+
+                if (values.TryGetValue("Output", out var output))
+                {
+                    var device = (Whole(output) - 1) & 0x0F;
+                    timer = timer with { Output = (device < count ? device : 0) + 1 };
+                }
+
+                if (values.TryGetValue("Action", out var action))
+                {
+                    timer = timer with { Action = Whole(action) & 0x03 };
+                }
+
+                return timer with { Number = index };
+            };
+        }
+    }
+
+    // A JSON value as a whole number, as the firmware's parser reads a number or a numeric string; 0 otherwise.
+    private static int Whole(JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
+            JsonValueKind.String when int.TryParse(value.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) => number,
+            JsonValueKind.True => 1,
+            _ => 0,
+        };
+    }
+
+    // CmndTimer's "Time": hours, a '-' before them adding 12 (an offset before sunrise or sunset), at most 23; then
+    // minutes, 0 to 59.
+    private static int ParseTime(string text)
+    {
+        var parts = text.Split(':', 3);
+        var hourText = parts[0];
+        var negative = hourText.Contains('-', StringComparison.Ordinal);
+        var hour = Atoi(negative ? hourText[1..] : hourText) + (negative ? 12 : 0);
+        hour = Math.Min(hour, 23);
+        var minute = parts.Length > 1 ? Math.Clamp(Atoi(parts[1]), 0, 59) : 0;
+        return (hour * 60) + minute;
+    }
+
+    // atoi: leading digits, 0 for none.
+    private static int Atoi(string text)
+    {
+        var digits = new string([.. text.TrimStart().TakeWhile(char.IsAsciiDigit).Take(4)]);
+        return digits.Length == 0 ? 0 : int.Parse(digits, CultureInfo.InvariantCulture);
+    }
+
+    private static string TimerRuleId(int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"timer-{number}");
     }
 
     // MqttShowState at v16.0.0, as an ESP8266 without a light, a battery or an ADC answers it.
@@ -765,6 +1081,22 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         {
             RaiseChanged();
         }
+    }
+
+    // A change of the settings, saved at once: nothing without power. Tells the page.
+    private void ChangeSettings(Action change)
+    {
+        lock (_lock)
+        {
+            if (IsPoweredOff)
+            {
+                return;
+            }
+
+            change();
+        }
+
+        RaiseChanged();
     }
 
     // Waits as long as AnswerDelay says before an answer goes out; at once without one.

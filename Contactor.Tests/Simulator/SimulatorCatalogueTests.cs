@@ -111,7 +111,7 @@ public sealed class SimulatorCatalogueTests
         "tasmota-2",
         "HTTP commands, polled every 2 s",
         "80 → 8190",
-        "Own rules: the app can't tell whether it has any. One power-on state for the whole board. No pulse.")]
+        "Own rules: 16 timers (the app reads them and can turn them off; there may be others it can't see). One power-on state for the whole board. No pulse.")]
     public void Should_DescribeAModel_FromTheCatalogueAndItsCapabilities(string type, string talks, string port, string rules)
     {
         var model = SimulatorCatalogue.Find(type)!;

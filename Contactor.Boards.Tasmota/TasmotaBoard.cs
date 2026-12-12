@@ -4,9 +4,9 @@ namespace Contactor.Boards.Tasmota;
 
 /// <summary>
 /// A device that runs Tasmota as an <see cref="IRelayBoard"/>: its entry's 1 to 4 relays, which it never reports by
-/// itself over HTTP, so <see cref="TasmotaClient"/> polls it, and what every relay does after a power cut (its one
-/// <c>PowerOnState</c>), which the app sets only when a person saves it. This only translates the client's state and
-/// commands.
+/// itself over HTTP, so <see cref="TasmotaClient"/> polls it, what every relay does after a power cut (its one
+/// <c>PowerOnState</c>), which the app sets only when a person saves it, and its timers, its own rules, which the app
+/// turns off only on a person's press. This only translates the client's state and commands.
 /// </summary>
 public sealed class TasmotaBoard : IRelayBoard
 {
@@ -21,12 +21,16 @@ public sealed class TasmotaBoard : IRelayBoard
         _logger = logger;
         _client.StateChanged += OnStateChanged;
         _client.PowerOnChanged += OnPowerOnChanged;
+        _client.OwnRulesChanged += OnOwnRulesChanged;
     }
 
     public event EventHandler<BoardState>? StateChanged;
 
     /// <inheritdoc/>
     public event EventHandler<BoardState>? PowerOnChanged;
+
+    /// <inheritdoc/>
+    public event EventHandler<BoardState>? OwnRulesChanged;
 
     public BoardCapabilities Capabilities => _client.Model.Capabilities;
 
@@ -55,6 +59,15 @@ public sealed class TasmotaBoard : IRelayBoard
         return _client.SetPowerOnAsync(relay, state, cancellationToken);
     }
 
+    /// <summary>
+    /// Disarms the timers behind the <see cref="OwnRuleKind.Timer"/> rules, one <c>Timer&lt;x&gt; {"Enable":0}</c> each
+    /// (<see cref="TasmotaClient.TurnOffOwnRulesAsync"/>), and reads them back.
+    /// </summary>
+    public Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
+    {
+        return _client.TurnOffOwnRulesAsync(rules, cancellationToken);
+    }
+
     public Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         _client.Refresh();
@@ -62,13 +75,13 @@ public sealed class TasmotaBoard : IRelayBoard
     }
 
     /// <summary>
-    /// The device's state as a <see cref="BoardState"/>: its relays and their states after a power cut (null while
-    /// unknown); no inputs, no analog readings and no rules the app reads.
+    /// The device's state as a <see cref="BoardState"/>: its relays, their states after a power cut and its own rules (each
+    /// null while unknown); no inputs and no analog readings.
     /// </summary>
     public static BoardState ToBoardState(TasmotaState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return new BoardState(state.IsConnected, new ChannelMask(state.Relays), ChannelMask.None, state.LastContactUtc, state.Problem, PowerOn: state.PowerOn);
+        return new BoardState(state.IsConnected, new ChannelMask(state.Relays), ChannelMask.None, state.LastContactUtc, state.Problem, OwnRules: state.OwnRules, PowerOn: state.PowerOn);
     }
 
     // Only relays the entry has; throws before anything is sent.
@@ -91,6 +104,12 @@ public sealed class TasmotaBoard : IRelayBoard
     private void OnPowerOnChanged(object? sender, TasmotaState state)
     {
         Raise(PowerOnChanged, state);
+    }
+
+    // Only the own rules changed: as the power-on states, not a change for the safety services.
+    private void OnOwnRulesChanged(object? sender, TasmotaState state)
+    {
+        Raise(OwnRulesChanged, state);
     }
 
     // Each subscriber on its own, as for the other boards: one that fails must not keep the state from the others.

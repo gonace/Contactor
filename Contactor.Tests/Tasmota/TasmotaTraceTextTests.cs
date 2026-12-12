@@ -26,6 +26,13 @@ public sealed class TasmotaTraceTextTests
         Assert.Equal("Ask what the relays do after a power cut", TasmotaTraceText.Request(TasmotaApi.PowerOnStateCommand));
         Assert.Equal("Set after a power cut: every relay as before", TasmotaTraceText.Request("PowerOnState 3"));
         Assert.Equal("Every relay after a power cut: on, with no control (PowerOnState 4)", TasmotaTraceText.PowerOnRead(4));
+        Assert.Equal("Ask for the timers", TasmotaTraceText.Request(TasmotaApi.TimersCommand));
+        Assert.Equal("Turn off timer 12", TasmotaTraceText.Request(TasmotaApi.TimerOff(12)));
+        Assert.Equal("Send Timer12 0", TasmotaTraceText.Request("Timer12 0"));
+        Assert.Equal("Timers: timer 1 switches relay 2, timer 4 relay 1", TasmotaTraceText.TimersRead(new TasmotaTimers(true, [new(1, true, 2, 1), new(2, false, 1, 1), new(4, true, 7, 2)]), relayCount: 2));
+        Assert.Equal("Timers: all off (Timers 0)", TasmotaTraceText.TimersRead(new TasmotaTimers(false, [new(1, true, 2, 1)]), 2));
+        Assert.Equal("Timers: none in this firmware", TasmotaTraceText.TimersRead(TasmotaTimers.None, 2));
+        Assert.Equal("Timers: unknown", TasmotaTraceText.TimersRead(null, 2));
     }
 
     [Fact]

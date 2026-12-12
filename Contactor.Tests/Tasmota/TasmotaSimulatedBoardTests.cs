@@ -55,6 +55,89 @@ public sealed class TasmotaSimulatedBoardTests
     }
 
     [Fact]
+    public async Task Should_KeepTheTimers_AsCmndTimerAndCmndTimersDo()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.Start();
+        const string Cleared = "{\"Enable\":0,\"Mode\":0,\"Time\":\"00:00\",\"Window\":0,\"Days\":\"0000000\",\"Repeat\":0,\"Output\":1,\"Action\":0}";
+
+        // CmndTimers: TIMERS_ENABLED is false by default, and every timer is cleared until set.
+        var all = Body(await GetAsync(device.Port, "/cm?cmnd=Timers"));
+        Assert.Equal("{\"Timers\":\"OFF\"," + string.Join(",", Enumerable.Range(1, 16).Select(n => $"\"Timer{n}\":{Cleared}")) + "}", all);
+        Assert.Equal(ChannelMask.None, TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(all)).Relays(2));
+
+        // The docs' examples, as CmndTimer keeps them and PrepShowTimer shows them: Days as digits from Sunday, a
+        // negative offset from sunset as 12 hours added and shown with its sign again.
+        Assert.Equal(
+            "{\"Timer4\":{\"Enable\":1,\"Mode\":0,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"1100110\",\"Repeat\":0,\"Output\":2,\"Action\":2}}",
+            Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Timer4 {\"Enable\":1,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"SM00TF0\",\"Repeat\":0,\"Output\":2,\"Action\":2}"))));
+        Assert.Equal(
+            "{\"Timer1\":{\"Enable\":1,\"Mode\":2,\"Time\":\"-02:23\",\"Window\":0,\"Days\":\"1111111\",\"Repeat\":1,\"Output\":1,\"Action\":1}}",
+            Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Timer1 {\"Enable\":1,\"Mode\":2,\"Time\":\"-2:23\",\"Window\":0,\"Days\":\"11TW11S\",\"Repeat\":1,\"Output\":1,\"Action\":1}"))));
+
+        // Only the names given change: the app's turn-off keeps the rest of the timer. An output the device hasn't is 1.
+        Assert.Equal(
+            "{\"Timer4\":{\"Enable\":0,\"Mode\":0,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"1100110\",\"Repeat\":0,\"Output\":2,\"Action\":2}}",
+            Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.TimerOff(4), ""))));
+        Assert.Contains("\"Output\":1,", Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Timer5 {\"Output\":9}"))), StringComparison.Ordinal);
+
+        // A number copies a timer, 0 clears it; a timer the device hasn't is an error, JSON it can't parse says so.
+        Assert.Equal("{\"Timer6\":{\"Enable\":0,\"Mode\":0,\"Time\":\"16:23\",\"Window\":15,\"Days\":\"1100110\",\"Repeat\":0,\"Output\":2,\"Action\":2}}", Body(await GetAsync(device.Port, "/cm?cmnd=Timer6%204")));
+        Assert.Equal($"{{\"Timer6\":{Cleared}}}", Body(await GetAsync(device.Port, "/cm?cmnd=Timer6%200")));
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"TIMER17\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Timer17")));
+        Assert.Equal("{\"Timer2\":\"Invalid JSON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Timer2%20%7Bbad")));
+
+        // Timers 1 turns them all on; the answer is the switch and every timer again.
+        var on = TasmotaJson.ReadTimers(Encoding.UTF8.GetBytes(Body(await GetAsync(device.Port, "/cm?cmnd=Timers%201"))));
+        Assert.True(on.Enabled);
+        Assert.Equal([1], on.Timers.Where(t => t.Enabled).Select(t => t.Number));
+        Assert.True(device.TimersEnabled);
+
+        // A firmware built without timers doesn't know the commands.
+        device.HasTimers = false;
+        Assert.Equal("{\"Command\":\"Unknown\",\"Input\":\"TIMERS\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Timers")));
+        Assert.Equal("{\"Command\":\"Unknown\",\"Input\":\"TIMER3 0\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Timer3%200")));
+    }
+
+    [Fact]
+    public async Task Should_RunAnArmedTimer_AsTimerEverySecondDoes()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.SetTimer(new TasmotaSimulatedTimer(1, Enable: true, Time: 390, Days: TasmotaSimulatedTimer.EveryDay, Repeat: false, Output: 2, Action: 1));
+        device.SetTimer(new TasmotaSimulatedTimer(2, Enable: true, Days: TasmotaSimulatedTimer.EveryDay, Repeat: true, Output: 1, Action: 2));
+        device.SetTimer(new TasmotaSimulatedTimer(3, Enable: true, Output: 1, Action: 3));
+
+        // Nothing runs while the switch for all timers is off; a rule or blink (action 3) isn't simulated.
+        Assert.Empty(device.RunnableRules);
+        device.SetTimersEnabled(true);
+        Assert.Equal(["Timer 1: relay 2 on", "Timer 2: toggle relay 1"], device.RunnableRules.Select(r => r.Name));
+
+        // A timer that doesn't repeat disarms itself as it runs.
+        Assert.NotNull(await device.RunRuleAsync("timer-1"));
+        Assert.Equal(ChannelMask.Of(2), device.State.Relays);
+        Assert.False(device.Timers[0].Enable);
+        Assert.Null(await device.RunRuleAsync("timer-1"));
+
+        // Toggle, twice; a locked relay (PowerLock) stays as it is.
+        await device.RunRuleAsync("timer-2");
+        Assert.Equal(ChannelMask.Of([1, 2]), device.State.Relays);
+        device.FailRelays = 0b01;
+        await device.RunRuleAsync("timer-2");
+        Assert.Equal(ChannelMask.Of([1, 2]), device.State.Relays);
+        Assert.True(device.Timers[1].Enable);
+
+        // Without power the device takes no setting, and keeps its timers after.
+        await device.CutPowerAsync();
+        device.SetTimer(new TasmotaSimulatedTimer(2));
+        device.SetTimersEnabled(false);
+        await device.RestorePowerAsync();
+        Assert.True(device.TimersEnabled);
+        Assert.True(device.Timers[1].Enable);
+        Assert.Equal("toggle relay 1 at 00:00, every day", device.Timers[1].Text);
+        Assert.Equal("relay 2 on at 06:30, every day, once", device.Timers[0].Text);
+    }
+
+    [Fact]
     public async Task Should_NameItsOnlyRelay_AsSetOption26Says()
     {
         await using var device = new TasmotaSimulator(TasmotaModels.OneRelay);

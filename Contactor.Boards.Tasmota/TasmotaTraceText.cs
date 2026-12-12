@@ -45,7 +45,7 @@ public static class TasmotaTraceText
 
     /// <summary>
     /// What a command asks for: "Ask for status", "Turn on relay 3", "Ask what the relays do after a power cut", "Set
-    /// every relay to off after a power cut"; "Send …" for any other.
+    /// every relay to off after a power cut", "Ask for the timers", "Turn off timer 3"; "Send …" for any other.
     /// </summary>
     public static string Request(string command)
     {
@@ -65,6 +65,19 @@ public static class TasmotaTraceText
                 : int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                     ? $"Set after a power cut: every relay {PowerOnName(number)}"
                     : $"Send {Shorten(Printable(command))}";
+        }
+
+        if (name.Equals(TasmotaApi.TimersCommand, StringComparison.OrdinalIgnoreCase) && value.Length == 0)
+        {
+            return "Ask for the timers";
+        }
+
+        if (name.StartsWith(TasmotaApi.TimerKey, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(TasmotaApi.TimerKey.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var timer)
+            && timer is >= 1 and <= TasmotaApi.MaxTimers
+            && command == TasmotaApi.TimerOff(timer))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"Turn off timer {timer}");
         }
 
         if (name.StartsWith("Power", StringComparison.OrdinalIgnoreCase)
@@ -99,6 +112,44 @@ public static class TasmotaTraceText
         return value is { } number
             ? string.Create(CultureInfo.InvariantCulture, $"Every relay after a power cut: {PowerOnName(number)} (PowerOnState {number})")
             : "Every relay after a power cut: unknown";
+    }
+
+    /// <summary>
+    /// The timers read: "Timers: timer 1 switches relay 1, timer 4 relay 2", "Timers: none armed", "Timers: all off
+    /// (Timers 0)", "Timers: none in this firmware"; "Timers: unknown" when they weren't read.
+    /// </summary>
+    public static string TimersRead(TasmotaTimers? timers, int relayCount)
+    {
+        if (timers is null)
+        {
+            return "Timers: unknown";
+        }
+
+        if (ReferenceEquals(timers, TasmotaTimers.None))
+        {
+            return "Timers: none in this firmware";
+        }
+
+        if (!timers.Enabled)
+        {
+            return "Timers: all off (Timers 0)";
+        }
+
+        var armed = timers.Timers.Where(t => t.Enabled).ToList();
+        if (armed.Count == 0)
+        {
+            return "Timers: none armed";
+        }
+
+        var first = armed[0];
+        var rest = armed.Skip(1).Select(t => string.Create(CultureInfo.InvariantCulture, $"timer {t.Number} relay {t.Relay(relayCount)}"));
+        return string.Join(", ", rest.Prepend(string.Create(CultureInfo.InvariantCulture, $"Timers: timer {first.Number} switches relay {first.Relay(relayCount)}")));
+    }
+
+    /// <summary>"Timer 3 off": the device disarmed it.</summary>
+    public static string TimerOff(int timer)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"Timer {timer} off");
     }
 
     /// <summary>

@@ -249,6 +249,7 @@ public static class SimulatorCatalogue
         {
             Protocol = "HTTP commands",
             PollSeconds = new TasmotaOptions().PollSeconds,
+            OwnRulesName = "16 timers",
         }),
     ];
 

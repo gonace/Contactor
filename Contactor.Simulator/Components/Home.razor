@@ -4,6 +4,7 @@
 @using Contactor.Boards
 @using Contactor.Boards.Denkovi
 @using Contactor.Boards.Shelly
+@using Contactor.Boards.Tasmota
 @using Contactor.Boards.Velleman
 @using Microsoft.Extensions.Options
 @inject SimulatedBoards Simulator
@@ -528,6 +529,56 @@
                                         </div>
                                         <span class="hint">A row added here runs every day. The app turns a row off whole, with all its relays.</span>
                                     }
+                                    @if (current.Tasmota is { } tasmota)
+                                    {
+                                        var inUse = tasmota.Timers;
+                                        var hasTimers = tasmota.HasTimers;
+                                        <h4 class="label" id="timers-head">TIMERS · @inUse.Count(t => t.Enable).ToString(CultureInfo.InvariantCulture) OF @TasmotaApi.MaxTimers.ToString(CultureInfo.InvariantCulture) ARMED</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="timers-head">
+                                            <label class="check">
+                                                <input type="checkbox" checked="@tasmota.TimersEnabled" disabled="@(poweredOff || !hasTimers)" @onchange="e => tasmota.SetTimersEnabled(e.Value is true)" />
+                                                Timers on (Timers 1): without it no timer runs
+                                            </label>
+                                            @foreach (var timer in inUse)
+                                            {
+                                                var number = timer.Number;
+                                                <label class="check" @key="number">
+                                                    <input type="checkbox" checked="@timer.Enable" disabled="@(poweredOff || !hasTimers)" @onchange="e => tasmota.SetEnabled(number, e.Value is true)" />
+                                                    <span class="schedule">Timer @number.ToString(CultureInfo.InvariantCulture) · @timer.Text</span>
+                                                </label>
+                                            }
+                                        </div>
+                                        <form class="schedule-add" @onsubmit="tasmota.Add">
+                                            <label class="visually-hidden" for="timer-action">On, off or toggle</label>
+                                            <select id="timer-action" @onchange="e => tasmota.SetAction(e.Value as string)">
+                                                <option value="@TasmotaControls.On" selected="@(tasmota.Action == TasmotaControls.On)">on</option>
+                                                <option value="@TasmotaControls.Off" selected="@(tasmota.Action == TasmotaControls.Off)">off</option>
+                                                <option value="@TasmotaControls.Toggle" selected="@(tasmota.Action == TasmotaControls.Toggle)">toggle</option>
+                                            </select>
+                                            <label class="visually-hidden" for="timer-relay">Relay</label>
+                                            <select id="timer-relay" @onchange="e => tasmota.SetRelay(e.Value as string)">
+                                                @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
+                                                {
+                                                    <option value="@relay.ToString(CultureInfo.InvariantCulture)" selected="@(tasmota.Relay == relay)">Relay @relay</option>
+                                                }
+                                            </select>
+                                            <label class="visually-hidden" for="timer-time">Time</label>
+                                            <input id="timer-time" type="time" class="mono" value="@tasmota.Time" @onchange="e => tasmota.Time = e.Value as string" />
+                                            <button type="submit" disabled="@(poweredOff || !hasTimers || !tasmota.CanAdd)">Add timer</button>
+                                        </form>
+                                        @if (tasmota.Error is not null)
+                                        {
+                                            <p class="error" role="alert">@tasmota.Error</p>
+                                        }
+                                        <h4 class="label" id="timers-refused-head">WHEN THE APP READS OR TURNS THEM OFF</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="timers-refused-head">
+                                            <label class="check">
+                                                <input type="checkbox" checked="@(!hasTimers)" @onchange="e => tasmota.SetHasTimers(e.Value is not true)" />
+                                                No timers (a firmware built without USE_TIMERS)
+                                            </label>
+                                        </div>
+                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, which keeps the rest of it. Rules, Interlock, PulseTime, buttons and switches aren't simulated.</span>
+                                    }
                                     @if (current.Switches.RestartRelays is { } restartRelays)
                                     {
                                         var oldFirmware = current.Switches.OldFirmware == true;
@@ -1011,6 +1062,18 @@
         {
             var on = week.Rows.Count(r => r.Enabled);
             return on == 1 ? "1 week schedule row on" : $"{on.ToString(CultureInfo.InvariantCulture)} week schedule rows on";
+        }
+
+        if (board.Tasmota is { } tasmota)
+        {
+            if (!tasmota.HasTimers)
+            {
+                return "no timers (firmware without them)";
+            }
+
+            var armed = tasmota.Timers.Count(t => t.Enable);
+            var armedText = armed == 1 ? "1 timer armed" : $"{armed.ToString(CultureInfo.InvariantCulture)} timers armed";
+            return tasmota.TimersEnabled ? armedText : $"{armedText} · Timers off";
         }
 
         if (board.Switches.RestartRelays is { } restart)

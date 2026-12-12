@@ -65,7 +65,7 @@ Contactor.Tests/          # The only test project
   Devantech/                # Command bytes and layouts, the trace lines that hide secrets, simulator + client against the simulator
   Shelly/                   # RPC JSON, digest, the trace lines that hide secrets, simulator + client against the simulator
   Simulator/                # The simulator's boards and page
-  Tasmota/                  # State, Power and PowerOnState answers, the trace lines that hide secrets, simulator + client against the simulator
+  Tasmota/                  # State, Power, PowerOnState and Timers answers, the trace lines that hide secrets, simulator + client against the simulator
   Velleman/                 # VM201 codec, VM204 and VM208 JSON, login, the trace lines that hide secrets, connections + clients against the simulator
   Waveshare/                # Modbus codec, simulator + client against the simulator
   Web/                      # Scheduling, auto-off, daylight saving, identity
