@@ -910,11 +910,11 @@ button:disabled {
 }
 
 /* A group with a relay the board controls by itself: the red warning across the card, with "Reset". */
-.card.group .group-unavailable {
+.card.group .group-warning {
     align-self: stretch;
 }
 
-.group-unavailable .turn-off-rules {
+.group-warning .turn-off-rules {
     align-self: flex-start;
     margin-top: 8px;
     min-height: 44px;
@@ -929,7 +929,7 @@ button:disabled {
     cursor: pointer;
 }
 
-.group-unavailable .rules-error {
+.group-warning .rules-error {
     margin-top: 4px;
     font-weight: 600;
 }

@@ -44,7 +44,8 @@ namespace Contactor.Boards.Shelly;
 /// <c>auto_on</c>, and its <c>in_mode</c> and <c>in_locked</c>) and from <c>Schedule.List</c>, read at connect, and in a poll only when <c>sys.schedule_rev</c>
 /// differs from the one it was read with, or every <see cref="SettingsInterval"/> while that can't tell; never in the
 /// read that confirms a <c>Switch.Set</c>. Before them, <c>Shelly.ListMethods</c>, once a connection while it answers
-/// (again with the next schedules read after an error frame or an answer that can't be read): a device that doesn't list
+/// (again with the next schedules read while that tells nothing: an error frame, an answer that can't be read, no
+/// answer, or with a password a list that didn't answer the digest and doesn't list <c>Schedule.List</c>): a device that doesn't list
 /// <c>Schedule.List</c> has no schedules, and is not asked for them until the next connection; with a password, only a
 /// list that answered the digest counts for that. A read that fails makes the rules unknown, never the device lost.
 /// <see cref="TurnOffOwnRulesAsync"/> turns them off with <c>Schedule.Update</c> and <c>Switch.SetConfig</c> (<c>auto_on</c>
@@ -1089,7 +1090,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             units = units.Concat(inputUnits.Select(u => ((IReadOnlyCollection<OwnRule>)u.Rules, detached.Contains(u.Switch))));
         }
 
-        var result = OwnRulesTurnOff.From([.. done.OrderBy(r => r.Relay).ThenBy(r => r.Kind)], units);
+        var result = OwnRulesTurnOff.From([.. done.OrderBy(r => r.Relay).ThenBy(r => r.Kind)], units, cantTurnOff: []);
         if (!result.AnyOff)
         {
             if (!sent)

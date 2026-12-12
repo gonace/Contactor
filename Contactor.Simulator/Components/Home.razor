@@ -400,6 +400,22 @@
                                                 </label>
                                             }
                                         </div>
+                                        <h4 class="label" id="input-mode-head">INPUT MODE</h4>
+                                        <div class="timer-relays" role="group" aria-labelledby="input-mode-head" style="--columns: @capabilities.RelayCount.ToString(CultureInfo.InvariantCulture)">
+                                            @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
+                                            {
+                                                var number = relay;
+                                                <label @key="number">
+                                                    Relay @number
+                                                    <select value="@rules.InputMode(number)" @onchange="e => rules.SetInputMode(number, e.Value as string ?? string.Empty)">
+                                                        @foreach (var mode in ShellyControls.InputModes)
+                                                        {
+                                                            <option value="@mode">@mode</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                            }
+                                        </div>
                                         <h4 class="label" id="rules-refused-head">WHEN THE APP READS OR TURNS THEM OFF</h4>
                                         <div class="schedule-list" role="group" aria-labelledby="rules-refused-head">
                                             <label class="check">

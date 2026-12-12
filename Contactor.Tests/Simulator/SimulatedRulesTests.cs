@@ -43,6 +43,10 @@ public sealed class SimulatedRulesTests
         Assert.Null(await vm208.RunRuleAsync("alarm-2-off"));
         await vm208.RunRuleAsync("alarm-2-on");
         Assert.Equal(ChannelMask.Of(2), vm208.State.Relays);
+
+        // An alarm at 99:00, which the board keeps but never runs, gives no rule to run.
+        await vm208.StoreUnrunnableTimeAsync(3);
+        Assert.Equal(["alarm-2-on"], vm208.RunnableRules.Select(r => r.Id));
     }
 
     [Fact]

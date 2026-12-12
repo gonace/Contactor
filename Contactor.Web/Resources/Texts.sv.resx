@@ -1860,10 +1860,10 @@
     <value>Contactor kunde inte läsa kortets egna regler. Titta på kortets egen webbsida.</value>
   </data>
   <data name="OwnRules.Card.CouldntReadRelays_One" xml:space="preserve">
-    <value>Contactor kunde inte läsa reglerna för det här reläet. Titta på kortets egen webbsida.</value>
+    <value>Contactor kunde inte läsa de egna reglerna för det här reläet. Titta på kortets egen webbsida.</value>
   </data>
   <data name="OwnRules.Card.CouldntReadRelays_Other" xml:space="preserve">
-    <value>Contactor kunde inte läsa reglerna för de här reläerna. Titta på kortets egen webbsida.</value>
+    <value>Contactor kunde inte läsa de egna reglerna för de här reläerna. Titta på kortets egen webbsida.</value>
   </data>
   <data name="OwnRules.Card.Hint" xml:space="preserve">
     <value>De kan slå på och stänga av reläer utan Contactor.</value>
@@ -1917,7 +1917,7 @@
     <value>Reläet styrs också av en timer på kortet</value>
   </data>
   <data name="OwnRules.CardLine.Toggle" xml:space="preserve">
-    <value>En puls på dess ingång kan slå om det</value>
+    <value>En puls på dess ingång kan styra det</value>
   </data>
   <data name="OwnRules.Found.Date" xml:space="preserve">
     <value>Hittades {0} {1}</value>
@@ -1950,7 +1950,7 @@
     <value>Kortets timer kan slå om {0}</value>
   </data>
   <data name="OwnRules.GroupLine.Toggle" xml:space="preserve">
-    <value>En puls på en ingång kan slå om {0}</value>
+    <value>En puls på en ingång kan styra {0}</value>
   </data>
   <data name="OwnRules.Keep" xml:space="preserve">
     <value>Behåll</value>
@@ -2058,10 +2058,10 @@
     <value>Kortet har egna timers</value>
   </data>
   <data name="OwnRules.Step.Title.Toggle_One" xml:space="preserve">
-    <value>Kortet har en ingång som slår om ett relä</value>
+    <value>Kortet har en ingång som styr ett relä</value>
   </data>
   <data name="OwnRules.Step.Title.Toggle_Other" xml:space="preserve">
-    <value>Kortet har ingångar som slår om reläer</value>
+    <value>Kortet har ingångar som styr reläer</value>
   </data>
   <data name="OwnRules.TheBoard" xml:space="preserve">
     <value>Kortet</value>
@@ -2154,10 +2154,10 @@
     <value>{0} har egna timers</value>
   </data>
   <data name="OwnRules.Warning.Toggle_One" xml:space="preserve">
-    <value>{0} har en ingång som slår om ett relä</value>
+    <value>{0} har en ingång som styr ett relä</value>
   </data>
   <data name="OwnRules.Warning.Toggle_Other" xml:space="preserve">
-    <value>{0} har ingångar som slår om reläer</value>
+    <value>{0} har ingångar som styr reläer</value>
   </data>
   <data name="Relays.AllBoardsOff" xml:space="preserve">
     <value>Stäng av alla kort</value>

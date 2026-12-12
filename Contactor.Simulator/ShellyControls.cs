@@ -7,7 +7,8 @@ namespace Contactor.Simulator;
 
 /// <summary>
 /// The page's controls for a simulated Shelly's special cases: asking the app to wait (429), its firmware and profile,
-/// a refused <c>Switch.Set</c>, each switch's <c>auto_on</c> and <c>initial_state</c>, and its schedule jobs. Each
+/// a refused <c>Switch.Set</c>, each switch's <c>auto_on</c>, <c>in_mode</c> and <c>initial_state</c>, and its schedule
+/// jobs. Each
 /// changes the device at once, as on its own web page, and says so in the traffic. What the page never offers changes
 /// nothing.
 /// </summary>
@@ -30,6 +31,9 @@ public sealed class ShellyControls
 
     /// <summary>The profiles the page offers: none (a device with one profile), "switch" and "cover".</summary>
     public static IReadOnlyList<string> Profiles { get; } = ["", "switch", "cover"];
+
+    /// <summary>The <c>in_mode</c> values the docs list: what the switch's input does to its relay.</summary>
+    public static IReadOnlyList<string> InputModes { get; } = ["detached", "flip", "follow", "momentary", "activate", "cycle"];
 
     /// <summary>The <c>initial_state</c> values the docs list.</summary>
     public static IReadOnlyList<string> InitialStates { get; } = [.. ShellyApi.PowerOn.States.Select(ShellyApi.ToInitialState)];
@@ -181,6 +185,34 @@ public sealed class ShellyControls
         }
 
         _log(string.Create(CultureInfo.InvariantCulture, $"Auto-on for relay {relay} turned {(autoOn ? "on" : "off")} here"));
+    }
+
+    /// <summary>A relay's <c>in_mode</c>.</summary>
+    public string InputMode(int relay)
+    {
+        return _device.InputMode(relay);
+    }
+
+    /// <summary>Sets a relay's <c>in_mode</c>, one of <see cref="InputModes"/>, unlocked, as on the device's own page.</summary>
+    public void SetInputMode(int relay, string mode)
+    {
+        // Without power the device takes no change.
+        if (_device.IsPoweredOff || relay < 1 || relay > RelayCount || !InputModes.Contains(mode))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_device.InputMode(relay) == mode && !_device.InputLocked(relay))
+            {
+                return;
+            }
+
+            _device.SetInputMode(relay, mode);
+        }
+
+        _log(string.Create(CultureInfo.InvariantCulture, $"Input mode for relay {relay} set to {mode} here"));
     }
 
     /// <summary>Sets a relay's state after a power cut: one of <see cref="InitialStates"/>.</summary>
