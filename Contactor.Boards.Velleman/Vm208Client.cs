@@ -56,6 +56,10 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     private bool _schedulesRead;
     private bool _schedulesFailed;
     private byte _unreadableSchedules;
+    private DateTimeOffset _schedulesReadUtc;
+
+    // Under the poller's lock: the relays with a pulse or a timer running, as the last status said; null while unknown.
+    private byte? _running;
 
     // What ReadScheduleAsync does with a 200 whose schedule can't be read: throw, or make that relay's schedule unknown,
     // with a toast (Unknown) or without, when one showed already (UnknownAgain).
@@ -65,10 +69,6 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         Unknown,
         UnknownAgain,
     }
-    private DateTimeOffset _schedulesReadUtc;
-
-    // Under the poller's lock: the relays with a pulse or a timer running, as the last status said; null while unknown.
-    private byte? _running;
 
     public Vm208Client(IOptions<Vm208Options> options, TimeProvider timeProvider, ILogger<Vm208Client> logger)
     {

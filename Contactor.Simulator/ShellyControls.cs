@@ -8,9 +8,8 @@ namespace Contactor.Simulator;
 /// <summary>
 /// The page's controls for a simulated Shelly's special cases: asking the app to wait (429), its firmware and profile,
 /// a refused <c>Switch.Set</c>, each switch's <c>auto_on</c>, <c>in_mode</c> and <c>initial_state</c>, and its schedule
-/// jobs. Each
-/// changes the device at once, as on its own web page, and says so in the traffic. What the page never offers changes
-/// nothing.
+/// jobs. Each changes the device at once, as on its own web page, and says so in the traffic. What the page never
+/// offers changes nothing.
 /// </summary>
 public sealed class ShellyControls
 {

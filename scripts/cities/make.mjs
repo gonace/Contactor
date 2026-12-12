@@ -1,7 +1,8 @@
 // Makes the app's list of cities for the location of sunrise and sunset (Issue #652): the cities with more than 15,000
-// people and the capitals, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its names in
-// its country's own languages (so "København" finds Copenhagen), its region and country, its coordinates and its time zone.
-// Parts of a city (GeoNames' PPLX, such as "Zürich (Kreis 11)") are left out: the city itself is on the list. Needs Node 20 or later and `unzip`. Run from the repository root:
+// people and the capitals, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its
+// names in its country's own languages (so "København" finds Copenhagen), its region and country, its coordinates and
+// its time zone. Parts of a city (GeoNames' PPLX, such as "Zürich (Kreis 11)") are left out: the city itself is on the
+// list. Needs Node 20 or later and `unzip`. Run from the repository root:
 //
 //   node scripts/cities/make.mjs
 //

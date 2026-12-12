@@ -237,6 +237,8 @@ public sealed class Vm204ClientTests
 
         // The polls come every PollInterval from now; the one at poll falls just as relay 2's pulse should have ended,
         // and 1 ms before relay 3's has.
+        // The margin itself: RequestTimeout (5 s) plus 1 ms per second of the pulse.
+        Assert.Equal(TimeSpan.FromMilliseconds(5002), Vm204Client.OwnPulseMargin(2));
         var lasts = TimeSpan.FromSeconds(2) + Vm204Client.OwnPulseMargin(2);
         var firstPoll = run.Time.GetUtcNow() + run.PollInterval;
         var poll = firstPoll;
