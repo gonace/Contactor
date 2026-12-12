@@ -29,8 +29,10 @@ namespace Contactor.Boards.Tasmota;
 /// <para>
 /// The device's own rules are its timers (<c>Timers</c>), its rule sets (<c>Rule1</c> to <c>Rule3</c>), its
 /// <c>Interlock</c> (only asked of a device whose firmware counts two relays or more,
-/// <see cref="TasmotaApi.CanAskInterlock"/>) and its pulse timers (<c>PulseTime</c>), read with <c>PowerOnState</c> and
-/// in the same way: a read that fails makes them unknown until the next, never fails the connect or the poll.
+/// <see cref="TasmotaApi.CanAskInterlock"/>), its pulse timers (<c>PulseTime</c>) and its buttons and switches
+/// (<c>Gpio 255</c>, then <c>SetOption73</c> with buttons, <c>SetOption114</c> and, while they aren't detached,
+/// <c>SwitchMode0</c> with switches), read with <c>PowerOnState</c> and in the same way: a read that fails makes them
+/// unknown until the next, never fails the connect or the poll.
 /// <see cref="TurnOffOwnRulesAsync"/> turns them off, only on a person's press.
 /// </para>
 /// </summary>
@@ -279,10 +281,12 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     /// <see cref="OwnRuleKind.Rule"/> rule every rule set that is on, each with <c>Rule&lt;x&gt; 0</c>; an
     /// <see cref="OwnRuleKind.Interlock"/> rule the interlock, with <c>Interlock 0</c>; and an
     /// <see cref="OwnRuleKind.AutoOff"/> or <see cref="OwnRuleKind.AutoOn"/> rule the pulse timer its relay uses, with
-    /// <c>PulseTime&lt;x&gt; 0</c>. The rules are read again first, in the same command, so a timer moved to another relay
-    /// since the person saw it isn't touched; a rule nothing makes any more is taken without a request. The rules are read
-    /// back after. A rule given twice is taken once. Returns as taken the rules whose every unit the device turned off, in
-    /// relay order, with the other rules those units made (<see cref="OwnRulesTurnOff.From"/>): a rule set or the
+    /// <c>PulseTime&lt;x&gt; 0</c>; an <see cref="OwnRuleKind.InputToggle"/> or <see cref="OwnRuleKind.InputEdge"/> rule
+    /// every button, with <c>SetOption73 1</c>, and every switch, with <c>SetOption114 1</c>, that makes it: the device
+    /// detaches them only all together. The rules are read again first, in the same command, so a timer moved to another
+    /// relay since the person saw it isn't touched; a rule nothing makes any more is taken without a request. The rules
+    /// are read back after. A rule given twice is taken once. Returns as taken the rules whose every unit the device
+    /// turned off, in relay order, with the other rules those units made (<see cref="OwnRulesTurnOff.From"/>): a rule set or the
     /// interlock is behind several relays' rules. Throws <see cref="ArgumentOutOfRangeException"/> for a relay the entry
     /// hasn't or another kind of rule, and <see cref="BoardNotConnectedException"/> without a connection, both before
     /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
@@ -298,9 +302,9 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
                 throw new ArgumentException("A rule can't be null.", nameof(rules));
             }
 
-            if (rule.Kind is not (OwnRuleKind.Timer or OwnRuleKind.Rule or OwnRuleKind.Interlock or OwnRuleKind.AutoOff or OwnRuleKind.AutoOn))
+            if (rule.Kind is not (OwnRuleKind.Timer or OwnRuleKind.Rule or OwnRuleKind.Interlock or OwnRuleKind.AutoOff or OwnRuleKind.AutoOn or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge))
             {
-                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Tasmota device's own rules the app reads are its timers, rule sets, interlock and pulse timers.");
+                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Tasmota device's own rules the app reads are its timers, rule sets, interlock, pulse timers, buttons and switches.");
             }
 
             if (rule.Relay > _model.Capabilities.RelayCount)
@@ -568,8 +572,9 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     }
 
     // Under the poller's lock: Timers, Rule1 to Rule3 (only Rule1 on a firmware without rules), Interlock (only where
-    // TasmotaApi.CanAskInterlock) and PulseTime, each answer traced. Throws as CallAsync does, and
-    // TasmotaProtocolException for an answer that doesn't name what was asked, e.g. {"Command":"Error",…}.
+    // TasmotaApi.CanAskInterlock), PulseTime and the buttons and switches (GetInputsAsync), each answer traced. Throws as
+    // CallAsync does, and TasmotaProtocolException for an answer that doesn't name what was asked, e.g.
+    // {"Command":"Error",…}.
     private async Task<TasmotaRules> GetRulesAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
     {
         var relayCount = _model.Capabilities.RelayCount;
@@ -602,7 +607,60 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         var pulseBody = await CallAsync(TasmotaApi.PulseTimeCommand, routine, target, cancellationToken).ConfigureAwait(false);
         var pulseTimes = TasmotaJson.ReadPulseTimes(pulseBody) ?? throw NotNamed(TasmotaApi.PulseTimeCommand, pulseBody);
         Trace(BoardTraceDirection.Received, TasmotaTraceText.PulseTimesRead(pulseTimes, relayCount), isRoutine: routine);
-        return new TasmotaRules(timers, sets, interlock, pulseTimes);
+        var inputs = await GetInputsAsync(target, routine, cancellationToken).ConfigureAwait(false);
+        return new TasmotaRules(timers, sets, interlock, pulseTimes, inputs);
+    }
+
+    // Under the poller's lock: the buttons and switches on the pins (Gpio 255); with buttons, whether they are detached
+    // (SetOption73); with switches, whether they are (SetOption114) and, while they aren't, their modes (SwitchMode0).
+    // Only what is needed is asked. A switch whose mode the firmware doesn't have (above 16) or that the answer leaves
+    // out is an answer the app can't read: the rules are unknown, as the Shelly's with an in_mode the docs don't name.
+    private async Task<TasmotaInputs> GetInputsAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
+    {
+        var gpioBody = await CallAsync(TasmotaApi.GpioCommand, routine, target, cancellationToken).ConfigureAwait(false);
+        var pins = TasmotaJson.ReadGpio(gpioBody) ?? throw NotNamed(TasmotaApi.GpioCommand, gpioBody);
+        Trace(BoardTraceDirection.Received, TasmotaTraceText.InputsRead(pins), isRoutine: routine);
+        List<int> buttons = [.. pins.Where(p => p.Kind == TasmotaInputKind.Button).Select(p => p.Number)];
+        List<int> switches = [.. pins.Where(p => p.Kind == TasmotaInputKind.Switch).Select(p => p.Number)];
+
+        var buttonsDetached = false;
+        if (buttons.Count > 0)
+        {
+            buttonsDetached = await ReadOptionAsync(TasmotaApi.ButtonsDetachedOption, target, routine, cancellationToken).ConfigureAwait(false);
+            Trace(BoardTraceDirection.Received, TasmotaTraceText.ButtonsRead(buttonsDetached), isRoutine: routine);
+        }
+
+        var switchesDetached = false;
+        IReadOnlyList<int> modes = [];
+        if (switches.Count > 0)
+        {
+            switchesDetached = await ReadOptionAsync(TasmotaApi.SwitchesDetachedOption, target, routine, cancellationToken).ConfigureAwait(false);
+            Trace(BoardTraceDirection.Received, TasmotaTraceText.SwitchesRead(switchesDetached), isRoutine: routine);
+        }
+
+        if (switches.Count > 0 && !switchesDetached)
+        {
+            var body = await CallAsync(TasmotaApi.SwitchModesCommand, routine, target, cancellationToken).ConfigureAwait(false);
+            modes = TasmotaJson.ReadSwitchModes(body) ?? throw NotNamed(TasmotaApi.SwitchModesCommand, body);
+            Trace(BoardTraceDirection.Received, TasmotaTraceText.SwitchModesRead(modes, switches), isRoutine: routine);
+            foreach (var number in switches)
+            {
+                if (number - 1 >= modes.Count || !TasmotaApi.TrySwitchModeRule(modes[number - 1], out _))
+                {
+                    throw new TasmotaProtocolException(string.Create(CultureInfo.InvariantCulture, $"The device's switch {number} has a SwitchMode the app doesn't know."));
+                }
+            }
+        }
+
+        return new TasmotaInputs(buttons, buttonsDetached, switches, switchesDetached, modes);
+    }
+
+    // Under the poller's lock: one SetOption<x> without a value, which changes nothing (CmndSetoptionBase).
+    private async Task<bool> ReadOptionAsync(int option, BoardEndpoint target, bool routine, CancellationToken cancellationToken)
+    {
+        var command = TasmotaApi.SetOption(option);
+        var body = await CallAsync(command, routine, target, cancellationToken).ConfigureAwait(false);
+        return TasmotaJson.ReadOption(body, option) ?? throw NotNamed(command, body);
     }
 
     // An answer that doesn't name what the command asked: what the device said instead, when it said something.
@@ -711,7 +769,7 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         }
     }
 
-    // A unit in a message: "timer 3", "rule set 1", "the interlock", "pulse timer 2".
+    // A unit in a message: "timer 3", "rule set 1", "the interlock", "pulse timer 2", "the buttons", "the switches".
     private static string UnitName(TasmotaRuleUnit unit)
     {
         return unit.Kind switch
@@ -719,12 +777,15 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Timer => string.Create(CultureInfo.InvariantCulture, $"timer {unit.Number}"),
             TasmotaRuleUnitKind.RuleSet => string.Create(CultureInfo.InvariantCulture, $"rule set {unit.Number}"),
             TasmotaRuleUnitKind.Interlock => "the interlock",
+            TasmotaRuleUnitKind.Buttons => "the buttons",
+            TasmotaRuleUnitKind.Switches => "the switches",
             _ => string.Create(CultureInfo.InvariantCulture, $"pulse timer {unit.Number}"),
         };
     }
 
     // Whether the answer to a unit's command shows it off: the timer disarmed, the rule set or the interlock off, the
-    // pulse timer 0. Throws TasmotaProtocolException for an answer that can't be read.
+    // pulse timer 0, the buttons or the switches detached. Throws TasmotaProtocolException for an answer that can't be
+    // read.
     private static bool IsOff(TasmotaRuleUnit unit, byte[] body)
     {
         return unit.Kind switch
@@ -732,11 +793,13 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Timer => TasmotaJson.ReadTimer(body, unit.Number) is { Enabled: false },
             TasmotaRuleUnitKind.RuleSet => TasmotaJson.ReadRuleSet(body, unit.Number) is { Enabled: false },
             TasmotaRuleUnitKind.Interlock => TasmotaJson.ReadInterlock(body) is { Enabled: false },
+            TasmotaRuleUnitKind.Buttons => TasmotaJson.ReadOption(body, TasmotaApi.ButtonsDetachedOption) == true,
+            TasmotaRuleUnitKind.Switches => TasmotaJson.ReadOption(body, TasmotaApi.SwitchesDetachedOption) == true,
             _ => TasmotaJson.ReadPulseTime(body, unit.Number) == 0,
         };
     }
 
-    // "Timer 3 off", "Rule set 1 off", "Interlock off", "Pulse timer 2 off".
+    // "Timer 3 off", "Rule set 1 off", "Interlock off", "Pulse timer 2 off", "Buttons detached", "Switches detached".
     private static string OffText(TasmotaRuleUnit unit)
     {
         return unit.Kind switch
@@ -744,6 +807,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Timer => TasmotaTraceText.TimerOff(unit.Number),
             TasmotaRuleUnitKind.RuleSet => TasmotaTraceText.RuleSetOff(unit.Number),
             TasmotaRuleUnitKind.Interlock => TasmotaTraceText.InterlockOff,
+            TasmotaRuleUnitKind.Buttons => TasmotaTraceText.ButtonsOff,
+            TasmotaRuleUnitKind.Switches => TasmotaTraceText.SwitchesOff,
             _ => TasmotaTraceText.PulseTimeOff(unit.Number),
         };
     }

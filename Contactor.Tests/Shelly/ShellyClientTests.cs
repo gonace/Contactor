@@ -1053,7 +1053,7 @@ public sealed class ShellyClientTests
     }
 
     [Fact]
-    public async Task Should_ReadSchedulesAndAutoOn_AtConnect_AsRulesWithAUnitPerSchedule()
+    public async Task Should_ReadSchedulesAutoOnAndAutoOff_AtConnect_AsRulesWithAUnitPerSchedule()
     {
         await using var simulator = Start(ShellyModels.FourRelays);
         simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}},{"method":"Switch.SetMany","params":{"ids":[1],"on":true}}]""");
@@ -1061,24 +1061,27 @@ public sealed class ShellyClientTests
         simulator.AddSchedule("""[{"method":"Switch.SetAll","params":{"on":true}}]""", enable: false);
         simulator.AddSchedule("""[{"method":"Shelly.Reboot"}]""");
         simulator.SetAutoOn(3, true);
+        simulator.SetAutoOff(3, true);
         await using var run = ClientRun.Start(simulator, ShellyModels.FourRelays);
 
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
 
-        OwnRule timer1 = new(1, OwnRuleKind.Timer), timer2 = new(2, OwnRuleKind.Timer), autoOn3 = new(3, OwnRuleKind.AutoOn);
+        OwnRule timer1 = new(1, OwnRuleKind.Timer), timer2 = new(2, OwnRuleKind.Timer), autoOn3 = new(3, OwnRuleKind.AutoOn), autoOff3 = new(3, OwnRuleKind.AutoOff);
         var rules = run.Client.State.OwnRules!;
-        Assert.Equal(new OwnRules([timer1, timer2, autoOn3], [[timer1, timer2], [timer2], [autoOn3]]), rules);
+        Assert.Equal(new OwnRules([timer1, timer2, autoOn3, autoOff3], [[timer1, timer2], [timer2], [autoOn3], [autoOff3]]), rules);
 
         // Relay 2's timer is also behind the second schedule: turning off relay 1's leaves it. Relay 2's takes both
         // schedules, so relay 1's goes with it.
         Assert.Empty(rules.GoesWith(timer1));
         Assert.Equal([timer1], rules.GoesWith(timer2));
         Assert.Empty(rules.GoesWith(autoOn3));
+        Assert.Empty(rules.GoesWith(autoOff3));
+        Assert.DoesNotContain(ShellyApi.SwitchSetConfig, simulator.Received);
         Assert.Equal(1, simulator.Received.Count(r => r == ShellyApi.ScheduleList));
         Assert.Equal(1, simulator.Received.Count(r => r == ShellyApi.ListMethods));
         Assert.Contains(run.Traces, t => t.Text == "Ask for the schedules" && t.Direction == BoardTraceDirection.Sent);
         Assert.Contains(run.Traces, t => t.Text == "Schedules: 2 switch relay 1 and 2" && t.Direction == BoardTraceDirection.Received);
-        Assert.Contains(run.Traces, t => t.Text == "Relay 3 after a power cut: off · turns on again by itself");
+        Assert.Contains(run.Traces, t => t.Text == "Relay 3 after a power cut: off · turns on again by itself · turns off again by itself");
         Assert.Empty(run.OwnRulesChanges);
     }
 
@@ -1388,11 +1391,12 @@ public sealed class ShellyClientTests
     }
 
     [Fact]
-    public async Task Should_TurnOffAutoOn_ForThatSwitchOnly_AndReadItBack()
+    public async Task Should_TurnOffAutoOnOrAutoOff_ForThatSwitchOnly_AndReadItBack()
     {
         await using var simulator = Start(ShellyModels.TwoRelays);
         simulator.SetAutoOn(1, true);
         simulator.SetAutoOn(2, true);
+        simulator.SetAutoOff(2, true);
         simulator.SetInitialState(2, "restore_last");
         await using var run = ClientRun.Start(simulator, ShellyModels.TwoRelays, pollSeconds: 60);
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
@@ -1402,11 +1406,23 @@ public sealed class ShellyClientTests
 
         // One Switch.SetConfig with auto_on alone, then the status and every switch's settings, in the same command.
         Assert.Equal([ShellyApi.SwitchSetConfig, ShellyApi.GetStatus, ShellyApi.SwitchGetConfig, ShellyApi.SwitchGetConfig], simulator.Received.Skip(before));
-        Assert.Equal((true, false), (simulator.AutoOn(1), simulator.AutoOn(2)));
+        Assert.Equal((true, false, true), (simulator.AutoOn(1), simulator.AutoOn(2), simulator.AutoOff(2)));
         Assert.Equal("restore_last", simulator.InitialState(2));
-        Assert.Equal([new OwnRule(1, OwnRuleKind.AutoOn)], run.Client.State.OwnRules!);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.AutoOn), new OwnRule(2, OwnRuleKind.AutoOff)], run.Client.State.OwnRules!);
         Assert.Contains(run.Traces, t => t.Text == "Turn off relay 2's auto-on" && t.Direction == BoardTraceDirection.Sent);
         Assert.Contains(run.Traces, t => t.Text == "Relay 2's auto-on is off");
+
+        // The auto-off the same way: one Switch.SetConfig with auto_off alone, read back in the same command.
+        before = simulator.Received.Count;
+        Assert.Equal([new OwnRule(2, OwnRuleKind.AutoOff)], (await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.AutoOff)], Cancel)).Taken);
+
+        Assert.Equal([ShellyApi.SwitchSetConfig, ShellyApi.GetStatus, ShellyApi.SwitchGetConfig, ShellyApi.SwitchGetConfig], simulator.Received.Skip(before));
+        Assert.Equal((true, false, false), (simulator.AutoOn(1), simulator.AutoOn(2), simulator.AutoOff(2)));
+        Assert.Equal("restore_last", simulator.InitialState(2));
+        Assert.Equal([new OwnRule(1, OwnRuleKind.AutoOn)], run.Client.State.OwnRules!);
+        var sent = Assert.Single(run.Traces, t => t.Text == "Turn off relay 2's auto-off" && t.Direction == BoardTraceDirection.Sent);
+        Assert.Matches("""^POST /rpc \{"id":\d+,"src":"contactor","method":"Switch\.SetConfig","params":\{"id":1,"config":\{"auto_off":false\}\}\}$""", sent.Bytes);
+        Assert.Contains(run.Traces, t => t.Text == "Relay 2's auto-off is off");
         Assert.Empty(run.PowerOnChanges);
     }
 
@@ -1583,6 +1599,7 @@ public sealed class ShellyClientTests
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(3, OwnRuleKind.Timer)], Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle)], Cancel));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.AutoOff), new OwnRule(3, OwnRuleKind.AutoOff)], Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.AutoOn), new OwnRule(1, OwnRuleKind.InputLinkage)], Cancel));
         await Assert.ThrowsAsync<ArgumentException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), null!], Cancel));
         await Assert.ThrowsAsync<ArgumentNullException>(() => run.Client.TurnOffOwnRulesAsync(null!, Cancel));

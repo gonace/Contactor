@@ -50,15 +50,16 @@ public sealed class SimulatedRulesTests
     }
 
     [Fact]
-    public async Task Should_RunAShellySchedule_AndAutoOn()
+    public async Task Should_RunAShellySchedule_AutoOn_AndAutoOff()
     {
         await using var shelly = new ShellySimulator(ShellyModels.FourRelays);
         var on = shelly.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}},{"method":"Switch.Set","params":{"id":2,"on":true}}]""");
         var off = shelly.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":false}}]""", enable: false);
         shelly.AddSchedule("""[{"method":"Shelly.Reboot"}]""");
         shelly.SetAutoOn(4, true);
+        shelly.SetAutoOff(3, true);
 
-        // The schedule that is off, and the one without a Switch.Set, can't run.
+        // The schedule that is off, and the one without a Switch.Set, can't run; relay 3's auto-off only once it is on.
         Assert.Equal([$"schedule-{on}", "auto-on-4"], shelly.RunnableRules.Select(r => r.Id));
         Assert.Null(await shelly.RunRuleAsync($"schedule-{off}"));
 
@@ -66,6 +67,9 @@ public sealed class SimulatedRulesTests
         Assert.Equal(ChannelMask.Of([1, 3]), shelly.State.Relays);
         await shelly.RunRuleAsync("auto-on-4");
         Assert.Equal(ChannelMask.Of([1, 3, 4]), shelly.State.Relays);
+        Assert.Equal([$"schedule-{on}", "auto-off-3"], shelly.RunnableRules.Select(r => r.Id));
+        await shelly.RunRuleAsync("auto-off-3");
+        Assert.Equal(ChannelMask.Of([1, 4]), shelly.State.Relays);
     }
 
     [Fact]

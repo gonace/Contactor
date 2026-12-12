@@ -2,22 +2,25 @@ namespace Contactor.Boards.Tasmota;
 
 /// <summary>
 /// The device's own rules as the app read them: its timers (<c>Timers</c>), its rule sets (<c>Rule1</c> to
-/// <c>Rule3</c>), its <c>Interlock</c> and its pulse timers (<c>PulseTime</c>). Each thing on the device that switches
-/// relays by itself is a unit (<see cref="Units"/>) with the one command that turns it off.
+/// <c>Rule3</c>), its <c>Interlock</c>, its pulse timers (<c>PulseTime</c>) and its buttons and switches. Each thing on
+/// the device that switches relays by itself is a unit (<see cref="Units"/>) with the one command that turns it off.
 /// </summary>
 /// <param name="Timers">The timers; <see cref="TasmotaTimers.None"/> for a firmware without them.</param>
 /// <param name="RuleSets">The rule sets, by number; none for a firmware without rules.</param>
 /// <param name="Interlock">The interlock; <see cref="TasmotaInterlock.None"/> on a device the app doesn't ask.</param>
 /// <param name="PulseTimes">Every pulse timer's <c>Set</c>, by number: 0 for none.</param>
-public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRuleSet> RuleSets, TasmotaInterlock Interlock, IReadOnlyList<int> PulseTimes)
+/// <param name="Inputs">The buttons and switches on its pins; <see cref="TasmotaInputs.None"/> for none.</param>
+public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRuleSet> RuleSets, TasmotaInterlock Interlock, IReadOnlyList<int> PulseTimes, TasmotaInputs Inputs)
 {
     /// <summary>
     /// The units on a device with <paramref name="relayCount"/> relays, each with the rules it makes and the command that
     /// turns it off, in this order: each armed timer while the switch for all timers is on (a <see cref="OwnRuleKind.Timer"/>
     /// rule on its relay); each rule set that is on and has rules (a <see cref="OwnRuleKind.Rule"/> rule on every relay:
     /// the app can't tell which its rules switch); the interlock while it is on (an <see cref="OwnRuleKind.Interlock"/>
-    /// rule on each relay in a group); and each pulse timer that is set (a rule of <paramref name="pulseKind"/> on each
-    /// relay that uses it).
+    /// rule on each relay in a group); each pulse timer that is set (a rule of <paramref name="pulseKind"/> on each
+    /// relay that uses it); every button at once while they aren't detached (<see cref="TasmotaInputs.ButtonRules"/>),
+    /// and every switch at once while they aren't (<see cref="TasmotaInputs.SwitchRules"/>): the device detaches only
+    /// all buttons or all switches together, so each is one unit over every relay they switch.
     /// </summary>
     public IReadOnlyList<TasmotaRuleUnit> Units(int relayCount, OwnRuleKind pulseKind)
     {
@@ -45,6 +48,18 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
                 .GroupBy(r => TasmotaApi.PulseTimer(r, PulseTimes.Count))
                 .Where(g => PulseTimes[g.Key - 1] > 0)
                 .Select(g => new TasmotaRuleUnit(TasmotaRuleUnitKind.PulseTime, g.Key, TasmotaApi.PulseTimeOff(g.Key), [.. g.Select(r => new OwnRule(r, pulseKind))])));
+        }
+
+        var buttons = Inputs.ButtonRules(relayCount);
+        if (buttons.Count > 0)
+        {
+            units.Add(new TasmotaRuleUnit(TasmotaRuleUnitKind.Buttons, 0, TasmotaApi.ButtonsOff, buttons));
+        }
+
+        var switches = Inputs.SwitchRules(relayCount);
+        if (switches.Count > 0)
+        {
+            units.Add(new TasmotaRuleUnit(TasmotaRuleUnitKind.Switches, 0, TasmotaApi.SwitchesOff, switches));
         }
 
         return units;
@@ -101,7 +116,8 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
             && Timers.Equals(other.Timers)
             && RuleSets.SequenceEqual(other.RuleSets)
             && Interlock.Equals(other.Interlock)
-            && PulseTimes.SequenceEqual(other.PulseTimes);
+            && PulseTimes.SequenceEqual(other.PulseTimes)
+            && Inputs.Equals(other.Inputs);
     }
 
     public override int GetHashCode()
@@ -124,6 +140,12 @@ public enum TasmotaRuleUnitKind
 
     /// <summary>One of its pulse timers, <c>PulseTime&lt;x&gt;</c>.</summary>
     PulseTime,
+
+    /// <summary>Every button on its pins, detached together with <c>SetOption73 1</c>.</summary>
+    Buttons,
+
+    /// <summary>Every switch on its pins, detached together with <c>SetOption114 1</c>.</summary>
+    Switches,
 }
 
 /// <summary>
@@ -131,7 +153,7 @@ public enum TasmotaRuleUnitKind
 /// and the one command that turns it off and keeps the rest of it.
 /// </summary>
 /// <param name="Kind">What it is.</param>
-/// <param name="Number">Its number: the timer's, the rule set's or the pulse timer's; 0 for the interlock.</param>
+/// <param name="Number">Its number: the timer's, the rule set's or the pulse timer's; 0 for the interlock, the buttons and the switches.</param>
 /// <param name="Command">The command that turns it off.</param>
 /// <param name="Rules">The rules it makes, in relay order.</param>
 public sealed record TasmotaRuleUnit(TasmotaRuleUnitKind Kind, int Number, string Command, IReadOnlyList<OwnRule> Rules);

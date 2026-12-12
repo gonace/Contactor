@@ -41,7 +41,7 @@ namespace Contactor.Boards.Shelly;
 /// </para>
 /// <para>
 /// The device's own rules (<see cref="ShellyStatus.OwnRules"/>) come from the same <c>Switch.GetConfig</c> (each switch's
-/// <c>auto_on</c>, and its <c>in_mode</c> and <c>in_locked</c>) and from <c>Schedule.List</c>, read at connect, and in a poll only when <c>sys.schedule_rev</c>
+/// <c>auto_on</c> and <c>auto_off</c>, and its <c>in_mode</c> and <c>in_locked</c>) and from <c>Schedule.List</c>, read at connect, and in a poll only when <c>sys.schedule_rev</c>
 /// differs from the one it was read with, or every <see cref="SettingsInterval"/> while that can't tell; never in the
 /// read that confirms a <c>Switch.Set</c>. Before them, <c>Shelly.ListMethods</c>, once a connection while it answers
 /// (again with the next schedules read while that tells nothing: an error frame, an answer that can't be read, no
@@ -49,7 +49,7 @@ namespace Contactor.Boards.Shelly;
 /// <c>Schedule.List</c> has no schedules, and is not asked for them until the next connection; with a password, only a
 /// list that answered the digest counts for that. A read that fails makes the rules unknown, never the device lost.
 /// <see cref="TurnOffOwnRulesAsync"/> turns them off with <c>Schedule.Update</c> and <c>Switch.SetConfig</c> (<c>auto_on</c>
-/// false, or <c>in_mode</c> detached), only on a
+/// or <c>auto_off</c> false, or <c>in_mode</c> detached), only on a
 /// person's press, and reads them back at once.
 /// </para>
 /// </summary>
@@ -109,11 +109,12 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     private bool _configFailed;
     private DateTimeOffset _configReadUtc;
 
-    // Only used under the poller's lock: each switch's auto_on and the rule its input makes, as last read with its
+    // Only used under the poller's lock: each switch's auto_on, auto_off and the rule its input makes, as last read with its
     // settings (null for one it couldn't read; the arrays null before the first read), and the schedules as last read, with the schedule_rev they were read
     // with, whether they are read for the current connection, when, and whether the read failed. ConnectAsync starts
     // them afresh.
     private bool?[]? _autoOn;
+    private bool?[]? _autoOff;
     private ShellyInputRule?[]? _inputRules;
     private ShellySchedules? _schedules;
     private long? _scheduleRevision;
@@ -338,7 +339,8 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     /// enabled schedule that switches its relay as last read (so the other relays such a schedule switches lose theirs
     /// too, as <see cref="OwnRules.GoesWith(IEnumerable{OwnRule})"/> says); a schedule is never deleted and its calls
     /// never changed. An <see cref="OwnRuleKind.AutoOn"/> rule is one <c>Switch.SetConfig</c> with only
-    /// <c>auto_on:false</c> for that switch. An <see cref="OwnRuleKind.InputEdge"/> or <see cref="OwnRuleKind.InputToggle"/>
+    /// <c>auto_on:false</c> for that switch, and an <see cref="OwnRuleKind.AutoOff"/> rule one with only <c>auto_off:false</c>.
+    /// An <see cref="OwnRuleKind.InputEdge"/> or <see cref="OwnRuleKind.InputToggle"/>
     /// rule is one <c>Switch.SetConfig</c> with only <c>in_mode:"detached"</c> for every switch whose input makes it as
     /// last read (a switch in <c>cycle</c> makes relay 1's and relay 2's), each switch once; one that no switch makes any
     /// more is taken without a request, and while the input modes aren't known none is sent or taken. A rule given twice
@@ -362,9 +364,9 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
                 throw new ArgumentException("A rule can't be null.", nameof(rules));
             }
 
-            if (rule.Kind is not (OwnRuleKind.Timer or OwnRuleKind.AutoOn or OwnRuleKind.InputEdge or OwnRuleKind.InputToggle))
+            if (rule.Kind is not (OwnRuleKind.Timer or OwnRuleKind.AutoOn or OwnRuleKind.AutoOff or OwnRuleKind.InputEdge or OwnRuleKind.InputToggle))
             {
-                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Shelly's own rules are its schedules, its auto-on and its inputs.");
+                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Shelly's own rules are its schedules, its auto-on, its auto-off and its inputs.");
             }
 
             if (rule.Relay > _model.Capabilities.RelayCount)
@@ -453,6 +455,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         _configRead = false;
         _configFailed = false;
         _autoOn = null;
+        _autoOff = null;
         _inputRules = null;
         _schedules = null;
         _scheduleRevision = null;
@@ -688,7 +691,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // don't list, is unknown, and the others are still read. No answer, a password refused or a 429 stops the read:
     // that switch and the ones after it are unknown. Either way the read is tried again after SettingsInterval, or at
     // the next cfg_rev. Only a cancelled poll (a command takes its place, or the app stops) ends it without a result.
-    // Each switch's auto_on and input rule come from the same answer: unknown for a switch whose settings couldn't be
+    // Each switch's auto_on, auto_off and input rule come from the same answer: unknown for a switch whose settings couldn't be
     // read, and the input rule also for an in_mode the docs don't name. Returns
     // whether the read stopped for no answer, a password refused or a 429.
     private async Task<bool> ReadPowerOnAsync(BoardEndpoint target, long? configRevision, CancellationToken cancellationToken)
@@ -698,11 +701,13 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         var stopped = false;
         var states = new PowerOnState?[_model.Capabilities.RelayCount];
         var autoOn = new bool?[states.Length];
+        var autoOff = new bool?[states.Length];
         var inputRules = new ShellyInputRule?[states.Length];
         for (var relay = 1; relay <= states.Length; relay++)
         {
             var before = _powerOn?.For(relay);
             var autoOnBefore = _autoOn?[relay - 1];
+            var autoOffBefore = _autoOff?[relay - 1];
             var inputBefore = _inputRules?[relay - 1];
             try
             {
@@ -711,6 +716,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
                     .ConfigureAwait(false);
                 states[relay - 1] = ShellyJson.ReadPowerOn(result, relay);
                 autoOn[relay - 1] = ShellyJson.ReadAutoOn(result);
+                autoOff[relay - 1] = ShellyJson.ReadAutoOff(result);
                 inputRules[relay - 1] = ShellyJson.ReadInputRule(result);
             }
             catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
@@ -736,15 +742,17 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             // A toast only when it differs from the last read.
             Trace(
                 BoardTraceDirection.Received,
-                ShellyTraceText.SettingsRead(relay, states[relay - 1], autoOn[relay - 1], inputRules[relay - 1]),
-                isRoutine: _powerOn is not null && states[relay - 1] == before && autoOn[relay - 1] == autoOnBefore && inputRules[relay - 1] == inputBefore);
+                ShellyTraceText.SettingsRead(relay, states[relay - 1], autoOn[relay - 1], autoOff[relay - 1], inputRules[relay - 1]),
+                isRoutine: _powerOn is not null && states[relay - 1] == before && autoOn[relay - 1] == autoOnBefore
+                    && autoOff[relay - 1] == autoOffBefore && inputRules[relay - 1] == inputBefore);
         }
 
         _powerOn = new PowerOnStates(states);
         _autoOn = autoOn;
+        _autoOff = autoOff;
         _inputRules = inputRules;
         _configRevision = configRevision;
-        _configFailed = failed || Array.Exists(autoOn, a => a is null) || Array.Exists(inputRules, r => r is null);
+        _configFailed = failed || Array.Exists(autoOn, a => a is null) || Array.Exists(autoOff, a => a is null) || Array.Exists(inputRules, r => r is null);
         _configReadUtc = _timeProvider.GetUtcNow();
         _configRead = true;
         return stopped;
@@ -858,15 +866,18 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         }
     }
 
-    // Under the poller's lock: the own rules as last read, or null while the schedules, a switch's auto_on or the rule
-    // its input makes is unknown. A Timer rule on each relay an enabled schedule switches, one unit per such schedule
-    // (its relays' timers); the rules each switch's input makes, one unit per switch (InputUnits); and an AutoOn rule
-    // on each relay whose auto_on is on, its own unit. In relay order: a relay's timer, its input rules, its auto-on.
+    // Under the poller's lock: the own rules as last read, or null while the schedules, a switch's auto_on or auto_off,
+    // or the rule its input makes is unknown. A Timer rule on each relay an enabled schedule switches, one unit per such
+    // schedule (its relays' timers); the rules each switch's input makes, one unit per switch (InputUnits); an AutoOn
+    // rule on each relay whose auto_on is on and an AutoOff rule on each relay whose auto_off is on, each its own unit.
+    // In relay order: a relay's timer, its input rules, its auto-on, its auto-off.
     private OwnRules? CurrentOwnRules()
     {
         if (_schedules is not { } schedules
             || _autoOn is not { } autoOn
             || Array.Exists(autoOn, a => a is null)
+            || _autoOff is not { } autoOff
+            || Array.Exists(autoOff, a => a is null)
             || InputUnits(_inputRules) is not { } inputUnits)
         {
             return null;
@@ -886,6 +897,11 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             {
                 rules.Add(new OwnRule(relay, OwnRuleKind.AutoOn));
             }
+
+            if (autoOff[relay - 1] == true)
+            {
+                rules.Add(new OwnRule(relay, OwnRuleKind.AutoOff));
+            }
         }
 
         if (rules.Count == 0)
@@ -900,7 +916,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         }
 
         units.AddRange(inputUnits.Select(u => u.Rules));
-        units.AddRange(rules.Where(r => r.Kind == OwnRuleKind.AutoOn).Select(r => (IReadOnlyCollection<OwnRule>)[r]));
+        units.AddRange(rules.Where(r => r.Kind is OwnRuleKind.AutoOn or OwnRuleKind.AutoOff).Select(r => (IReadOnlyCollection<OwnRule>)[r]));
         return new OwnRules(rules, units);
     }
 
@@ -975,7 +991,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     }
 
     // Under the poller's lock: one Schedule.Update per schedule behind the timers asked, one Switch.SetConfig per auto-on
-    // asked and one per switch behind the input rules asked, then the status, the settings and the schedules read back.
+    // or auto-off asked and one per switch behind the input rules asked, then the status, the settings and the schedules read back.
     // Puts what went off in taken.
     private async Task<CommandReading<ShellyStatus>> TurnOffRulesAndReadAsync(BoardEndpoint target, IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
     {
@@ -984,6 +1000,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
 
         var timers = asked.Where(r => r.Kind == OwnRuleKind.Timer).ToList();
         var autoOn = asked.Where(r => r.Kind == OwnRuleKind.AutoOn).ToList();
+        var autoOff = asked.Where(r => r.Kind == OwnRuleKind.AutoOff).ToList();
         var inputs = asked.Where(r => r.Kind is OwnRuleKind.InputEdge or OwnRuleKind.InputToggle).ToList();
 
         // Whatever comes of it, the next read reads what was asked about again, also when a rev didn't move.
@@ -992,7 +1009,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             _schedulesRead = false;
         }
 
-        if (autoOn.Count > 0 || inputs.Count > 0)
+        if (autoOn.Count > 0 || autoOff.Count > 0 || inputs.Count > 0)
         {
             _configRead = false;
         }
@@ -1039,6 +1056,24 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
             {
                 Refused(string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-on"), ex, ref refusal, ref unreadable);
+            }
+        }
+
+        foreach (var rule in autoOff)
+        {
+            EnsureSameDevice(target);
+            sent = true;
+            try
+            {
+                var id = NextId();
+                await CallAsync(ShellyJson.WriteSwitchAutoOffOff(id, rule.Relay), id, ShellyTraceText.TurnOffAutoOff(rule.Relay), routine: false, target, cancellationToken)
+                    .ConfigureAwait(false);
+                Trace(BoardTraceDirection.Received, ShellyTraceText.AutoOffOff(rule.Relay));
+                done.Add(rule);
+            }
+            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
+            {
+                Refused(string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-off"), ex, ref refusal, ref unreadable);
             }
         }
 

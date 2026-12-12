@@ -7,8 +7,9 @@ namespace Contactor.Simulator;
 /// The page's controls for a Tasmota device's own rules, as on its own Timers page and console: the switch for all
 /// timers, each timer in use armed or not, a timer to add (a relay on, off or toggled, every day at a time, repeating),
 /// each rule set on or off (one turned on with no rules gets an example that turns relay 1 on at 06:00), the interlock
-/// on or off (only with two relays or more), each relay's pulse timer set to 60 s or none, and a firmware without
-/// timers or without rules. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
+/// on or off (only with two relays or more), each relay's pulse timer set to 60 s or none, buttons and switches 1 to 4
+/// on their pins, each switch's SwitchMode, every button or every switch detached (SetOption73, SetOption114), and a
+/// firmware without timers or without rules. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
 /// </summary>
 public sealed class TasmotaControls
 {
@@ -165,6 +166,95 @@ public sealed class TasmotaControls
         var value = on ? ExamplePulseTime : 0;
         _board.SetPulseTime(relay, value);
         _log(string.Create(CultureInfo.InvariantCulture, $"PulseTime{relay} {value} here"));
+    }
+
+    /// <summary>The buttons and switches the page can put on a pin: 1 to <see cref="TasmotaSimulator.MaxInputs"/>.</summary>
+    public static IReadOnlyList<int> InputNumbers { get; } = [.. Enumerable.Range(1, TasmotaSimulator.MaxInputs)];
+
+    /// <summary>The SwitchModes the firmware has: 0 to 16.</summary>
+    public static IReadOnlyList<int> SwitchModes { get; } = [.. Enumerable.Range(0, TasmotaApi.MaxSwitchMode + 1)];
+
+    /// <summary>Whether a button is on its pin.</summary>
+    public bool HasButton(int number)
+    {
+        return _board.Buttons.Contains(number);
+    }
+
+    /// <summary>Whether a switch is on its pin.</summary>
+    public bool HasSwitch(int number)
+    {
+        return _board.Switches.Contains(number);
+    }
+
+    /// <summary>A switch's SwitchMode.</summary>
+    public int SwitchMode(int number)
+    {
+        return _board.SwitchModes[number - 1];
+    }
+
+    /// <summary>SetOption73: every button detached.</summary>
+    public bool ButtonsDetached => _board.ButtonsDetached;
+
+    /// <summary>SetOption114: every switch detached.</summary>
+    public bool SwitchesDetached => _board.SwitchesDetached;
+
+    public void SetButton(int number, bool onPin)
+    {
+        if (_board.IsPoweredOff || number < 1 || number > TasmotaSimulator.MaxInputs || HasButton(number) == onPin)
+        {
+            return;
+        }
+
+        _board.SetButton(number, onPin);
+        _log(string.Create(CultureInfo.InvariantCulture, $"Button {number} {(onPin ? "put on" : "taken off")} its pin here"));
+    }
+
+    public void SetSwitch(int number, bool onPin)
+    {
+        if (_board.IsPoweredOff || number < 1 || number > TasmotaSimulator.MaxInputs || HasSwitch(number) == onPin)
+        {
+            return;
+        }
+
+        _board.SetSwitch(number, onPin);
+        _log(string.Create(CultureInfo.InvariantCulture, $"Switch {number} {(onPin ? "put on" : "taken off")} its pin here"));
+    }
+
+    public void SetSwitchMode(int number, string? value)
+    {
+        if (_board.IsPoweredOff
+            || number < 1 || number > TasmotaSimulator.MaxInputs
+            || !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var mode)
+            || mode > TasmotaApi.MaxSwitchMode
+            || SwitchMode(number) == mode)
+        {
+            return;
+        }
+
+        _board.SetSwitchMode(number, mode);
+        _log(string.Create(CultureInfo.InvariantCulture, $"SwitchMode{number} {mode} here"));
+    }
+
+    public void SetButtonsDetached(bool detached)
+    {
+        if (_board.IsPoweredOff || _board.ButtonsDetached == detached)
+        {
+            return;
+        }
+
+        _board.SetButtonsDetached(detached);
+        _log(detached ? "SetOption73 1 here: the buttons switch no relay" : "SetOption73 0 here: the buttons switch their relays");
+    }
+
+    public void SetSwitchesDetached(bool detached)
+    {
+        if (_board.IsPoweredOff || _board.SwitchesDetached == detached)
+        {
+            return;
+        }
+
+        _board.SetSwitchesDetached(detached);
+        _log(detached ? "SetOption114 1 here: the switches switch no relay" : "SetOption114 0 here: the switches switch their relays");
     }
 
     /// <summary>Adds the timer typed, armed, every day, repeating, in the first free timer; says why not in <see cref="Error"/>.</summary>

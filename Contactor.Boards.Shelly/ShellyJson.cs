@@ -156,8 +156,24 @@ public static class ShellyJson
     /// </summary>
     public static bool? ReadAutoOn(JsonElement result)
     {
+        return ReadSwitchFlag(result, ShellyApi.AutoOn);
+    }
+
+    /// <summary>
+    /// Reads a switch's auto-off from <c>Switch.GetConfig</c>'s result, after <see cref="ReadPowerOn"/> checked it ("Switch",
+    /// "Configuration"): its <c>auto_off</c>, or null when it has none or one that isn't true or false. The docs give
+    /// no default for a missing one, so it is unknown, as a missing <c>auto_on</c>.
+    /// </summary>
+    public static bool? ReadAutoOff(JsonElement result)
+    {
+        return ReadSwitchFlag(result, ShellyApi.AutoOff);
+    }
+
+    // A true or false member of a switch's configuration; null when it has none or one of another type.
+    private static bool? ReadSwitchFlag(JsonElement result, string name)
+    {
         return result.ValueKind == JsonValueKind.Object
-            && result.TryGetProperty(ShellyApi.AutoOn, out var value)
+            && result.TryGetProperty(name, out var value)
             && value.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? value.GetBoolean()
                 : null;
@@ -218,13 +234,28 @@ public static class ShellyJson
     /// </summary>
     public static byte[] WriteSwitchAutoOnOff(int id, int relay)
     {
+        return WriteSwitchFlagOff(id, relay, ShellyApi.AutoOn);
+    }
+
+    /// <summary>
+    /// <c>Switch.SetConfig</c> that turns one relay's auto-off off, and nothing else of its configuration:
+    /// <c>{"id":relay-1,"config":{"auto_off":false}}</c> ("Switch", "Switch.SetConfig").
+    /// </summary>
+    public static byte[] WriteSwitchAutoOffOff(int id, int relay)
+    {
+        return WriteSwitchFlagOff(id, relay, ShellyApi.AutoOff);
+    }
+
+    // Switch.SetConfig with only this member of one relay's configuration, set to false.
+    private static byte[] WriteSwitchFlagOff(int id, int relay, string name)
+    {
         ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(relay, ShellyApi.MaxRelayCount);
         return WriteRequest(id, ShellyApi.SwitchSetConfig, writer =>
         {
             writer.WriteNumber("id", relay - 1);
             writer.WriteStartObject("config");
-            writer.WriteBoolean(ShellyApi.AutoOn, false);
+            writer.WriteBoolean(name, false);
             writer.WriteEndObject();
         });
     }

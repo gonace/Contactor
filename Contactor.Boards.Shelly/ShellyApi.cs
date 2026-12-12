@@ -56,6 +56,12 @@ public static class ShellyApi
     public const string AutoOn = "auto_on";
 
     /// <summary>
+    /// The member of a switch's configuration that turns it off again by itself: "True if the \"Automatic OFF\" function
+    /// is enabled, false otherwise" ("Switch", "Configuration"). The app reads it and sets it to false only.
+    /// </summary>
+    public const string AutoOff = "auto_off";
+
+    /// <summary>
     /// The member of a switch's configuration with the mode of its input, "Mode of the associated input": <c>momentary</c>,
     /// <c>follow</c>, <c>flip</c>, <c>detached</c>, <c>cycle</c> or <c>activate</c> ("Switch", "Configuration"). The app
     /// reads it, and sets it to <see cref="InputDetached"/> only.
@@ -115,9 +121,9 @@ public static class ShellyApi
     public const int MaxScheduleCalls = 5;
 
     /// <summary>
-    /// What the app knows of a device's own rules: it reads its schedules that switch a relay, each switch's auto-on and
-    /// each switch's input mode, and turns them off; it can't see scripts, webhooks, MQTT, the cloud or auto-off, so a
-    /// person should still check the device's own page.
+    /// What the app knows of a device's own rules: it reads its schedules that switch a relay, each switch's auto-on,
+    /// auto-off and input mode, and turns them off; it can't see scripts, webhooks, MQTT or the cloud, so a person should
+    /// still check the device's own page.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
 

@@ -814,6 +814,7 @@ public sealed class ShellyJsonTests
         using var document = System.Text.Json.JsonDocument.Parse(GetConfigExample);
 
         Assert.False(ShellyJson.ReadAutoOn(document.RootElement));
+        Assert.False(ShellyJson.ReadAutoOff(document.RootElement));
     }
 
     [Theory]
@@ -823,11 +824,14 @@ public sealed class ShellyJsonTests
     [InlineData("""{"id":0,"auto_on":"true"}""", null)]
     [InlineData("""{"id":0,"auto_on":1}""", null)]
     [InlineData("""[]""", null)]
-    public void Should_ReadAutoOn_OnlyAsTrueOrFalse(string json, bool? autoOn)
+    public void Should_ReadAutoOnAndAutoOff_OnlyAsTrueOrFalse(string json, bool? value)
     {
-        using var document = System.Text.Json.JsonDocument.Parse(json);
+        using var autoOn = System.Text.Json.JsonDocument.Parse(json);
+        using var autoOff = System.Text.Json.JsonDocument.Parse(json.Replace("auto_on", "auto_off", StringComparison.Ordinal));
 
-        Assert.Equal(autoOn, ShellyJson.ReadAutoOn(document.RootElement));
+        Assert.Equal(value, ShellyJson.ReadAutoOn(autoOn.RootElement));
+        Assert.Equal(value, ShellyJson.ReadAutoOff(autoOff.RootElement));
+        Assert.Null(ShellyJson.ReadAutoOn(autoOff.RootElement));
     }
 
     [Theory]
@@ -892,7 +896,7 @@ public sealed class ShellyJsonTests
     }
 
     [Fact]
-    public void Should_WriteTheDocsScheduleUpdate_AndAnAutoOnSetConfig_WithNothingElse()
+    public void Should_WriteTheDocsScheduleUpdate_AndAnAutoOnOrAutoOffSetConfig_WithNothingElse()
     {
         // As the docs' Schedule.Update example: {"id":1,"method":"Schedule.Update","params":{"id":3,"enable":false}}.
         Assert.Equal(
@@ -903,6 +907,11 @@ public sealed class ShellyJsonTests
             Encoding.UTF8.GetString(ShellyJson.WriteSwitchAutoOnOff(2, relay: 2)));
         Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOnOff(1, relay: 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOnOff(1, relay: 5));
+        Assert.Equal(
+            """{"id":3,"src":"contactor","method":"Switch.SetConfig","params":{"id":3,"config":{"auto_off":false}}}""",
+            Encoding.UTF8.GetString(ShellyJson.WriteSwitchAutoOffOff(3, relay: 4)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOffOff(1, relay: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOffOff(1, relay: 5));
     }
 
     [Theory]

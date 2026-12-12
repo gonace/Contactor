@@ -10,8 +10,8 @@ known.
 
 Issue #653 brings it in two parts. Part A: the relays, the password and the state after a power cut. Part B: the
 device's own rules: the app reads the device's timers, rule sets, `Interlock` and `PulseTime`, and turns each off on a
-person's press. Buttons and switches (Issue #667) and Berry scripts it can't see, so it says the device may have rules
-it can't see.
+person's press. Issue #667 adds the buttons and switches on its pins. Buttons and switches a driver adds without a pin,
+and Berry scripts, it can't see, so it says the device may have rules it can't see.
 
 ## Sources
 
@@ -28,6 +28,10 @@ Tasmota's own documentation, the page *Commands* (https://tasmota.github.io/docs
 | Commands List → *Management* | `State`: "Display current device state" |
 | Commands List → *Wi-Fi* | `WebPassword`: "set webUI password (32 char limit) for user `WEB_USERNAME` (Default WEB_USERNAME = `admin`)" |
 | Commands List → *MQTT* | `StateText<x>`: 1 is the `OFF` state text, 2 the `ON` state text |
+| Commands List → *Management* | `GPIO`: "Show current component assignments of the Module's configurable GPIO", `255` / `All` "Show component assignments for all the devices available GPIO" |
+| Commands List → *Control* | `SwitchMode<x>`: "Index `0` applies to **all** switches", `0` toggle (default), `1` follow, `2` inverted follow, `3` pushbutton, `4` inverted pushbutton, `5` and `6` the same with hold, `7` "pushbutton toggle (0 = toggle, 1 = toggle)", `8` to `10` "multi change" toggle, follow and inverted follow, `11` and `12` "pushbutton with dimmer mode", `13` and `14` "pushon mode (1 = on, switch off must come from something else …)", `15` and `16` "send only an MQTT message on switch change" |
+| Commands List → *MQTT* | `ButtonTopic`, `SwitchTopic`: `0` "disable use of MQTT button topic" (switch topic) *(default)*, `1` the device's own `%topic%`, `<value>` another topic |
+| Commands List → *SetOptions* | `SetOption73` "Detach buttons from relays and send multi-press and hold MQTT messages instead", `SetOption114` "Detach switches from relays and send MQTT messages instead": `0` *(default)*, `1` enable. `SetOption1` "restrict to single to penta press and hold actions", `SetOption11` "Swap button single and double press", `SetOption13` "only single press action for immediate response" |
 | Commands List → *SetOptions* | `SetOption0` "Save power state and use after restart", 1 by default. `SetOption26` "Use indexes even when only one relay is present": `0` "messages use POWER (default)", `1` "messages use POWER1". `SetOption128` "Allow HTTP API access without Web referer check", 0 by default |
 
 The page *Rules* (https://tasmota.github.io/docs/Rules/, its source `docs/Rules.md`, same repository and date): "After
@@ -41,6 +45,15 @@ The page *Timers* (https://tasmota.github.io/docs/Timers/, its source `docs/Time
 | The introduction | "16 timers are programmable", set with `Timer<x>` "followed by a JSON payload with optional parameters", e.g. `Timer1 {"Enable":1,"Time":"02:23","Window":0,"Days":"--TW--S","Repeat":1,"Output":1,"Action":1}` |
 | *Commands* | `Timers`: `0` "disable all timers", `1` "enable all timers", `2` "toggle all timers". `Timer<x>`, x = `1..16`: `0` "clear parameters", `1..16` "copy Timer<y> parameters", or a JSON payload "to set all or individual parameters" |
 | *JSON Payload Anatomy* | `Enable`: `0` "disarm or disable timer", `1` "arm or enable timer". `Output`: `1..16`. `Action`: `0` off, `1` on, `2` toggle, `3` "RULE/BLINK": with rules (in all pre-compiled binaries) it triggers a rule `Clock#Timer=<timer>`, without them it blinks the output |
+
+The page *Buttons and Switches* (https://tasmota.github.io/docs/Buttons-and-Switches/, its source
+`docs/Buttons-and-Switches.md`, same repository and date):
+
+| Section | What the app takes |
+|---|---|
+| *Switch* | "If you define a switch with a number higher than available power outputs it will default to controlling `Power1`." |
+| *Button* → *Multi-Press Functions* | "`Button1` can directly control up to five relays. The number of the activated relay corresponds to the number of button presses and this feature is not present in the other buttons." A single press "Toggles the power state". "If you define a button with a number higher than available power outputs it will default to controlling `Power1`" |
+| *Button* → *Changing Default Functionality*; *Detach Switches with…* → *SetOption114* | `SetOption73 1` detaches the buttons; `SetOption11` swaps a single and a double press; a `ButtonTopic` sends MQTT instead. *SetOption114*: "When `SetOption114 1` all switches are detached from their respective relays and will send MQTT messages instead" |
 
 Where the documentation doesn't say what a command answers, the firmware's own source code says it. All of it is
 from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmota/`):
@@ -75,6 +88,15 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `tasmota_support/support_tasmota.ino`, `ExecuteCommandPower` | A device number below 1 or above `devices_present` runs relay 1 |
 | `include/i18n.h` | The names `Timer`, `Timers`, `Enable`, `Mode`, `Time`, `Window`, `Days`, `Repeat`, `Output`, `Action` and the text `Invalid JSON` |
 | `my_user_config.h` | `USE_TIMERS` and `USE_SUNRISE` on, `TIMERS_ENABLED` false: `Timers` is off until a person turns it on. `USE_RULES` on. `APP_INTERLOCK_MODE` false, `APP_INTERLOCK_GROUP_1` `0xFF` (every relay), `APP_PULSETIME` 0; `settings.ino` puts them in the settings |
+| `tasmota_support/support_command.ino`, `CmndGpio` | `Gpio 255` lists every pin that isn't a flash pin (`FlashPin` in `support.ino`), template pins too, as `{"GPIO<n>":{"<name><index>":<code>},…}`, its own example `{"GPIO0":{"None":0},"GPIO1":{"None":0},"GPIO2":{"Relay1":224},…}`. With `255` it only shows. The name is translated with the firmware's language (`kSensorNames`, `D_SENSOR_BUTTON` in `language/*.h`), so the app reads the code: function `code >> 5`, number `(code & 31) + 1` (`AGPIO`, `BGPIO`). On a device that can't show its pins: `{"GPIO":"Not supported"}` |
+| `include/tasmota_template.h`, the `GPIO_…` list, `MAX_GPIO_PIN` | The functions that are buttons: `GPIO_KEY1`, `GPIO_KEY1_NP`, `GPIO_KEY1_INV`, `GPIO_KEY1_INV_NP` (1 to 4), `GPIO_ADC_BUTTON`, `GPIO_ADC_BUTTON_INV` (150, 151), and on an ESP32 only `GPIO_KEY1_TC` (169), `GPIO_KEY1_PD`, `GPIO_KEY1_INV_PD` (240, 241); switches: `GPIO_SWT1`, `GPIO_SWT1_NP` (5, 6), and on an ESP32 only `GPIO_SWT1_PD` (242). On an ESP8266 the numbers from 169 up are other functions. An ESP8266 has 18 pins (`MAX_GPIO_PIN`, 0 to 17), every ESP32 more: a pin from 18 up names an ESP32 |
+| `support_command.ino`, `CmndSetoption`, `CmndSetoptionBase`, `SetoptionDecode` | `SetOption73` and `SetOption114` without a value (or a negative one) show the bit, `{"SetOption73":"OFF"}` (`ResponseCmndIdxChar`, `GetStateText`); `0` or `1` set it; a value above 1 is `Command` `Error`. `SetOption73` is `flag3.mqtt_buttons`, `SetOption114` `flag5.mqtt_switches`. |
+| `support_command.ino`, `CmndSwitchMode` | `SwitchMode0` answers `{"SwitchMode":[…]}`, one mode for each of `MAX_SWITCHES_SET` (32) switches, its own example `{"SwitchMode":[2,2,2,2,2,2,2,2,2,2,0,0,…]}`; `SwitchMode<x>` `{"SwitchMode<x>":<n>}`. A value from 0 to `MAX_SWITCH_OPTION` - 1 (16) sets it |
+| `tasmota_support/support_button_v4.ino`, `ButtonHandler` | Drivers that take a press first (`XdrvCall(FUNC_BUTTON_PRESSED)`, before `SetOption73` is looked at) can still switch relays: the shutter driver's `ShutterButton` does (`xdrv_27_shutter.ino`; on an ESP32 `xdrv_27_esp32_shutter.ino`, which also sets `SetOption73` 1 itself). Apart from them, with `SetOption73` 1 no button switches a relay itself. Otherwise a single press toggles relay `button`; `Button1`'s 2 to 5 presses toggle relays 2 to 5 (`MAX_RELAY_BUTTON1`), unless `SetOption13` (single press only); with `SetOption11` and a `ButtonTopic`, a double press sends `SendKey` for the next button number. A hold, with `SetOption1` 0, can reset the device or start `WifiConfig`, never a relay |
+| `tasmota_support/support_switch_v4.ino`, `SwitchHandler` | With `SetOption114` 1 no switch switches a relay. Otherwise switch `x` sends `ExecuteCommandPower(x, …)` by its `SwitchMode`: 0, 7 and 8 toggle at each change; 1 and 9 follow, 2 and 10 follow inverted; 3 to 6, 11 and 12 toggle at a press; 13 and 14 turn on at a press; 15 and 16 send only a message |
+| `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>` |
+| `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
+| `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
 | `tasmota_support/support_command.ino`, `CommandHandler` | A firmware without `USE_TIMERS` doesn't know `Timers` or `Timer<x>`, one without `USE_RULES` `Rule<x>`: `{"Command":"Unknown","Input":"TIMERS"}`, `"Input":"RULE"` (the index 1 left out) |
 
 No community source is used.
@@ -88,11 +110,11 @@ number than the entry's is refused, with the number it has.
 
 | | |
 |---|---|
-| Inputs | None the app reads |
+| Inputs | None the app reads as inputs; its buttons and switches are own rules |
 | Changes | Polled, every 2 s (`Tasmota:PollSeconds`) |
 | Pulse | None. `PulseTime` is a setting kept on the device, one of its own rules |
 | After a power cut | One `PowerOnState` for every relay: off, as before or on |
-| Own rules | Its 16 timers, 3 rule sets, `Interlock` and `PulseTime`: read, and turned off on a person's press. Buttons and switches (Issue #667) and Berry scripts it can't see |
+| Own rules | Its 16 timers, 3 rule sets, `Interlock`, `PulseTime`, and the buttons and switches on its pins: read, and turned off on a person's press. Buttons and switches a driver adds without a pin, and Berry scripts, it can't see |
 | Login | A password only, at most 32 characters; none by default |
 | Port | 80 |
 
@@ -115,6 +137,12 @@ space is `%20`). With a password, `user=admin&password=<password>&` comes before
 | Turn it off | `Interlock 0` | `{"Interlock":"OFF","Groups":…}` |
 | Read the pulse timers | `PulseTime` | `{"PulseTime":{"Set":[…],"Remaining":[…]}}` |
 | Turn off a pulse timer | `PulseTime<x> 0` | `{"PulseTime<x>":{"Set":0,"Remaining":<n>}}` |
+| Read the buttons and switches on the pins | `Gpio 255` | `{"GPIO0":{"Button1":32},"GPIO1":{"None":0},…}` |
+| Read whether the buttons are detached | `SetOption73` (with buttons only) | `{"SetOption73":"OFF"}` |
+| Read whether the switches are detached | `SetOption114` (with switches only) | `{"SetOption114":"OFF"}` |
+| Read the switch modes | `SwitchMode0` (with switches not detached only) | `{"SwitchMode":[0,0,…]}` |
+| Detach every button | `SetOption73 1` | `{"SetOption73":"ON"}` |
+| Detach every switch | `SetOption114 1` | `{"SetOption114":"ON"}` |
 
 The client reads an answer as follows:
 
@@ -143,6 +171,48 @@ The client reads an answer as follows:
   above 0 has an `AutoOff` rule, or an `AutoOn` rule with `PowerOnState` 5, which turns it on at the end instead; while
   `PowerOnState` is unknown and a pulse timer is set, the own rules are unknown. `PulseTime<x> 0` is off when the
   answer's `Set` is 0.
+- `Gpio 255`: each `GPIO<n>` key an object with one name and a whole code from 0 to 65535, at most 64 pins; the code
+  says which pins are buttons and switches, and their numbers (see `tasmota_template.h`), never the name. An answer
+  that names no pin can't be read. A button or switch named twice counts once.
+- `SetOption73`, `SetOption114`: `"ON"` or `"OFF"`. `SetOption73 1` and `SetOption114 1` are taken when the answer says
+  `"ON"`.
+- `SwitchMode0`: 1 to 64 whole numbers from 0 to 255. A switch on a pin with no mode in the list, or a mode above 16,
+  can't be read.
+- The buttons, while `SetOption73` is 0: one unit, with an `InputToggle` rule (a press switches the relay, as a
+  Shelly's `momentary` input) on every relay any button can switch: its own (relay 1 when there is none with its
+  number), the next (a double press with `SetOption11` and a `ButtonTopic`), and for `Button1` relays 1 to 5. More
+  rather than fewer: the app doesn't read `SetOption1`, `SetOption11`, `SetOption13`, `ButtonTopic` or the rules that
+  catch a button, which can only take some of that away.
+- The switches, while `SetOption114` is 0: one unit, with each switch's rule on its relay (relay 1 when there is none
+  with its number), by its `SwitchMode`. Like the buttons, `SwitchTopic` and the rules that catch a switch aren't read:
+
+  | `SwitchMode` | Name (`SwitchModeOptions`) | What a change or press does (`SwitchHandler`; docs) | Rule |
+  |---|---|---|---|
+  | 0 | `TOGGLE` | each change toggles the relay | `InputEdge` |
+  | 1 | `FOLLOW` | closed is on, open is off | `InputEdge` |
+  | 2 | `FOLLOW_INV` | closed is off, open is on | `InputEdge` |
+  | 3 | `PUSHBUTTON` | a press toggles it | `InputToggle` |
+  | 4 | `PUSHBUTTON_INV` | an inverted press toggles it | `InputToggle` |
+  | 5 | `PUSHBUTTONHOLD` | a press toggles it, a hold sends `HOLD` | `InputToggle` |
+  | 6 | `PUSHBUTTONHOLD_INV` | the same, inverted | `InputToggle` |
+  | 7 | `PUSHBUTTON_TOGGLE` | each change toggles it ("0 = toggle, 1 = toggle") | `InputEdge` |
+  | 8 | `TOGGLEMULTI` | each change toggles it, a second within 0.5 s sends `HOLD` | `InputEdge` |
+  | 9 | `FOLLOWMULTI` | follows, a second change within 0.5 s sends `HOLD` | `InputEdge` |
+  | 10 | `FOLLOWMULTI_INV` | the same, inverted | `InputEdge` |
+  | 11 | `PUSHHOLDMULTI` | a press toggles it, a hold dims | `InputToggle` |
+  | 12 | `PUSHHOLDMULTI_INV` | the same, inverted | `InputToggle` |
+  | 13 | `PUSHON` | a press turns it on, never off (as a Shelly's `activate`) | `InputToggle` |
+  | 14 | `PUSHON_INV` | the same, inverted | `InputToggle` |
+  | 15 | `PUSH_IGNORE` | only a message | none |
+  | 16 | `PUSH_IGNORE_INV` | the same, inverted | none |
+
+  `InputEdge` is as a Shelly's `flip` and `follow` inputs, `InputToggle` as its `momentary` and `activate`.
+- Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
+  Dual's button, Berry), and Berry scripts. A shutter's buttons (`ShutterButton`), which the shutter driver handles
+  whatever `SetOption73` says: "Turn off" then doesn't stop them, and on an ESP32 the driver sets `SetOption73` 1 itself,
+  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic, and a
+  switch detached with `SetOption114` 1 whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay,
+  through the broker.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
   person can still choose off, as before or on. Choosing it on one relay's page sets it for every relay, and the page
@@ -163,16 +233,18 @@ The firmware also takes HTTP Basic (`WebAuthenticate`). The app uses the argumen
 `TasmotaClient` polls through `BoardPoller`:
 
 - Connect: `State`, the relay count checked, then `PowerOnState` and the own rules: `Timers`, `Rule1` to `Rule3`,
-  `Interlock` and `PulseTime`. Connected only once the first poll after that answered.
+  `Interlock`, `PulseTime`, `Gpio 255`, and only as needed `SetOption73`, `SetOption114` and `SwitchMode0`. Connected only once the first poll after that answered.
 - Each poll: `State`. `PowerOnState` and the own rules again at most once a minute (`SettingsInterval`): nothing tells the
   app they changed. One that can't be read never fails the connect or the poll: the state after a power cut, or the
   own rules, are unknown until the next read. A change of the rules alone comes as `OwnRulesChanged`.
 - Turning off a relay's own rule, only on a person's press: the own rules read again, then one command for each
-  timer, rule set, interlock or pulse timer that makes that rule now: `Timer<x> {"Enable":0}`, `Rule<x> 0`,
-  `Interlock 0` or `PulseTime<x> 0` (one moved to another relay since the person saw it is left alone; a rule nothing
+  timer, rule set, interlock, pulse timer, the buttons or the switches that make that rule now: `Timer<x> {"Enable":0}`,
+  `Rule<x> 0`, `Interlock 0`, `PulseTime<x> 0`, `SetOption73 1` (every button) or `SetOption114 1` (every switch) (one moved to another relay since the person saw it is left alone; a rule nothing
   makes any more is taken without a request), then `State` and the own rules read back. Never `Timer<x> 0`, which would
-  clear the timer, and never `Rule<x> "`, which would clear the rules. Turning off a rule set or the interlock takes
-  its rule on every relay. The rule is taken once everything behind it is off; when some is and some isn't, it is
+  clear the timer, and never `Rule<x> "`, which would clear the rules. Turning off a rule set, the interlock, the
+  buttons or the switches takes its rule on every relay: the device detaches only every button or every switch at
+  once, so `GoesWith` names the others before the press. Never `Gpio`, `SwitchMode` or another `SetOption` with a
+  value. The rule is taken once everything behind it is off; when some is and some isn't, it is
   partly off. When the own rules can't be read again, nothing is sent. Nothing is sent to the own rules at a connect,
   a poll or a reconnect.
 - A command: one `Power<x>` per relay of the mask, then `State` at once. Nothing is queued: without a connection it
@@ -215,13 +287,20 @@ chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 - `PulseTime<x>`, 32 pulse timers, all 0 at start: `PulseTime` and `PulseTime<x>` read and set them as `CmndPulsetime`
   does, `Remaining` always 0, and `SetPulseTime` sets one "at the device". A pulse only ends by "Run now" on its
   relay's pulse timer: off, or on with `PowerOnState` 5, as `Every100mSeconds` does at its end.
-- `Power0` (every relay), `PowerLock`, `Rule0`, running rules, buttons, switches (Issue #667), blinking and `Backlog`
-  aren't simulated.
+- Buttons and switches 1 to 4, none at start, on an ESP8266's pins (buttons on GPIO0, 9, 10 and 14, switches on GPIO1,
+  2, 3 and 16, the relays on GPIO12, 5, 4 and 15): `SetButton` and `SetSwitch` put one on its pin "at the device",
+  `SetSwitchMode` sets its mode, `SetButtonsDetached` and `SetSwitchesDetached` set `SetOption73` and `SetOption114`.
+  `Gpio` answers every pin as `Gpio 255` does, whatever its value (setting a pin isn't simulated); `SetOption73`,
+  `SetOption114` and `SwitchMode<x>` read and set as the firmware does (the other `SetOption`s are unknown). While not
+  detached, a button's single press and a switch's press or change (by its mode) are rules to "Run now".
+- `Power0` (every relay), `PowerLock`, `Rule0`, running rules, a button's multi-press and hold, `ButtonTopic`,
+  `SwitchTopic`, blinking and `Backlog` aren't simulated.
 - The simulator's page offers port 8190, because port 80 needs rights a developer doesn't have. It has controls for
   `PowerOnState`, on a one-relay device `SetOption26`, and the timers: `Timers` on or off, each timer in use armed or
   not, one to add (a relay on, off or toggled every day at a time), a firmware without timers, and "Run now". Also the
   rule sets (each on or off, an example rule in it), a firmware without rules, `Interlock` on or off (with two relays
-  or more) and each relay's `PulseTime` set to 60 s (160) or 0.
+  or more), each relay's `PulseTime` set to 60 s (160) or 0, buttons and switches 1 to 4 on their pins, each switch's
+  `SwitchMode`, and `SetOption73` and `SetOption114`.
 
 ## To check on a real device
 
@@ -257,3 +336,15 @@ chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 - That `PulseTime` answers 32 numbers in `Set`, that `PulseTime<x> 0` stops only that relay's pulse, and what a relay
   does at the end of a pulse with `PowerOnState` 5.
 - What the app gets from a device that turns its `Referer` away, e.g. when the app has a DNS name other than the device's host name: the source sends nothing.
+- That `Gpio 255` answers every pin as `CmndGpio` builds it, also with a template, on an ESP32 and an older firmware, and
+  with the names in another language; that the codes are as in `tasmota_template.h` v16.0.0 on older firmware too.
+- That a button's press toggles its relay, `Button1`'s double press relay 2, and a button or switch past the last relay
+  relay 1; what each `SwitchMode` does to the relay.
+- That `SetOption73 1` and `SetOption114 1` stop every button and every switch from switching a relay, and show in the
+  device's console, also after a restart; that a button with `SetOption73` 1 and a `ButtonTopic`, and a switch with
+  `SetOption114` 1 and a `SwitchTopic`, still switch their relay through MQTT; what a shutter's buttons do with
+  `SetOption73` 1, on an ESP8266 and on an ESP32.
+- That a button or switch put on a pin, a `SwitchMode` changed, or `SetOption73` or `SetOption114` set at the device
+  shows in the app within a minute.
+- What a Shelly flashed with Tasmota, or a device with an I/O expander, answers to `Gpio 255` for its buttons and
+  switches, which the app can't see.

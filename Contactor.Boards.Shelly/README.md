@@ -20,7 +20,7 @@ The pages, and what the app takes from each:
 | General → *Common Errors* | The error object (`code`, `message`), and -109 FAILED PRECONDITION, e.g. "Overtemp condition present", also "when a reboot has been scheduled and the device is shutting down". -114 UNAVAILABLE: "a service is unavailable" (read 2026-11-27). The page has no code for a method the device hasn't |
 | General → *Firmware Update Policy* | The Plus devices (Plus 1, Plus 1PM, Plus 2PM, Plus Plug S …) stay on firmware 1.7.x |
 | Components and Services → *Shelly* | `Shelly.GetDeviceInfo` (`id`, `model`, `gen`, `ver`, `profile`) and `Shelly.GetStatus` (a member per component, e.g. `switch:0`), with their examples. `Shelly.ListMethods` (read 2026-11-27): "lists all available RPC methods. It takes into account both ACL and authentication restrictions and only lists the methods allowed for the particular user/channel that's making the request", no parameters, and its result `methods`, "array of type string", "Names of the methods allowed", with the example of a Pro 4PM, which lists `Schedule.List`. The example's curl response puts the list in `params` instead of `result`, against "RPC Protocol"; the app reads `result`, as for every other method, and the HTTP GET response has the same list |
-| Components and Services → *Switch* | `Switch.Set` (`id` and `on`, and its result `was_on`) and the switch status (`output`). `Switch.GetConfig` (`id`) and `Switch.SetConfig` (`id` and `config`, and its result `restart_required`), with their examples. In the configuration, `initial_state`: "Output state to set on power_on. Range of values: off, on, restore_last, match_input", `auto_on`: "True if the "Automatic ON" function is enabled, false otherwise", `in_mode`: "Mode of the associated input. Range of values: momentary, follow, flip, detached, cycle (if applicable), activate (if applicable)" (issue #622, read 2026-11-25), its "Cycle in_mode explanation", and `in_locked`: "If True, all changes to physical inputs are ignored, regardless of mode". `Switch.Toggle` (`id`), `Switch.SetAll` (`on`) and `Switch.SetMany` (`ids` and `on`), only to read them in a schedule |
+| Components and Services → *Switch* | `Switch.Set` (`id` and `on`, and its result `was_on`) and the switch status (`output`). `Switch.GetConfig` (`id`) and `Switch.SetConfig` (`id` and `config`, and its result `restart_required`), with their examples. In the configuration, `initial_state`: "Output state to set on power_on. Range of values: off, on, restore_last, match_input", `auto_on`: "True if the "Automatic ON" function is enabled, false otherwise", `auto_off`: "True if the "Automatic OFF" function is enabled, false otherwise", and `auto_off_delay`: "Seconds to pass until the component is switched back off" (Issue #665, read 2026-12-12; the docs give no default for either), `in_mode`: "Mode of the associated input. Range of values: momentary, follow, flip, detached, cycle (if applicable), activate (if applicable)" (issue #622, read 2026-11-25), its "Cycle in_mode explanation", and `in_locked`: "If True, all changes to physical inputs are ignored, regardless of mode". `Switch.Toggle` (`id`), `Switch.SetAll` (`on`) and `Switch.SetMany` (`ids` and `on`), only to read them in a schedule |
 | Components and Services → *Schedule* | The job (`id`, `enable`, "true by default", `timespec`, `calls` with `method` and `params`), "a limit of 20 schedule instances per device" and "a limit of 5 calls per schedule job". `Schedule.List` (`jobs` and `rev`) and `Schedule.Update` (`id` and `enable`, and its result `rev`), with their examples |
 | Components and Services → *Input* (read 2026-11-20) | The input's status: `state` "boolean or null (only for type switch, button)", "null if the input instance is stateless, i.e. for type button", `percent` for type `analog` and `counts` for type `count`. `enable`: "When disabled, the input instance ... reports status properties as null". Inputs are "identified with input:<id>". The `Input.GetStatus` example `{"id":0,"state":false}` |
 | Devices → *Shelly Plus 1*, *Pro 1*, *Plus 2PM*, *Pro 3*, *Pro 4PM* (read 2026-11-20) | Their inputs: `input:0` on the Plus 1, `input:0` and `input:1` on the Pro 1 and Plus 2PM, `input:0` to `input:2` on the Pro 3, and `input:0` to `input:3` on the Pro 4PM |
@@ -57,8 +57,8 @@ how many it has at each connection (`BoardCapabilities.InputCountFromBoard`), an
 most the app reads. See "The inputs".
 
 - Port 80.
-- The device's own schedules, auto-on and inputs can switch its relays. The app reads them and turns them off, and the
-  device may have rules the app can't see (scripts, webhooks, MQTT, the cloud and auto-off):
+- The device's own schedules, auto-on, auto-off and inputs can switch its relays. The app reads them and turns them
+  off, and the device may have rules the app can't see (scripts, webhooks, MQTT and the cloud):
   `OwnRules: ShellyApi.OwnRules`, which `Reads`, `TurnsOff` and `MayHaveUnseen`. See "The device's own rules".
 - Each relay has its own state after a power cut, its switch's `initial_state`: `PowerOn: ShellyApi.PowerOn`, all four
   states, per relay.
@@ -81,7 +81,8 @@ HTTP, so the app polls it every 2 s.
 | Read the schedules | `{"id":7,"src":"contactor","method":"Schedule.List"}` | `{"jobs":[{"id":1,"enable":true,"timespec":"0 0 8 * * *","calls":[{"method":"Switch.Set","params":{"id":0,"on":false}}]}],"rev":4}` |
 | Turn one schedule off | `{"id":8,"src":"contactor","method":"Schedule.Update","params":{"id":3,"enable":false}}` | `{"rev":11}` |
 | Turn one relay's auto-on off | `{"id":9,"src":"contactor","method":"Switch.SetConfig","params":{"id":1,"config":{"auto_on":false}}}` | `{"restart_required":false}` |
-| Stop one relay's input switching it | `{"id":10,"src":"contactor","method":"Switch.SetConfig","params":{"id":1,"config":{"in_mode":"detached"}}}` | `{"restart_required":false}` |
+| Turn one relay's auto-off off | `{"id":10,"src":"contactor","method":"Switch.SetConfig","params":{"id":1,"config":{"auto_off":false}}}` | `{"restart_required":false}` |
+| Stop one relay's input switching it | `{"id":11,"src":"contactor","method":"Switch.SetConfig","params":{"id":1,"config":{"in_mode":"detached"}}}` | `{"restart_required":false}` |
 
 - `switch:0` is relay 1. `Switch.Set`'s `id` is the relay number minus 1.
 - The app switches one relay per `Switch.Set`. It never sends `Switch.SetAll`, `Switch.Toggle` or a method that
@@ -207,7 +208,7 @@ header. The Debug screen says "· with the password's digest" after a request th
 
 ### The device's own rules
 
-The app reads three kinds of rules on the device that switch its relays without the app:
+The app reads four kinds of rules on the device that switch its relays without the app:
 
 - **Schedules:** `Schedule.List`, at each new connection after the settings, and in a poll only when
   `sys.schedule_rev` differs from the one the schedules were read with. While `schedule_rev` can't tell (the status
@@ -215,8 +216,8 @@ The app reads three kinds of rules on the device that switch its relays without 
   in the read that confirms a `Switch.Set`.
   - Before the first `Schedule.List` of a connection, the app asks `Shelly.ListMethods` once, with the password (it
     lists only what the caller may call) (issue #535):
-    - `Schedule.List` not in `methods`: the device has no schedules. The schedules are none, so the device's auto-on
-      and inputs still show, and the app sends no `Schedule.List` and asks nothing more for the schedules until the
+    - `Schedule.List` not in `methods`: the device has no schedules. The schedules are none, so the device's auto-on,
+      auto-off and inputs still show, and the app sends no `Schedule.List` and asks nothing more for the schedules until the
       next connection.
     - While the app has a password, that counts only from an answer to a request with the digest. The method "only
       lists the methods allowed for the particular user/channel", so an answer to a request without the digest may be
@@ -240,6 +241,9 @@ The app reads three kinds of rules on the device that switch its relays without 
     two jobs with the same `id`, or an `enable` that isn't true or false. `enable` missing is true, as the docs say.
 - **Auto-on:** `auto_on` from the same `Switch.GetConfig` the app reads for `initial_state`. True is an `AutoOn` rule
   on that relay, its own unit.
+- **Auto-off** (Issue #665): `auto_off` from the same `Switch.GetConfig`. True is an `AutoOff` rule on that relay, its
+  own unit: an "on" from the app or a person doesn't last. A missing `auto_off`, or one that isn't true or false, makes
+  the rules unknown, as for `auto_on`: the docs give no default. The app doesn't read `auto_off_delay`.
 - **Inputs** (issue #622): `in_mode` and `in_locked` from the same `Switch.GetConfig`. Each is its own unit
   (`ShellyApi.ToInputRule`):
   - `flip` and `follow`: each change of the input switches the relay, an `InputEdge` rule.
@@ -255,9 +259,9 @@ The app reads three kinds of rules on the device that switch its relays without 
   - In every mode, `follow` too, the device still obeys `Switch.Set`. So the relay stays an ordinary relay, never
     "Unavailable to Contactor", and the app never reports an `InputLinkage` rule for a Shelly.
 
-The rules come in `ShellyStatus.OwnRules`, in relay order, a relay's timer before its input and its auto-on. They are
-null (unknown) before both were read, and when the last `Schedule.List` failed or a switch's `auto_on` or input mode
-couldn't be read. A failed read
+The rules come in `ShellyStatus.OwnRules`, in relay order, a relay's timer before its input, its auto-on and its
+auto-off. They are null (unknown) before both were read, and when the last `Schedule.List` failed or a switch's `auto_on`,
+`auto_off` or input mode couldn't be read. A failed read
 never fails the poll or makes the device lost, and is tried again after a minute. When the settings read stopped for
 no answer, a password refused or a 429, the schedules aren't asked for in the same read. They are kept while the
 device is disconnected. A change of the rules alone comes as `OwnRulesChanged`, not `StateChanged`. The schedule
@@ -269,6 +273,7 @@ reads are routine in the Debug trace. Only a change in which relays the enabled 
   read (the jobs the person saw). The app never deletes a job and never changes its calls or `timespec`.
   This turns off the whole job, so its other calls (e.g. `Script.Start` or `HTTP.GET`) stop too.
 - An `AutoOn` rule: one `Switch.SetConfig` for that switch, with only `auto_on:false` in `config`.
+- An `AutoOff` rule: one `Switch.SetConfig` for that switch, with only `auto_off:false` in `config`.
 - An `InputEdge` or `InputToggle` rule: one `Switch.SetConfig` with only `in_mode:"detached"` in `config` for each
   switch whose input makes it, as last read, each switch once. For relay 2's toggle from switch 0 in `cycle`, that is
   switch 0. When both switches say `cycle`, both are detached. A rule no switch makes any more is taken without a
@@ -277,14 +282,14 @@ reads are routine in the Debug trace. Only a change in which relays the enabled 
 - At once or `BoardNotConnectedException`, never queued. `ArgumentOutOfRangeException` for a relay the entry hasn't
   or another kind of rule, before anything is sent. A rule given twice is taken once.
 - It returns the rules asked that the device took, in relay order. A timer is taken when every job behind it took its
-  update. An auto-on or an input is taken when its `Switch.SetConfig` was. A timer that no job switches any more, as last read, is taken without a request. A refused request is an
+  update. An auto-on, an auto-off or an input is taken when its `Switch.SetConfig` was. A timer that no job switches any more, as last read, is taken without a request. A refused request is an
   answer: the others still go. The jobs and switches that went off are also returned as rules (issue #604): another
   relay's rule whose jobs or switches all went off as `AlsoOff`, and a rule of which only some went off, asked or
   not, as `PartlyOff`, also when no rule asked was taken. When nothing went off, it throws
   `BoardNotConnectedException`. While the schedules
   aren't known, a timer sends nothing.
 - In the same command, it reads the status and the schedules (after a timer) or every switch's settings (after an
-  auto-on or an input) back, and the poller takes that as the new state.
+  auto-on, an auto-off or an input) back, and the poller takes that as the new state.
 
 ## The app's client
 
@@ -366,7 +371,7 @@ The `Shelly` section applies to all four entries:
   `Switch.Set` gets -103 without `id` or `on`, and -105 "Bad id=N" for a switch it doesn't have, as "Common Errors"
   shows them.
 - It holds an `initial_state` per switch ("off" at start) and answers `Switch.GetConfig` and `Switch.SetConfig` with
-  the docs' members. `Switch.SetConfig` takes only `initial_state`, `auto_on`, `in_mode` and `in_locked`, and -103 "Invalid argument
+  the docs' members. `Switch.SetConfig` takes only `initial_state`, `auto_on`, `auto_off`, `in_mode` and `in_locked`, and -103 "Invalid argument
   'initial_state'" for a value the docs don't list (the docs don't say what the device answers then). `sys.cfg_rev` starts at 10 and grows
   with each change, but not for a value set to what it was. `SetInitialState` sets one "at the device" (any text),
   `ChangeAnotherSetting` grows `cfg_rev` alone, and `FailConfigRelays` refuses both methods for those relays.
@@ -374,7 +379,12 @@ The `Shelly` section applies to all four entries:
   and `ReportsConfigRevision` false leaves `cfg_rev` out of the status.
 - It holds each switch's `auto_on` (false at start) in `Switch.GetConfig`, and `Switch.SetConfig` takes it (-103
   "Invalid argument 'auto_on'" for a value that isn't true or false). A change grows `cfg_rev`. `SetAutoOn` sets one
-  "at the device".
+  "at the device". A relay that is off with `auto_on` can be turned on now, as when its delay ends
+  (`ISimulatedBoardRules`).
+- It holds each switch's `auto_off` (false at start) in the same way: in `Switch.GetConfig`, taken by
+  `Switch.SetConfig` (-103 "Invalid argument 'auto_off'" for a value that isn't true or false), a change grows
+  `cfg_rev`, and `SetAutoOff` sets one "at the device". A relay that is on with `auto_off` can be turned off now, as
+  when its delay ends. `auto_on_delay` and `auto_off_delay` are always 60, and no delay runs by itself.
 - It holds each switch's `in_mode` and `in_locked` in `Switch.GetConfig`, and `Switch.SetConfig` takes them (-103
   "Invalid argument 'in_mode'" for a mode the docs don't name, "Invalid argument 'in_locked'" for a value that isn't
   true or false). A change grows `cfg_rev`. `SetInputMode` sets them "at the device" (any mode). `in_mode` is
@@ -412,7 +422,7 @@ The `Shelly` section applies to all four entries:
   doesn't have. The page has controls for `Throttle` (only for a device with a password: only then
   does it ask for the digest, so only then can it answer 429), `Firmware` (1 to 32 letters, digits, '.', '-', '_' or
   '+'; without a password it only decides whether the app refuses it: before 1.7.0, or one the app can't read),
-  `Profile` (none, "switch" or "cover"), `FailRelays`, `SetAutoOn` and `SetInitialState` (the four values the docs
+  `Profile` (none, "switch" or "cover"), `FailRelays`, `SetAutoOn`, `SetAutoOff` and `SetInitialState` (the four values the docs
   list) per relay, and `SetScheduleEnabled` per job. It adds a job with `AddSchedule` that switches one relay on or
   off every day at a time ("HH:mm"), at most 20, as the device holds.
 - Relays can be switched "at the device", and connections can be dropped or refused. A request that is too long,
@@ -458,6 +468,9 @@ The `Shelly` section applies to all four entries:
 - That a schedule made in the Shelly app or the cloud is in `Schedule.List`, with its calls as `Switch.Set`.
 - That `auto_on` turns the relay on again after `auto_on_delay`, that `Switch.SetConfig` with `auto_on:false` stops
   a delay already running, and that `cfg_rev` grows when `auto_on` changes.
+- That `auto_off` turns the relay off again after `auto_off_delay`, that `Switch.SetConfig` with `auto_off:false` stops
+  a delay already running, that `cfg_rev` grows when `auto_off` changes, and that every relay device's
+  `Switch.GetConfig` has `auto_off` (a missing one makes the rules unknown).
 - The longest password the device's web page takes, and if a password with non-ASCII letters works.
 - How the device handles a poll every 2 s for days, with and without a password.
 - That an input of type `switch` gives `state` true when its terminal is closed, and that `invert` turns it the other

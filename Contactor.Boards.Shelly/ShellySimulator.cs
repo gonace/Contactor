@@ -15,7 +15,7 @@ namespace Contactor.Boards.Shelly;
 /// it ("RPC Channels", "RPC Protocol"), answering <c>Shelly.GetDeviceInfo</c>, <c>Shelly.GetStatus</c>,
 /// <c>Switch.Set</c>, and <c>Switch.GetConfig</c> and <c>Switch.SetConfig</c> for each switch's <c>initial_state</c>,
 /// with 1 to 4 switches, and one request per connection. Every change of a switch's settings grows <c>sys.cfg_rev</c>,
-/// as "Sys" says; a setting set to what it was doesn't. It holds each switch's <c>auto_on</c>, <c>in_mode</c> and
+/// as "Sys" says; a setting set to what it was doesn't. It holds each switch's <c>auto_on</c>, <c>auto_off</c>, <c>in_mode</c> and
 /// <c>in_locked</c> (its inputs never switch its relays, so <c>in_mode</c> is "detached" at start), and schedule jobs, with
 /// <c>Schedule.List</c> and <c>Schedule.Update</c>, and <c>sys.schedule_rev</c>, which grows with every update. With a password it asks for the digest of
 /// "Authentication": in the way of firmware 2.0.0 and later (a nonce for many requests with a growing <c>nc</c>, stale
@@ -68,6 +68,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     private Task? _acceptLoop;
     private readonly string[] _initialStates;
     private readonly bool[] _autoOn;
+    private readonly bool[] _autoOff;
     private readonly string[] _inputModes;
     private readonly bool[] _inputLocked;
     private readonly List<SimulatedJob> _jobs = [];
@@ -109,6 +110,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         _deviceId = string.Create(CultureInfo.InvariantCulture, $"shellysim{model.Capabilities.RelayCount}-0a1b2c3d4e5f");
         _initialStates = [.. Enumerable.Repeat("off", model.Capabilities.RelayCount)];
         _autoOn = new bool[model.Capabilities.RelayCount];
+        _autoOff = new bool[model.Capabilities.RelayCount];
 
         // The simulator never links its inputs to its relays (as for match_input after a power cut), so an input switches
         // nothing: "detached", not the docs' example's "follow", which would claim a rule the simulator doesn't run.
@@ -400,6 +402,26 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     {
         _model.Capabilities.Relay(relay);
         if (ChangeAutoOn(relay, autoOn))
+        {
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>A relay's <c>auto_off</c>, as <c>Switch.GetConfig</c> gives it: false at start.</summary>
+    public bool AutoOff(int relay)
+    {
+        _model.Capabilities.Relay(relay);
+        lock (_lock)
+        {
+            return _autoOff[relay - 1];
+        }
+    }
+
+    /// <summary>Sets a relay's <c>auto_off</c> "at the device"; grows <c>cfg_rev</c> when it changed.</summary>
+    public void SetAutoOff(int relay, bool autoOff)
+    {
+        _model.Capabilities.Relay(relay);
+        if (ChangeAutoOff(relay, autoOff))
         {
             RaiseChanged();
         }
@@ -726,6 +748,15 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
                         string.Create(CultureInfo.InvariantCulture, $"Relay {relay}'s auto-on"),
                         [new SimulatedRuleSwitch(relay, true)]));
                 }
+
+                // Auto-off turns a relay off again some time after it went on: only a relay that is on has one to run.
+                if (AutoOff(relay) && State.Relays.Contains(relay))
+                {
+                    rules.Add(new SimulatedRule(
+                        string.Create(CultureInfo.InvariantCulture, $"auto-off-{relay}"),
+                        string.Create(CultureInfo.InvariantCulture, $"Relay {relay}'s auto-off"),
+                        [new SimulatedRuleSwitch(relay, false)]));
+                }
             }
 
             return rules;
@@ -962,6 +993,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         var (relay, on) = SwitchParameters(rpc);
         var initialState = InitialStateParameter(rpc);
         var autoOn = AutoOnParameter(rpc);
+        var autoOff = AutoOffParameter(rpc);
         var inputMode = InputModeParameter(rpc);
         var job = JobParameter(rpc);
         var text = rpc is null
@@ -970,11 +1002,13 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
                 ? ShellyTraceText.SetPowerOn(setting, state)
                 : rpc.Method == ShellyApi.SwitchSetConfig && relay is { } autoOnRelay && autoOn == false
                     ? ShellyTraceText.TurnOffAutoOn(autoOnRelay)
-                    : rpc.Method == ShellyApi.SwitchSetConfig && relay is { } inputRelay && inputMode == ShellyApi.InputDetached
-                        ? ShellyTraceText.DetachInput(inputRelay)
-                        : rpc.Method == ShellyApi.ScheduleUpdate && job is { } jobId && EnableParameter(rpc) == false
-                            ? ShellyTraceText.TurnOffSchedule(jobId)
-                            : ShellyTraceText.Request(rpc.Method, relay ?? 0, on ?? false);
+                    : rpc.Method == ShellyApi.SwitchSetConfig && relay is { } autoOffRelay && autoOff == false
+                        ? ShellyTraceText.TurnOffAutoOff(autoOffRelay)
+                        : rpc.Method == ShellyApi.SwitchSetConfig && relay is { } inputRelay && inputMode == ShellyApi.InputDetached
+                            ? ShellyTraceText.DetachInput(inputRelay)
+                            : rpc.Method == ShellyApi.ScheduleUpdate && job is { } jobId && EnableParameter(rpc) == false
+                                ? ShellyTraceText.TurnOffSchedule(jobId)
+                                : ShellyTraceText.Request(rpc.Method, relay ?? 0, on ?? false);
         Trace(BoardTraceDirection.Sent, text, ShellyTraceText.RequestBytes(http.Body, signed), isRoutine: rpc?.Method == ShellyApi.GetStatus);
         _received.Enqueue(rpc is null ? "?" : rpc.Method + (signed ? " (signed)" : ""));
         while (_received.Count > ReceivedKept && _received.TryDequeue(out _))
@@ -1019,7 +1053,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             ShellyApi.GetStatus => RespondStatus(rpc),
             ShellyApi.SwitchSet => SetSwitch(rpc, relay, on),
             ShellyApi.SwitchGetConfig => GetConfig(rpc, relay),
-            ShellyApi.SwitchSetConfig => SetConfig(rpc, relay, initialState, autoOn, inputMode),
+            ShellyApi.SwitchSetConfig => SetConfig(rpc, relay, initialState, autoOn, autoOff, inputMode),
             ShellyApi.ListMethods => ListMethods(rpc),
             ShellyApi.ScheduleList when HasSchedules => ListSchedules(rpc),
             ShellyApi.ScheduleUpdate when HasSchedules => UpdateSchedule(rpc, job),
@@ -1307,8 +1341,8 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     }
 
     // As "Switch.GetConfig": "id" required; -103 without it, -105 "Bad id=N" for a switch it hasn't (the docs' example
-    // for Input.GetConfig). The members in the order of the docs' example; initial_state, in_mode, in_locked and auto_on
-    // are the device's own.
+    // for Input.GetConfig). The members in the order of the docs' example; initial_state, in_mode, in_locked, auto_on
+    // and auto_off are the device's own.
     private byte[]? GetConfig(ShellyRequest rpc, int? relay)
     {
         if (CheckSwitch(rpc, relay) is { } refusal)
@@ -1330,6 +1364,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
 
         var initialState = InitialState(relay!.Value);
         var autoOn = AutoOn(relay.Value);
+        var autoOff = AutoOff(relay.Value);
         string inputMode;
         bool inputLocked;
         lock (_lock)
@@ -1349,19 +1384,19 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
                 writer.WriteString(ShellyApi.InitialState, initialState);
                 writer.WriteBoolean(ShellyApi.AutoOn, autoOn);
                 writer.WriteNumber("auto_on_delay", 60);
-                writer.WriteBoolean("auto_off", false);
+                writer.WriteBoolean(ShellyApi.AutoOff, autoOff);
                 writer.WriteNumber("auto_off_delay", 60);
                 writer.WriteBoolean("power_restore_delay_enable", false);
                 writer.WriteNumber("power_restore_delay", 60);
             },
-            ShellyTraceText.SettingsRead(relay.Value, ShellyApi.ToPowerOnState(initialState), autoOn, ShellyApi.ToInputRule(inputMode, inputLocked)));
+            ShellyTraceText.SettingsRead(relay.Value, ShellyApi.ToPowerOnState(initialState), autoOn, autoOff, ShellyApi.ToInputRule(inputMode, inputLocked)));
     }
 
-    // As "Switch.SetConfig": "id" and "config" required; only initial_state, auto_on, in_mode and in_locked are taken,
+    // As "Switch.SetConfig": "id" and "config" required; only initial_state, auto_on, auto_off, in_mode and in_locked are taken,
     // and only a value the
     // docs list (the docs don't say what another one gets: -103 is "Common Errors"' error for parameters that don't
     // match). Its result is the docs' {"restart_required":false}.
-    private byte[] SetConfig(ShellyRequest rpc, int? relay, string? initialState, bool? autoOn, string? inputMode)
+    private byte[] SetConfig(ShellyRequest rpc, int? relay, string? initialState, bool? autoOn, bool? autoOff, string? inputMode)
     {
         if (CheckSwitch(rpc, relay) is { } refusal)
         {
@@ -1383,6 +1418,11 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             return Error(rpc, new ShellyRpcError(-103, "Invalid argument 'auto_on'"));
         }
 
+        if (config.TryGetProperty(ShellyApi.AutoOff, out _) && autoOff is null)
+        {
+            return Error(rpc, new ShellyRpcError(-103, "Invalid argument 'auto_off'"));
+        }
+
         if (config.TryGetProperty(ShellyApi.InputMode, out _) && ShellyApi.ToInputRule(inputMode, locked: false) is null)
         {
             return Error(rpc, new ShellyRpcError(-103, "Invalid argument 'in_mode'"));
@@ -1400,6 +1440,11 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         }
 
         if (autoOn is { } newAutoOn && ChangeAutoOn(relay!.Value, newAutoOn))
+        {
+            RaiseChanged();
+        }
+
+        if (autoOff is { } newAutoOff && ChangeAutoOff(relay!.Value, newAutoOff))
         {
             RaiseChanged();
         }
@@ -1579,6 +1624,28 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         }
     }
 
+    // Sets a relay's auto_off; cfg_rev grows only when it changed. Whether it changed.
+    private bool ChangeAutoOff(int relay, bool autoOff)
+    {
+        lock (_lock)
+        {
+            // Without power the board takes no change of any kind (Issue #557).
+            if (IsPoweredOff)
+            {
+                return false;
+            }
+
+            if (_autoOff[relay - 1] == autoOff)
+            {
+                return false;
+            }
+
+            _autoOff[relay - 1] = autoOff;
+            _configRevision++;
+            return true;
+        }
+    }
+
     // Sets a relay's in_mode and in_locked, each left as it is when null; cfg_rev grows only when one changed. Whether
     // one changed.
     private bool ChangeInputMode(int relay, string? mode, bool? locked)
@@ -1659,11 +1726,23 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     // Switch.SetConfig's config.auto_on; null when missing or not true or false.
     private static bool? AutoOnParameter(ShellyRequest? rpc)
     {
+        return FlagParameter(rpc, ShellyApi.AutoOn);
+    }
+
+    // Switch.SetConfig's config.auto_off; null when missing or not true or false.
+    private static bool? AutoOffParameter(ShellyRequest? rpc)
+    {
+        return FlagParameter(rpc, ShellyApi.AutoOff);
+    }
+
+    // A member of Switch.SetConfig's config; null when missing or not true or false.
+    private static bool? FlagParameter(ShellyRequest? rpc, string name)
+    {
         return rpc?.Method == ShellyApi.SwitchSetConfig
             && rpc.Params is { } parameters
             && parameters.TryGetProperty("config", out var config)
             && config.ValueKind == JsonValueKind.Object
-            && config.TryGetProperty(ShellyApi.AutoOn, out var value)
+            && config.TryGetProperty(name, out var value)
             && value.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? value.GetBoolean()
                 : null;

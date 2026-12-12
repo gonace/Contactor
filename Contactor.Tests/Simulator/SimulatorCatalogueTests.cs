@@ -106,7 +106,7 @@ public sealed class SimulatorCatalogueTests
         "shelly-2",
         "HTTP JSON-RPC, polled every 2 s",
         "80 → 8180",
-        "Own rules: schedules and auto-on (the app reads them and can turn them off; there may be others it can't see). Power-on state per relay. No pulse.")]
+        "Own rules: schedules, auto-on and auto-off (the app reads them and can turn them off; there may be others it can't see). Power-on state per relay. No pulse.")]
     [InlineData(
         "tasmota-2",
         "HTTP commands, polled every 2 s",

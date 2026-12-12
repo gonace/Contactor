@@ -47,7 +47,8 @@ public static class TasmotaTraceText
     /// What a command asks for: "Ask for status", "Turn on relay 3", "Ask what the relays do after a power cut", "Set
     /// every relay to off after a power cut", "Ask for the timers", "Turn off timer 3", "Ask for rule set 1", "Turn off
     /// rule set 1", "Ask for the interlock", "Turn off the interlock", "Ask for the pulse timers", "Turn off pulse timer
-    /// 2"; "Send …" for any other.
+    /// 2", "Ask which pins are buttons and switches", "Ask whether the buttons are detached", "Detach every button", "Ask
+    /// whether the switches are detached", "Detach every switch", "Ask for the switch modes"; "Send …" for any other.
     /// </summary>
     public static string Request(string command)
     {
@@ -118,6 +119,30 @@ public static class TasmotaTraceText
             && command == TasmotaApi.PulseTimeOff(pulse))
         {
             return string.Create(CultureInfo.InvariantCulture, $"Turn off pulse timer {pulse}");
+        }
+
+        switch (command)
+        {
+            case TasmotaApi.GpioCommand:
+                return "Ask which pins are buttons and switches";
+            case TasmotaApi.ButtonsOff:
+                return "Detach every button";
+            case TasmotaApi.SwitchesOff:
+                return "Detach every switch";
+            case TasmotaApi.SwitchModesCommand:
+                return "Ask for the switch modes";
+            default:
+                break;
+        }
+
+        if (command == TasmotaApi.SetOption(TasmotaApi.ButtonsDetachedOption))
+        {
+            return "Ask whether the buttons are detached";
+        }
+
+        if (command == TasmotaApi.SetOption(TasmotaApi.SwitchesDetachedOption))
+        {
+            return "Ask whether the switches are detached";
         }
 
         if (name.StartsWith("Power", StringComparison.OrdinalIgnoreCase)
@@ -267,6 +292,57 @@ public static class TasmotaTraceText
     {
         return string.Create(CultureInfo.InvariantCulture, $"Pulse timer {timer} off");
     }
+
+    /// <summary>
+    /// The buttons and switches on the pins: "Buttons and switches: button 1, switch 1 and 2", "Buttons and switches:
+    /// none on the pins"; "Buttons and switches: unknown" when they weren't read.
+    /// </summary>
+    public static string InputsRead(IReadOnlyList<TasmotaInput>? inputs)
+    {
+        if (inputs is null)
+        {
+            return "Buttons and switches: unknown";
+        }
+
+        if (inputs.Count == 0)
+        {
+            return "Buttons and switches: none on the pins";
+        }
+
+        var parts = new[] { (TasmotaInputKind.Button, "button"), (TasmotaInputKind.Switch, "switch") }
+            .Select(k => (Name: k.Item2, Numbers: inputs.Where(i => i.Kind == k.Item1).Select(i => i.Number.ToString(CultureInfo.InvariantCulture)).ToList()))
+            .Where(k => k.Numbers.Count > 0)
+            .Select(k => k.Numbers.Count == 1 ? $"{k.Name} {k.Numbers[0]}" : $"{k.Name} {string.Join(", ", k.Numbers[..^1])} and {k.Numbers[^1]}");
+        return "Buttons and switches: " + string.Join(", ", parts);
+    }
+
+    /// <summary>"Buttons: detached (SetOption73 1)" or "Buttons: switch their relays (SetOption73 0)".</summary>
+    public static string ButtonsRead(bool detached)
+    {
+        return detached ? "Buttons: detached (SetOption73 1)" : "Buttons: switch their relays (SetOption73 0)";
+    }
+
+    /// <summary>"Switches: detached (SetOption114 1)" or "Switches: switch their relays (SetOption114 0)".</summary>
+    public static string SwitchesRead(bool detached)
+    {
+        return detached ? "Switches: detached (SetOption114 1)" : "Switches: switch their relays (SetOption114 0)";
+    }
+
+    /// <summary>The modes of the switches on the pins: "Switch modes: switch 1 SwitchMode 1, switch 2 SwitchMode 15".</summary>
+    public static string SwitchModesRead(IReadOnlyList<int> modes, IReadOnlyList<int> switches)
+    {
+        ArgumentNullException.ThrowIfNull(modes);
+        ArgumentNullException.ThrowIfNull(switches);
+        return "Switch modes: " + string.Join(", ", switches.Select(n => n - 1 < modes.Count
+            ? string.Create(CultureInfo.InvariantCulture, $"switch {n} SwitchMode {modes[n - 1]}")
+            : string.Create(CultureInfo.InvariantCulture, $"switch {n} not named")));
+    }
+
+    /// <summary>"Buttons detached": the device took <c>SetOption73 1</c>.</summary>
+    public const string ButtonsOff = "Buttons detached";
+
+    /// <summary>"Switches detached": the device took <c>SetOption114 1</c>.</summary>
+    public const string SwitchesOff = "Switches detached";
 
     // A PulseTime setting as time: 1 to 111 in tenths of a second, from 112 in seconds less 100 (docs, PulseTime).
     private static string Seconds(int time)

@@ -7,7 +7,7 @@ namespace Contactor.Simulator;
 
 /// <summary>
 /// The page's controls for a simulated Shelly's special cases: asking the app to wait (429), its firmware and profile,
-/// a refused <c>Switch.Set</c>, each switch's <c>auto_on</c>, <c>in_mode</c> and <c>initial_state</c>, and its schedule
+/// a refused <c>Switch.Set</c>, each switch's <c>auto_on</c>, <c>auto_off</c>, <c>in_mode</c> and <c>initial_state</c>, and its schedule
 /// jobs. Each changes the device at once, as on its own web page, and says so in the traffic. What the page never
 /// offers changes nothing.
 /// </summary>
@@ -58,6 +58,9 @@ public sealed class ShellyControls
 
     /// <summary>The relays with <c>auto_on</c>.</summary>
     public ChannelMask AutoOn => ChannelMask.Of(Enumerable.Range(1, RelayCount).Where(_device.AutoOn));
+
+    /// <summary>The relays with <c>auto_off</c>.</summary>
+    public ChannelMask AutoOff => ChannelMask.Of(Enumerable.Range(1, RelayCount).Where(_device.AutoOff));
 
     public IReadOnlyList<ShellySimulatedSchedule> Schedules => _device.Schedules;
 
@@ -184,6 +187,32 @@ public sealed class ShellyControls
         }
 
         _log(string.Create(CultureInfo.InvariantCulture, $"Auto-on for relay {relay} turned {(autoOn ? "on" : "off")} here"));
+    }
+
+    public void SetAutoOff(int relay, bool autoOff)
+    {
+        // Without power the device takes no change.
+        if (_device.IsPoweredOff)
+        {
+            return;
+        }
+
+        if (relay < 1 || relay > RelayCount)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_device.AutoOff(relay) == autoOff)
+            {
+                return;
+            }
+
+            _device.SetAutoOff(relay, autoOff);
+        }
+
+        _log(string.Create(CultureInfo.InvariantCulture, $"Auto-off for relay {relay} turned {(autoOff ? "on" : "off")} here"));
     }
 
     /// <summary>A relay's <c>in_mode</c>.</summary>
