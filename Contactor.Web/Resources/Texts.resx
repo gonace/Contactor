@@ -2061,6 +2061,10 @@
     <value>This board may also have rules Contactor can't see. Check its own web page.</value>
     <comment>A board whose own rules the app reads, but which may have others it can't see, e.g. the Shelly's scripts.</comment>
   </data>
+  <data name="OwnRules.Card.Title.AutoOff" xml:space="preserve">
+    <value>Relays the board turns off again</value>
+    <comment>The card on the board's page, for relays the board turns off again by itself some time after they go on, e.g. a Tasmota device's PulseTime.</comment>
+  </data>
   <data name="OwnRules.Card.Title.AutoOn" xml:space="preserve">
     <value>Relays the board turns on again</value>
     <comment>The card on the board's page, for relays the board turns on again by itself after they go off.</comment>
@@ -2070,6 +2074,10 @@
   </data>
   <data name="OwnRules.Card.Title.Input" xml:space="preserve">
     <value>The board's input rules</value>
+  </data>
+  <data name="OwnRules.Card.Title.Interlock" xml:space="preserve">
+    <value>Relays the board keeps on one at a time</value>
+    <comment>The card on the board's page, for relays the board turns off by itself when another relay of their group goes on, e.g. a Tasmota device's Interlock.</comment>
   </data>
   <data name="OwnRules.Card.Title.Linkage" xml:space="preserve">
     <value>Relays the board controls itself</value>
@@ -2089,6 +2097,10 @@
   <data name="OwnRules.Card.Title.Toggle" xml:space="preserve">
     <value>The board's input rules</value>
   </data>
+  <data name="OwnRules.CardLine.AutoOff" xml:space="preserve">
+    <value>The board turns it off again by itself after it goes on</value>
+    <comment>On a relay's card on Relays.</comment>
+  </data>
   <data name="OwnRules.CardLine.AutoOn" xml:space="preserve">
     <value>The board turns it on again by itself after it goes off</value>
     <comment>On a relay's card on Relays.</comment>
@@ -2098,6 +2110,10 @@
   </data>
   <data name="OwnRules.CardLine.Input" xml:space="preserve">
     <value>The board's input rule can switch it</value>
+  </data>
+  <data name="OwnRules.CardLine.Interlock" xml:space="preserve">
+    <value>The board turns it off by itself when another relay goes on</value>
+    <comment>On a relay's card on Relays.</comment>
   </data>
   <data name="OwnRules.CardLine.Linkage" xml:space="preserve">
     <value>The board controls it itself</value>
@@ -2166,7 +2182,7 @@
   </data>
   <data name="OwnRules.Keep.InGroup" xml:space="preserve">
     <value>Can't be kept: {0} is in a group, and the board would switch it by itself without the group's order.</value>
-    <comment>In place of "Keep" for a rule that switches a relay in a group by itself, the board's auto-on or restart pulse: {0} is the relay's name, e.g. "Heat".</comment>
+    <comment>In place of "Keep" for a rule that switches a relay in a group by itself, the board's auto-on, restart pulse or interlock: {0} is the relay's name, e.g. "Heat".</comment>
   </data>
   <data name="OwnRules.Keep.Unavailable" xml:space="preserve">
     <value>The board controls this relay itself, so it can't be kept. Reset it instead.</value>

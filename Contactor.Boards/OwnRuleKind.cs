@@ -26,4 +26,23 @@ public enum OwnRuleKind
     /// v2's ICMP monitoring with the relay's pin among its restart pins.
     /// </summary>
     Restart,
+
+    /// <summary>
+    /// A set of rules on the board, written in its own language, that can switch any of its relays, e.g. a Tasmota
+    /// device's rule sets (<c>Rule1</c> to <c>Rule3</c>): the app can't tell which relays it switches, so it is on every
+    /// relay.
+    /// </summary>
+    Rule,
+
+    /// <summary>
+    /// The board turns the other relays of a group off by itself when one of them goes on, e.g. a Tasmota device's
+    /// <c>Interlock</c>: an "on" from the app or a person turns other relays off.
+    /// </summary>
+    Interlock,
+
+    /// <summary>
+    /// The board turns the relay off again by itself some time after it goes on, e.g. a Tasmota device's
+    /// <c>PulseTime</c>: an "on" from the app or a person doesn't last.
+    /// </summary>
+    AutoOff,
 }

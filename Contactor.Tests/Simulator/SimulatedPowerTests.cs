@@ -4,6 +4,7 @@ using Contactor.Boards;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 using Contactor.Simulator;
@@ -23,6 +24,12 @@ public sealed class SimulatedPowerTests
     {
         await using var board = Create(type);
         var power = Assert.IsAssignableFrom<ISimulatedBoardPower>(board);
+        if (board is TasmotaSimulator tasmota)
+        {
+            // Its firmware's default, PowerOnState 3, brings them back as they were: TasmotaSimulatedBoardTests.
+            tasmota.SetPowerOnState(TasmotaApi.PowerOnOff);
+        }
+
         await board.SwitchRelayAsync(1, true);
 
         await power.CutPowerAsync();
@@ -132,8 +139,9 @@ public sealed class SimulatedPowerTests
         await using var vm208 = new Vm208Simulator();
         await using var waveshare = new WaveshareSimulator(WaveshareModels.Relay8B);
         await using var shelly = new ShellySimulator(ShellyModels.TwoRelays);
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.TwoRelays);
         var job = shelly.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}}]""");
-        foreach (var power in new ISimulatedBoardPower[] { vm201, vm208, waveshare, shelly })
+        foreach (var power in new ISimulatedBoardPower[] { vm201, vm208, waveshare, shelly, tasmota })
         {
             await power.CutPowerAsync();
         }
@@ -148,6 +156,7 @@ public sealed class SimulatedPowerTests
         shelly.SetScheduleEnabled(job, false);
         Assert.False(shelly.TrySetScheduleEnabled(job, false));
         Assert.Throws<InvalidOperationException>(() => shelly.AddSchedule("[]"));
+        tasmota.SetPowerOnState(TasmotaApi.PowerOnOn);
 
         Assert.True(vm201.Timers.IsEmpty);
         Assert.Equal(Vm208Simulator.FactorySchedule, vm208.Alarms(1));
@@ -155,6 +164,7 @@ public sealed class SimulatedPowerTests
         Assert.False(shelly.AutoOn(1));
         Assert.Equal("off", shelly.InitialState(1));
         Assert.True(Assert.Single(shelly.Schedules).Enable);
+        Assert.Equal(TasmotaApi.PowerOnSaved, tasmota.PowerOnState);
     }
 
     [Fact]

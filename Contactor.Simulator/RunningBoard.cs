@@ -2,6 +2,7 @@ using System.Globalization;
 using Contactor.Boards;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 
 namespace Contactor.Simulator;
@@ -52,6 +53,7 @@ public sealed class RunningBoard : IAsyncDisposable
         _time = time;
         Shelly = board is ShellySimulator shelly ? new ShellyControls(shelly, text => Add(TrafficKind.AtBoard, text)) : null;
         SmartDen = board is SmartDenSimulator smartDen ? new SmartDenControls(smartDen, text => Add(TrafficKind.AtBoard, text)) : null;
+        Tasmota = board is TasmotaSimulator tasmota ? new TasmotaControls(tasmota, text => Add(TrafficKind.AtBoard, text)) : null;
         Switches = new BoardSwitches(board, text => Add(TrafficKind.AtBoard, text));
         Board.Traced += OnTraced;
         Board.Changed += OnChanged;
@@ -59,6 +61,9 @@ public sealed class RunningBoard : IAsyncDisposable
 
     /// <summary>A smartDEN's week schedule controls; null for any other board.</summary>
     public SmartDenControls? SmartDen { get; }
+
+    /// <summary>A Tasmota device's timer controls; null for any other board.</summary>
+    public TasmotaControls? Tasmota { get; }
 
     /// <summary>Raised when the board's state or its traffic changes, from any thread: handlers must be quick.</summary>
     public event EventHandler? Changed;

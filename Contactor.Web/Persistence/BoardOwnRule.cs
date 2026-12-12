@@ -40,11 +40,14 @@ public static class OwnRuleKinds
     public const string InputEdge = "input-edge";
     public const string AutoOn = "auto-on";
     public const string Restart = "restart";
+    public const string Rule = "rule";
+    public const string Interlock = "interlock";
+    public const string AutoOff = "auto-off";
 
     public const int MaxLength = 16;
 
     /// <summary>Every kind, in the order of <see cref="OwnRuleKind"/>.</summary>
-    public static IReadOnlyList<string> All { get; } = [Timer, InputLinkage, InputToggle, InputEdge, AutoOn, Restart];
+    public static IReadOnlyList<string> All { get; } = [Timer, InputLinkage, InputToggle, InputEdge, AutoOn, Restart, Rule, Interlock, AutoOff];
 
     /// <summary>The kind as it is saved.</summary>
     public static string For(OwnRuleKind kind)
@@ -57,6 +60,9 @@ public static class OwnRuleKinds
             OwnRuleKind.InputEdge => InputEdge,
             OwnRuleKind.AutoOn => AutoOn,
             OwnRuleKind.Restart => Restart,
+            OwnRuleKind.Rule => Rule,
+            OwnRuleKind.Interlock => Interlock,
+            OwnRuleKind.AutoOff => AutoOff,
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a kind of rule."),
         };
     }
@@ -83,6 +89,15 @@ public static class OwnRuleKinds
                 return true;
             case Restart:
                 kind = OwnRuleKind.Restart;
+                return true;
+            case Rule:
+                kind = OwnRuleKind.Rule;
+                return true;
+            case Interlock:
+                kind = OwnRuleKind.Interlock;
+                return true;
+            case AutoOff:
+                kind = OwnRuleKind.AutoOff;
                 return true;
             default:
                 kind = default;

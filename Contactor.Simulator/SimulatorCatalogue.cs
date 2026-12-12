@@ -4,6 +4,7 @@ using Contactor.Boards.Advantech;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 
@@ -237,6 +238,18 @@ public static class SimulatorCatalogue
             Protocol = "HTTP JSON-RPC",
             PollSeconds = new ShellyOptions().PollSeconds,
             OwnRulesName = "schedules and auto-on",
+        }),
+        .. TasmotaModels.All.Select(model => new SimulatorModel(
+            model,
+            (username, password) => username.Length > 0
+                ? "The Tasmota device takes a password only, no user name."
+                : TasmotaModels.CheckPassword(password)?.ToString(),
+            (_, password, logger, time) => new TasmotaSimulator(model, password, logger) { TimeProvider = time },
+            SuggestedPort: 8190)
+        {
+            Protocol = "HTTP commands",
+            PollSeconds = new TasmotaOptions().PollSeconds,
+            OwnRulesName = "timers, rule sets, interlock and pulse timers",
         }),
     ];
 
