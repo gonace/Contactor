@@ -16,6 +16,12 @@ public static class EventActions
     public const string ScheduleAdd = "schedule-add";
     public const string ScheduleEdit = "schedule-edit";
     public const string ScheduleDelete = "schedule-delete";
+
+    /// <summary>
+    /// A person set the installation's location for sunrise and sunset (Issue #652). Details:
+    /// <c>{"from":"Stockholm, Sweden","to":"Göteborg, Sverige"}</c>, in words as they were; no <c>from</c> for the first.
+    /// </summary>
+    public const string LocationChanged = "location-changed";
     public const string ConnectionLost = "connection-lost";
     public const string ConnectionRestored = "connection-restored";
     public const string InputChanged = "input-changed";

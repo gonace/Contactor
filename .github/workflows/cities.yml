@@ -1,0 +1,41 @@
+name: City list
+
+# Once a quarter, and by hand: makes the list of cities for sunrise and sunset again from GeoNames
+# (scripts/cities/make.mjs) and opens a pull request when it changed. Nothing changes without a review.
+# Needs "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings. A pull request
+# opened with the workflow's token starts no other workflow: run Build & Test on it by hand.
+on:
+  schedule:
+    - cron: '17 3 1 1,4,7,10 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  cities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Make the list
+        run: node scripts/cities/make.mjs
+
+      - name: Open a pull request when it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- Contactor.Web/Features/Location/cities.tsv.gz; then
+            echo "The list is the same."
+            exit 0
+          fi
+          branch="chore/update-city-list-$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add Contactor.Web/Features/Location/cities.tsv.gz
+          git commit -m "Update the city list from GeoNames"
+          git push origin "$branch"
+          gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Update the city list from GeoNames" -f head="$branch" -f base=main \
+            -f body="The quarterly run of scripts/cities/make.mjs made a new list of cities for sunrise and sunset. Run Build & Test on this pull request by hand before the merge."

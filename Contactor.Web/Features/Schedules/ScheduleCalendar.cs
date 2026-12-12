@@ -1,3 +1,4 @@
+using Contactor.Web.Features.Location;
 using Contactor.Web.Persistence;
 
 namespace Contactor.Web.Features.Schedules;
@@ -15,6 +16,13 @@ public sealed record ScheduleWindow(int ScheduleId, int? RelayId, int? GroupId, 
 /// Turns schedules (local days and times) into runs in UTC. A run belongs to the day it starts, also over
 /// midnight. Daylight saving: a local time that doesn't exist (02:30 on the spring change) moves to the first valid
 /// minute after it, and one that exists twice (02:30 on the autumn change) counts once, at its first occurrence.
+/// A side that follows the sun (Issue #652) takes that day's sunrise or sunset at the location, moved by its offset.
+/// When both sides are times of day, an off time not after the on time is the next day. When both follow the sun, the
+/// schedule's shape alone decides (sunrise counted as 06:00 and sunset as 18:00, with the offsets): sunset to sunrise is
+/// the next day, sunrise to sunset the same day, and the day is skipped when the off doesn't come after the on. When one
+/// follows the sun: an off after the on the same day is that day; else an off that comes after the on in the shape is
+/// the next day, e.g. sunset to 01:00; else the day is skipped, e.g. sunset to 22:00 in June, when the sun sets after 22:00. A day without the sun's time (polar day
+/// or night), or without a location, is skipped too.
 /// </summary>
 public static class ScheduleCalendar
 {
@@ -26,7 +34,8 @@ public static class ScheduleCalendar
         IEnumerable<Schedule> schedules,
         TimeZoneInfo zone,
         DateTime fromUtc,
-        DateTime toUtc)
+        DateTime toUtc,
+        AppLocation? location = null)
     {
         ArgumentNullException.ThrowIfNull(schedules);
         ArgumentNullException.ThrowIfNull(zone);
@@ -45,9 +54,10 @@ public static class ScheduleCalendar
                     continue;
                 }
 
-                var onUtc = ToUtc(day, schedule.OnTime, zone);
-                var offDay = schedule.OffTime > schedule.OnTime ? day : day.AddDays(1);
-                var offUtc = ToUtc(offDay, schedule.OffTime, zone);
+                if (Run(schedule, day, zone, location) is not ({ } onUtc, { } offUtc))
+                {
+                    continue;
+                }
 
                 // A clock change can squeeze a short run to nothing (on 02:10, off 02:50 on the spring change).
                 if (offUtc > onUtc && offUtc > fromUtc && onUtc <= toUtc)
@@ -58,6 +68,88 @@ public static class ScheduleCalendar
         }
 
         return [.. windows.OrderBy(w => w.OnUtc)];
+    }
+
+    /// <summary>Whether a side of the schedule follows sunrise or sunset, so its runs need the location.</summary>
+    public static bool FollowsTheSun(Schedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        return schedule.OnKind != ScheduleTimeKind.Time || schedule.OffKind != ScheduleTimeKind.Time;
+    }
+
+    /// <summary>
+    /// Whether a schedule that follows the sun has no run on <paramref name="day"/>, one of its days, by the rules above:
+    /// for "Schedule: skipped today".
+    /// </summary>
+    public static bool IsSkipped(Schedule schedule, DateOnly day, TimeZoneInfo zone, AppLocation? location)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        return schedule.IsEnabled
+            && FollowsTheSun(schedule)
+            && schedule.Days.HasFlag(DayOf(day))
+            && Run(schedule, day, zone, location).OnUtc is null;
+    }
+
+    /// <summary>
+    /// The run a schedule has on <paramref name="day"/> by the rules above: on and off in UTC, or nulls when the day is
+    /// skipped. It doesn't look at the schedule's days.
+    /// </summary>
+    public static (DateTime? OnUtc, DateTime? OffUtc) Run(Schedule schedule, DateOnly day, TimeZoneInfo zone, AppLocation? location)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(zone);
+        if (schedule.OnKind == ScheduleTimeKind.Time && schedule.OffKind == ScheduleTimeKind.Time)
+        {
+            var offDay = schedule.OffTime > schedule.OnTime ? day : day.AddDays(1);
+            return (ToUtc(day, schedule.OnTime, zone), ToUtc(offDay, schedule.OffTime, zone));
+        }
+
+        if (At(day, schedule.OnKind, schedule.OnTime, schedule.OnOffsetMinutes, zone, location) is not { } onUtc)
+        {
+            return (null, null);
+        }
+
+        var on = ScheduleSide.OnOf(schedule);
+        var off = ScheduleSide.OffOf(schedule);
+        var overnight = ScheduleSide.OffIsNextDay(on, off);
+        var sameDay = At(day, off.Kind, off.Time, off.OffsetMinutes, zone, location);
+        var nextDay = overnight ? At(day.AddDays(1), off.Kind, off.Time, off.OffsetMinutes, zone, location) : null;
+
+        // Both sides follow the sun: the shape decides, so "2 h before sunset to 2 h after sunrise" stays a night's
+        // run on the shortest days far north, when the off would come after the on the same day.
+        if (on.FollowsTheSun && off.FollowsTheSun)
+        {
+            var end = overnight ? nextDay : sameDay;
+            return end > onUtc ? (onUtc, end) : (null, null);
+        }
+
+        if (sameDay > onUtc)
+        {
+            return (onUtc, sameDay);
+        }
+
+        return nextDay > onUtc ? (onUtc, nextDay) : (null, null);
+    }
+
+    /// <summary>When a side is on <paramref name="day"/>, in UTC: its time of day, or the sun's time moved by the
+    /// offset; null without the sun's time that day or without a location.</summary>
+    public static DateTime? At(DateOnly day, ScheduleTimeKind kind, TimeOnly time, int offsetMinutes, TimeZoneInfo zone, AppLocation? location)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        if (kind == ScheduleTimeKind.Time)
+        {
+            return ToUtc(day, time, zone);
+        }
+
+        if (location is null)
+        {
+            return null;
+        }
+
+        var sun = kind == ScheduleTimeKind.Sunrise
+            ? SunCalculator.Sunrise(day, location.Latitude, location.Longitude, zone)
+            : SunCalculator.Sunset(day, location.Latitude, location.Longitude, zone);
+        return sun?.AddMinutes(offsetMinutes);
     }
 
     /// <summary>A local date and time in UTC, by the daylight saving rules above.</summary>

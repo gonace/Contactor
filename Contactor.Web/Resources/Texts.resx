@@ -946,6 +946,12 @@
     <value> and </value>
     <comment>Between the names of steps turned off together.</comment>
   </data>
+  <data name="Events.Location.ChangedFrom" xml:space="preserve">
+    <value>{0} changed the location from {1} to {2}</value>
+  </data>
+  <data name="Events.Location.Set" xml:space="preserve">
+    <value>{0} set the location to {1}</value>
+  </data>
   <data name="Events.More" xml:space="preserve">
     <value>Show more</value>
   </data>
@@ -1908,6 +1914,90 @@
     <value>Why is the time unknown?</value>
     <comment>Read out by screen readers.</comment>
   </data>
+  <data name="Location.Change" xml:space="preserve">
+    <value>Change the location</value>
+  </data>
+  <data name="Location.City" xml:space="preserve">
+    <value>City</value>
+  </data>
+  <data name="Location.CityMissing" xml:space="preserve">
+    <value>That city isn't in the list any more. Choose it again.</value>
+  </data>
+  <data name="Location.Coordinates.Hint" xml:space="preserve">
+    <value>In degrees, e.g. 59.33 and 18.07. South and west are negative.</value>
+  </data>
+  <data name="Location.Coordinates.NotNumber" xml:space="preserve">
+    <value>Enter both as numbers, e.g. 59.33.</value>
+  </data>
+  <data name="Location.Coordinates.OutOfRange" xml:space="preserve">
+    <value>The latitude goes from −90 to 90, and the longitude from −180 to 180.</value>
+  </data>
+  <data name="Location.Coordinates.Text" xml:space="preserve">
+    <value>{0}° {1}, {2}° {3}</value>
+  </data>
+  <data name="Location.Coordinates.Use" xml:space="preserve">
+    <value>Use these coordinates</value>
+  </data>
+  <data name="Location.East" xml:space="preserve">
+    <value>E</value>
+  </data>
+  <data name="Location.Hint" xml:space="preserve">
+    <value>For schedules that follow sunrise or sunset. One location for the whole app.</value>
+  </data>
+  <data name="Location.Latitude" xml:space="preserve">
+    <value>Latitude</value>
+  </data>
+  <data name="Location.Longitude" xml:space="preserve">
+    <value>Longitude</value>
+  </data>
+  <data name="Location.Moves" xml:space="preserve">
+    <value>Changes the times of {0} schedules.</value>
+  </data>
+  <data name="Location.MovesOne" xml:space="preserve">
+    <value>Changes the times of 1 schedule.</value>
+  </data>
+  <data name="Location.None" xml:space="preserve">
+    <value>No location yet.</value>
+  </data>
+  <data name="Location.North" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="Location.NotSaved" xml:space="preserve">
+    <value>The location couldn't be saved. Try again.</value>
+  </data>
+  <data name="Location.OtherTimeZone" xml:space="preserve">
+    <value>This place keeps another time than the app. Sunrise and sunset are shown in the app's time.</value>
+  </data>
+  <data name="Location.Search.NoMatch" xml:space="preserve">
+    <value>No city by that name. Try another spelling, or enter coordinates.</value>
+  </data>
+  <data name="Location.Search.Placeholder" xml:space="preserve">
+    <value>Start typing a city</value>
+  </data>
+  <data name="Location.Search.Suggestions" xml:space="preserve">
+    <value>Cities</value>
+  </data>
+  <data name="Location.South" xml:space="preserve">
+    <value>S</value>
+  </data>
+  <data name="Location.SunNone" xml:space="preserve">
+    <value>none</value>
+  </data>
+  <data name="Location.SunToday" xml:space="preserve">
+    <value>Today: sunrise {0}, sunset {1}</value>
+  </data>
+  <data name="Location.Title" xml:space="preserve">
+    <value>Location</value>
+  </data>
+  <data name="Location.UseCity" xml:space="preserve">
+    <value>Search for a city instead</value>
+  </data>
+  <data name="Location.UseCoordinates" xml:space="preserve">
+    <value>Enter coordinates instead</value>
+  </data>
+  <data name="Location.West" xml:space="preserve">
+    <value>W</value>
+  </data>
   <data name="OwnRules.Also.AutoOn" xml:space="preserve">
     <value>Also stops the board turning {0} on again by itself.</value>
     <comment>Under a "Turn off" for a rule of the board's own, when it takes the board's auto-on for other relays with it: {0} is the relays' names, e.g. "Heat and Fan".</comment>
@@ -2657,6 +2747,9 @@
     <value>Schedule: on {0}</value>
     <comment>{0} is a time, as Relays.When gives it.</comment>
   </data>
+  <data name="Relays.Status.ScheduleSkipped" xml:space="preserve">
+    <value>Schedule: skipped today</value>
+  </data>
   <data name="Relays.Status.Unconfirmed" xml:space="preserve">
     <value>The board didn't answer. The relay may or may not have switched.</value>
   </data>
@@ -2714,6 +2807,12 @@
   <data name="Schedules.Delete.Title" xml:space="preserve">
     <value>Delete the schedule?</value>
   </data>
+  <data name="Schedules.Duration.Hours" xml:space="preserve">
+    <value>{0} h</value>
+  </data>
+  <data name="Schedules.Duration.Minutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
   <data name="Schedules.EnterBoth" xml:space="preserve">
     <value>Enter a time for both turning on and turning off.</value>
   </data>
@@ -2733,6 +2832,15 @@
     <value>{0} {1}–{2}</value>
     <comment>A schedule in an event: its days, then its times.</comment>
   </data>
+  <data name="Schedules.Kind.Sunrise" xml:space="preserve">
+    <value>Sunrise</value>
+  </data>
+  <data name="Schedules.Kind.Sunset" xml:space="preserve">
+    <value>Sunset</value>
+  </data>
+  <data name="Schedules.Kind.Time" xml:space="preserve">
+    <value>At a time</value>
+  </data>
   <data name="Schedules.Missing" xml:space="preserve">
     <value>The schedule no longer exists.</value>
   </data>
@@ -2741,6 +2849,24 @@
   </data>
   <data name="Schedules.NoDaysSentence" xml:space="preserve">
     <value>No days chosen.</value>
+  </data>
+  <data name="Schedules.Offset.TitleOff" xml:space="preserve">
+    <value>When should it turn off?</value>
+  </data>
+  <data name="Schedules.Offset.TitleOn" xml:space="preserve">
+    <value>When should it turn on?</value>
+  </data>
+  <data name="Schedules.Phrase.After" xml:space="preserve">
+    <value>{0} after {1}</value>
+  </data>
+  <data name="Schedules.Phrase.At" xml:space="preserve">
+    <value>at {0}</value>
+  </data>
+  <data name="Schedules.Phrase.AtSun" xml:space="preserve">
+    <value>at {0}</value>
+  </data>
+  <data name="Schedules.Phrase.Before" xml:space="preserve">
+    <value>{0} before {1}</value>
   </data>
   <data name="Schedules.RelayMissing" xml:space="preserve">
     <value>The relay doesn't exist.</value>
@@ -2756,11 +2882,17 @@
   <data name="Schedules.Save" xml:space="preserve">
     <value>Save schedule</value>
   </data>
+  <data name="Schedules.Save.BadTime" xml:space="preserve">
+    <value>That time can't be used. Choose another.</value>
+  </data>
   <data name="Schedules.Save.InGroup" xml:space="preserve">
     <value>This relay is in a group. Add the schedule to the group.</value>
   </data>
   <data name="Schedules.Save.NoDay" xml:space="preserve">
     <value>Choose at least one day.</value>
+  </data>
+  <data name="Schedules.Save.NoLocation" xml:space="preserve">
+    <value>Choose where you are first, for sunrise and sunset.</value>
   </data>
   <data name="Schedules.Save.NoTarget" xml:space="preserve">
     <value>Choose a relay or a group.</value>
@@ -2773,17 +2905,44 @@
     <comment>Between days in a list.</comment>
   </data>
   <data name="Schedules.Summary.Group" xml:space="preserve">
-    <value>{0}: the group turns on at {1} and off at {2}.</value>
+    <value>{0}: the group turns on {1} and off {2}.</value>
   </data>
   <data name="Schedules.Summary.GroupNextDay" xml:space="preserve">
-    <value>{0}: the group turns on at {1} and off at {2} the next day.</value>
+    <value>{0}: the group turns on {1} and off {2} the next day.</value>
   </data>
   <data name="Schedules.Summary.Relay" xml:space="preserve">
-    <value>{0}: the relay turns on at {1} and off at {2}.</value>
+    <value>{0}: the relay turns on {1} and off {2}.</value>
     <comment>{0} is the days, {1} and {2} times.</comment>
   </data>
   <data name="Schedules.Summary.RelayNextDay" xml:space="preserve">
-    <value>{0}: the relay turns on at {1} and off at {2} the next day.</value>
+    <value>{0}: the relay turns on {1} and off {2} the next day.</value>
+  </data>
+  <data name="Schedules.Sun.Here" xml:space="preserve">
+    <value>your location</value>
+  </data>
+  <data name="Schedules.Sun.NoneToday" xml:space="preserve">
+    <value>No {0} in {1} today, so the schedule skips today.</value>
+  </data>
+  <data name="Schedules.Sun.Short" xml:space="preserve">
+    <value>{0} {1}</value>
+  </data>
+  <data name="Schedules.Sun.SkipsToday" xml:space="preserve">
+    <value>Not today: it would turn off before it turns on. On such days it stays off.</value>
+  </data>
+  <data name="Schedules.Sun.Sunrise" xml:space="preserve">
+    <value>sunrise</value>
+  </data>
+  <data name="Schedules.Sun.Sunset" xml:space="preserve">
+    <value>sunset</value>
+  </data>
+  <data name="Schedules.Sun.Today" xml:space="preserve">
+    <value>{0} in {1} today {2}</value>
+  </data>
+  <data name="Schedules.Sun.TodayOff" xml:space="preserve">
+    <value>{0} in {1} today {2} · off at {3}</value>
+  </data>
+  <data name="Schedules.Sun.TodayOn" xml:space="preserve">
+    <value>{0} in {1} today {2} · on at {3}</value>
   </data>
   <data name="Schedules.Times" xml:space="preserve">
     <value>{0} – {1}</value>
@@ -2797,6 +2956,15 @@
   </data>
   <data name="Schedules.Weekdays" xml:space="preserve">
     <value>Weekdays</value>
+  </data>
+  <data name="Schedules.When" xml:space="preserve">
+    <value>When</value>
+  </data>
+  <data name="Schedules.Where.Text" xml:space="preserve">
+    <value>Sunrise and sunset depend on where you are. It's chosen once, for the whole app.</value>
+  </data>
+  <data name="Schedules.Where.Title" xml:space="preserve">
+    <value>Where are you?</value>
   </data>
   <data name="Settings.Backups" xml:space="preserve">
     <value>Backups</value>

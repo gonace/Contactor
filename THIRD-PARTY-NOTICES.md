@@ -20,6 +20,16 @@ texts too.
 - Icons licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
   https://creativecommons.org/licenses/by/4.0/ and https://fontawesome.com/license/free.
 
+## GeoNames
+
+- The list of cities for the location of sunrise and sunset, `Contactor.Web/Features/Location/cities.tsv.gz`, embedded
+  in the app. Made by `scripts/cities/make.mjs` from GeoNames' `cities15000`, `countryInfo`, `admin1CodesASCII` and
+  `alternateNamesV2` (https://download.geonames.org/export/dump/). Changed: only each city's English and Swedish names,
+  region, country, coordinates, time zone and population are kept.
+- GeoNames (https://www.geonames.org).
+- Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+  https://creativecommons.org/licenses/by/4.0/.
+
 ## cloudflared
 
 - The Cloudflare Tunnel client, copied unchanged into the image (`/usr/local/bin/cloudflared`) from Cloudflare's

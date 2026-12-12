@@ -4,14 +4,20 @@
 @using System.Globalization
 @using Contactor.Web.Features.Groups
 @using Contactor.Web.Features.Identity
+@using Contactor.Web.Features.Location
 @using Contactor.Web.Features.Relays
 @using Contactor.Web.Features.Schedules
 @using Contactor.Web.Persistence
+@using Microsoft.Data.Sqlite
+@using Microsoft.EntityFrameworkCore
 @inject SchedulesHandler Schedules
 @inject RelaySettingsHandler Relays
 @inject GroupsHandler Groups
 @inject CurrentUser CurrentUser
+@inject LocationHandler Location
+@inject LocalClock Clock
 @inject NavigationManager Navigation
+@inject ILogger<ScheduleEdit> Log
 
 <PageTitle>@(Texts["Common.PageTitle", Texts[IsNew ? "Common.Screen.NewSchedule" : "Common.Screen.EditSchedule"]])</PageTitle>
 
@@ -49,19 +55,59 @@
                     </div>
                 </section>
 
-                <section class="times">
-                    <div class="time">
-                        <label for="on">@Texts["Schedules.TurnOn"]</label>
-                        <input id="on" type="time" value="@_on" @oninput="e => _on = e.Value?.ToString() ?? string.Empty" required />
-                    </div>
-                    <div class="time">
-                        <label for="off">@Texts["Schedules.TurnOff"]</label>
-                        <input id="off" type="time" value="@_off" @oninput="e => _off = e.Value?.ToString() ?? string.Empty" required />
-                    </div>
-                </section>
+                @foreach (var on in new[] { true, false })
+                {
+                    var side = on ? OnSide : OffSide;
+                    var id = on ? "on" : "off";
+                    <section class="side">
+                        <h2 id="@($"{id}-title")">@Texts[on ? "Schedules.TurnOn" : "Schedules.TurnOff"]</h2>
+                        <div class="kinds" role="group" aria-labelledby="@($"{id}-title")">
+                            @foreach (var kind in Kinds)
+                            {
+                                <button type="button" aria-pressed="@(side.Kind == kind ? "true" : "false")" @onclick="() => SetKind(on, kind)">@KindName(kind)</button>
+                            }
+                        </div>
+                        @if (!side.FollowsTheSun)
+                        {
+                            <input id="@id" class="time-field" type="time" aria-labelledby="@($"{id}-title")" value="@(on ? _on : _off)" @oninput="e => SetTime(on, e.Value?.ToString())" required />
+                        }
+                        else
+                        {
+                            <button type="button" class="when" @onclick="() => _sheet = on">
+                                <span class="when-label">@Texts["Schedules.When"]</span>
+                                <span class="when-value">@Capitalized(ScheduleText.Phrase(side))</span>
+                            </button>
+                            @if (SunLine(side, on) is { } line)
+                            {
+                                <p class="sun-today">@line</p>
+                            }
+                        }
+                    </section>
+                }
+
+                @if (NeedsLocation)
+                {
+                    <section class="where">
+                        <h2>@Texts["Schedules.Where.Title"]</h2>
+                        <p>@Texts["Schedules.Where.Text"]</p>
+                        @if (_newLocation is { } picked)
+                        {
+                            <p class="place">@Location.Label(picked)</p>
+                            <button type="button" class="change-place" @onclick="() => _newLocation = null">@Texts["Location.Change"]</button>
+                        }
+                        else
+                        {
+                            <LocationSearch Id="schedule-location" OnChosen="l => _newLocation = l" />
+                        }
+                    </section>
+                }
 
                 <section class="summary">
                     <p>@Summary</p>
+                    @if (SkipsToday)
+                    {
+                        <p class="skips">@Texts["Schedules.Sun.SkipsToday"]</p>
+                    }
                 </section>
             </main>
 
@@ -70,7 +116,7 @@
                 {
                     <p class="error" role="alert">@_error</p>
                 }
-                <button type="submit" class="save" disabled="@_busy">@Texts["Schedules.Save"]</button>
+                <button type="submit" class="save" disabled="@(_busy || (NeedsLocation && _newLocation is null))">@Texts["Schedules.Save"]</button>
                 @if (!IsNew)
                 {
                     <button type="button" class="delete" disabled="@_busy" @onclick="() => _confirmDelete = true">@Texts["Schedules.Delete"]</button>
@@ -83,11 +129,38 @@
             <div class="backdrop">
                 <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
                     <h2 id="confirm-title">@Texts["Schedules.Delete.Title"]</h2>
-                    <p>@ScheduleText.Summary(_saved!.Days, _saved.OnTime, _saved.OffTime, IsGroup)</p>
+                    <p>@ScheduleText.Summary(_saved!.Days, _saved.On, _saved.Off, IsGroup)</p>
                     <div class="dialog-buttons">
                         <button type="button" class="cancel" @onclick="() => _confirmDelete = false">@Texts["Common.Cancel"]</button>
                         <button type="button" class="confirm" disabled="@_busy" @onclick="DeleteAsync">@Texts["Common.Delete"]</button>
                     </div>
+                </div>
+            </div>
+        }
+
+        @if (_sheet is { } sheetOn)
+        {
+            var current = sheetOn ? OnSide : OffSide;
+            <div class="backdrop sheet-backdrop" @onclick="() => _sheet = null">
+                <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" @onclick:stopPropagation="true">
+                    <h2 id="sheet-title">@Texts[sheetOn ? "Schedules.Offset.TitleOn" : "Schedules.Offset.TitleOff"]</h2>
+                    @if (SunToday(current.Kind) is { } sunText)
+                    {
+                        <p>@sunText</p>
+                    }
+                    <ul class="offsets">
+                        @foreach (var offset in ScheduleSide.Offsets)
+                        {
+                            var option = current with { OffsetMinutes = offset };
+                            <li>
+                                <button type="button" aria-pressed="@(offset == current.OffsetMinutes ? "true" : "false")" @onclick="() => SetOffset(sheetOn, offset)">
+                                    <span>@Capitalized(ScheduleText.Phrase(option))</span>
+                                    <span class="offset-time">@TodayAt(option)</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    <button type="button" class="cancel" @onclick="() => _sheet = null">@Texts["Common.Cancel"]</button>
                 </div>
             </div>
         }
@@ -102,8 +175,21 @@
     private ScheduleModel? _saved;
     private SignedInUser? _user;
     private ScheduleDays _days = ScheduleDays.Weekdays;
+    private static readonly ScheduleTimeKind[] Kinds = [ScheduleTimeKind.Time, ScheduleTimeKind.Sunrise, ScheduleTimeKind.Sunset];
+
     private string _on = "06:30";
     private string _off = "08:00";
+    private ScheduleTimeKind _onKind;
+    private ScheduleTimeKind _offKind;
+    private int _onOffset;
+    private int _offOffset;
+
+    // The saved location, and one picked in "Where are you?" that is saved with the schedule.
+    private AppLocation? _location;
+    private AppLocation? _newLocation;
+
+    // The side whose offset sheet is open: true for the on, false for the off.
+    private bool? _sheet;
     private bool _loaded;
     private bool _busy;
     private bool _confirmDelete;
@@ -129,14 +215,141 @@
         _ => "",
     };
 
-    private string Summary => TryTime(_on, out var on) && TryTime(_off, out var off)
-        ? ScheduleText.Summary(_days, on, off, IsGroup)
+    private ScheduleSide OnSide => new(_onKind, TryTime(_on, out var on) ? on : TimeOnly.MinValue, _onOffset);
+
+    private ScheduleSide OffSide => new(_offKind, TryTime(_off, out var off) ? off : TimeOnly.MinValue, _offOffset);
+
+    // A side follows the sun and there's no location yet: "Where are you?" asks for one.
+    private bool NeedsLocation => _location is null && (_onKind != ScheduleTimeKind.Time || _offKind != ScheduleTimeKind.Time);
+
+    // The location the sun's times are worked out for here: the saved one, or the one just picked.
+    private AppLocation? Place => _location ?? _newLocation;
+
+    private string Summary => (_onKind != ScheduleTimeKind.Time || TryTime(_on, out _)) && (_offKind != ScheduleTimeKind.Time || TryTime(_off, out _))
+        ? ScheduleText.Summary(_days, OnSide, OffSide, IsGroup)
         : Texts[IsGroup ? "Schedules.EnterGroup" : "Schedules.EnterRelay"];
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.Now);
+
+    // Today is one of its days, both sides have a time today, and yet the off comes before the on with no next day.
+    private bool SkipsToday
+    {
+        get
+        {
+            if (Place is null || !(OnSide.FollowsTheSun || OffSide.FollowsTheSun) || !OnSide.IsValid || !OffSide.IsValid)
+            {
+                return false;
+            }
+
+            var schedule = new Schedule
+            {
+                Days = _days,
+                IsEnabled = true,
+                OnKind = _onKind,
+                OnTime = OnSide.Time,
+                OnOffsetMinutes = _onOffset,
+                OffKind = _offKind,
+                OffTime = OffSide.Time,
+                OffOffsetMinutes = _offOffset,
+            };
+            return SideAt(OnSide) is not null && SideAt(OffSide) is not null && ScheduleCalendar.IsSkipped(schedule, Today, Clock.Zone, Place);
+        }
+    }
+
+    private string KindName(ScheduleTimeKind kind) => Texts[kind switch
+    {
+        ScheduleTimeKind.Sunrise => "Schedules.Kind.Sunrise",
+        ScheduleTimeKind.Sunset => "Schedules.Kind.Sunset",
+        _ => "Schedules.Kind.Time",
+    }];
+
+    private DateTime? SideAt(ScheduleSide side) => ScheduleCalendar.At(Today, side.Kind, side.Time, side.OffsetMinutes, Clock.Zone, Place);
+
+    // "14:18" today, or nothing without the sun's time.
+    private string TodayAt(ScheduleSide side) => SideAt(side) is { } utc ? ScheduleText.Time(TimeOnly.FromDateTime(Clock.ToLocal(utc))) : "";
+
+    private string PlaceName => Place is { } place ? Location.CityName(place) ?? Texts["Schedules.Sun.Here"] : "";
+
+    // "Sunset in Stockholm today 14:48", or "No sunset in Kiruna today, …"; nothing without a location.
+    private string? SunToday(ScheduleTimeKind kind)
+    {
+        if (Place is null)
+        {
+            return null;
+        }
+
+        var sun = ScheduleSide.Sun(kind);
+        var name = Texts[kind == ScheduleTimeKind.Sunrise ? "Schedules.Kind.Sunrise" : "Schedules.Kind.Sunset"];
+        return SideAt(sun) is null
+            ? Texts["Schedules.Sun.NoneToday", Texts[kind == ScheduleTimeKind.Sunrise ? "Schedules.Sun.Sunrise" : "Schedules.Sun.Sunset"], PlaceName]
+            : Texts["Schedules.Sun.Today", name, PlaceName, TodayAt(sun)];
+    }
+
+    // Under a side that follows the sun: "Sunset in Stockholm today 14:48 · on at 14:18".
+    private string? SunLine(ScheduleSide side, bool on)
+    {
+        if (Place is null)
+        {
+            return null;
+        }
+
+        var sun = ScheduleSide.Sun(side.Kind);
+        if (side.OffsetMinutes == 0 || SideAt(sun) is null)
+        {
+            return SunToday(side.Kind);
+        }
+
+        var name = Texts[side.Kind == ScheduleTimeKind.Sunrise ? "Schedules.Kind.Sunrise" : "Schedules.Kind.Sunset"];
+        return Texts[on ? "Schedules.Sun.TodayOn" : "Schedules.Sun.TodayOff", name, PlaceName, TodayAt(sun), TodayAt(side)];
+    }
+
+    private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], CultureInfo.CurrentCulture) + text[1..];
+
+    private void SetKind(bool on, ScheduleTimeKind kind)
+    {
+        if (on)
+        {
+            (_onKind, _onOffset) = (kind, kind == _onKind ? _onOffset : 0);
+        }
+        else
+        {
+            (_offKind, _offOffset) = (kind, kind == _offKind ? _offOffset : 0);
+        }
+
+        _error = null;
+    }
+
+    private void SetTime(bool on, string? value)
+    {
+        if (on)
+        {
+            _on = value ?? string.Empty;
+        }
+        else
+        {
+            _off = value ?? string.Empty;
+        }
+    }
+
+    private void SetOffset(bool on, int offset)
+    {
+        if (on)
+        {
+            _onOffset = offset;
+        }
+        else
+        {
+            _offOffset = offset;
+        }
+
+        _sheet = null;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         _loaded = false;
         _user = await CurrentUser.GetAsync();
+        _location = await Location.GetAsync(CancellationToken.None);
         _target = null;
         if (Id is { } id)
         {
@@ -146,6 +359,8 @@
                 _days = _saved.Days;
                 _on = ScheduleText.Time(_saved.OnTime);
                 _off = ScheduleText.Time(_saved.OffTime);
+                (_onKind, _onOffset) = (_saved.OnKind, _saved.OnOffsetMinutes);
+                (_offKind, _offOffset) = (_saved.OffKind, _saved.OffOffsetMinutes);
                 _target = await TargetAsync(_saved.RelayId, _saved.GroupId);
             }
         }
@@ -185,16 +400,70 @@
             return;
         }
 
-        if (!TryTime(_on, out var on) || !TryTime(_off, out var off))
+        // A time field left empty only matters for a side that is a time of day.
+        var on = TimeOnly.MinValue;
+        var off = TimeOnly.MinValue;
+        if ((_onKind == ScheduleTimeKind.Time && !TryTime(_on, out on)) || (_offKind == ScheduleTimeKind.Time && !TryTime(_off, out off)))
         {
             _error = Texts["Schedules.EnterBoth"];
             return;
         }
 
+        // A sun side keeps the time last typed, so switching back to "At a time" finds it again.
+        on = _onKind == ScheduleTimeKind.Time ? on : (TryTime(_on, out var keptOn) ? keptOn : on);
+        off = _offKind == ScheduleTimeKind.Time ? off : (TryTime(_off, out var keptOff) ? keptOff : off);
+
         _busy = true;
         try
         {
-            var model = new ScheduleModel(Id ?? 0, target.RelayId, _days, on, off, _saved?.IsEnabled ?? true, target.GroupId);
+            // The location picked here is saved first: the schedule's sun times need it.
+            if (NeedsLocation)
+            {
+                if (_newLocation is not { } picked)
+                {
+                    _error = Texts["Schedules.Save.NoLocation"];
+                    return;
+                }
+
+                // A schedule that would be refused doesn't change the location for everyone.
+                _error = Schedules.Validate(_days, OnSide, OffSide);
+                if (_error is not null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _error = await Location.SaveAsync(picked, _user.Email, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+                {
+                    // Left to the page's connection, it would end it: nothing is saved, with a word about it.
+                    Log.LogError(ex, "The location couldn't be saved");
+                    _error = Texts["Location.NotSaved"];
+                }
+
+                if (_error is not null)
+                {
+                    return;
+                }
+
+                _location = picked;
+                _newLocation = null;
+            }
+
+            var model = new ScheduleModel(
+                Id ?? 0,
+                target.RelayId,
+                _days,
+                on,
+                off,
+                _saved?.IsEnabled ?? true,
+                target.GroupId,
+                _onKind,
+                _onKind == ScheduleTimeKind.Time ? 0 : _onOffset,
+                _offKind,
+                _offKind == ScheduleTimeKind.Time ? 0 : _offOffset);
             _error = await Schedules.SaveAsync(model, _user.Email, CancellationToken.None);
         }
         finally

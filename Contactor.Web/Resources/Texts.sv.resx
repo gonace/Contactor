@@ -863,6 +863,12 @@
   <data name="Events.List.And" xml:space="preserve">
     <value> och </value>
   </data>
+  <data name="Events.Location.ChangedFrom" xml:space="preserve">
+    <value>{0} ändrade platsen från {1} till {2}</value>
+  </data>
+  <data name="Events.Location.Set" xml:space="preserve">
+    <value>{0} satte platsen till {1}</value>
+  </data>
   <data name="Events.More" xml:space="preserve">
     <value>Visa fler</value>
   </data>
@@ -1733,6 +1739,90 @@
   <data name="Inputs.WhyUnknownLabel" xml:space="preserve">
     <value>Varför är tiden okänd?</value>
   </data>
+  <data name="Location.Change" xml:space="preserve">
+    <value>Ändra platsen</value>
+  </data>
+  <data name="Location.City" xml:space="preserve">
+    <value>Stad</value>
+  </data>
+  <data name="Location.CityMissing" xml:space="preserve">
+    <value>Den staden finns inte längre i listan. Välj den igen.</value>
+  </data>
+  <data name="Location.Coordinates.Hint" xml:space="preserve">
+    <value>I grader, t.ex. 59,33 och 18,07. Söder och väster är negativa.</value>
+  </data>
+  <data name="Location.Coordinates.NotNumber" xml:space="preserve">
+    <value>Skriv båda som tal, t.ex. 59,33.</value>
+  </data>
+  <data name="Location.Coordinates.OutOfRange" xml:space="preserve">
+    <value>Latituden går från −90 till 90 och longituden från −180 till 180.</value>
+  </data>
+  <data name="Location.Coordinates.Text" xml:space="preserve">
+    <value>{0}° {1}, {2}° {3}</value>
+  </data>
+  <data name="Location.Coordinates.Use" xml:space="preserve">
+    <value>Använd koordinaterna</value>
+  </data>
+  <data name="Location.East" xml:space="preserve">
+    <value>Ö</value>
+  </data>
+  <data name="Location.Hint" xml:space="preserve">
+    <value>För scheman som följer soluppgång eller solnedgång. En plats för hela appen.</value>
+  </data>
+  <data name="Location.Latitude" xml:space="preserve">
+    <value>Latitud</value>
+  </data>
+  <data name="Location.Longitude" xml:space="preserve">
+    <value>Longitud</value>
+  </data>
+  <data name="Location.Moves" xml:space="preserve">
+    <value>Ändrar tiderna för {0} scheman.</value>
+  </data>
+  <data name="Location.MovesOne" xml:space="preserve">
+    <value>Ändrar tiderna för 1 schema.</value>
+  </data>
+  <data name="Location.None" xml:space="preserve">
+    <value>Ingen plats vald än.</value>
+  </data>
+  <data name="Location.North" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="Location.NotSaved" xml:space="preserve">
+    <value>Platsen kunde inte sparas. Försök igen.</value>
+  </data>
+  <data name="Location.OtherTimeZone" xml:space="preserve">
+    <value>Den här platsen har en annan tid än appen. Soluppgång och solnedgång visas i appens tid.</value>
+  </data>
+  <data name="Location.Search.NoMatch" xml:space="preserve">
+    <value>Ingen stad med det namnet. Prova en annan stavning eller ange koordinater.</value>
+  </data>
+  <data name="Location.Search.Placeholder" xml:space="preserve">
+    <value>Börja skriva en stad</value>
+  </data>
+  <data name="Location.Search.Suggestions" xml:space="preserve">
+    <value>Städer</value>
+  </data>
+  <data name="Location.South" xml:space="preserve">
+    <value>S</value>
+  </data>
+  <data name="Location.SunNone" xml:space="preserve">
+    <value>ingen</value>
+  </data>
+  <data name="Location.SunToday" xml:space="preserve">
+    <value>I dag: soluppgång {0}, solnedgång {1}</value>
+  </data>
+  <data name="Location.Title" xml:space="preserve">
+    <value>Plats</value>
+  </data>
+  <data name="Location.UseCity" xml:space="preserve">
+    <value>Sök efter en stad i stället</value>
+  </data>
+  <data name="Location.UseCoordinates" xml:space="preserve">
+    <value>Ange koordinater i stället</value>
+  </data>
+  <data name="Location.West" xml:space="preserve">
+    <value>V</value>
+  </data>
   <data name="OwnRules.Also.AutoOn" xml:space="preserve">
     <value>Gör också att kortet inte längre slår på {0} igen av sig självt.</value>
   </data>
@@ -2381,6 +2471,9 @@
   <data name="Relays.Status.ScheduleOn" xml:space="preserve">
     <value>Schema: på {0}</value>
   </data>
+  <data name="Relays.Status.ScheduleSkipped" xml:space="preserve">
+    <value>Schema: hoppas över i dag</value>
+  </data>
   <data name="Relays.Status.Unconfirmed" xml:space="preserve">
     <value>Kortet svarade inte. Reläet kan ha slagits om, eller inte.</value>
   </data>
@@ -2429,6 +2522,12 @@
   <data name="Schedules.Delete.Title" xml:space="preserve">
     <value>Ta bort schemat?</value>
   </data>
+  <data name="Schedules.Duration.Hours" xml:space="preserve">
+    <value>{0} tim</value>
+  </data>
+  <data name="Schedules.Duration.Minutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
   <data name="Schedules.EnterBoth" xml:space="preserve">
     <value>Ange en tid både för att slå på och för att stänga av.</value>
   </data>
@@ -2447,6 +2546,15 @@
   <data name="Schedules.Inline" xml:space="preserve">
     <value>{0} {1}–{2}</value>
   </data>
+  <data name="Schedules.Kind.Sunrise" xml:space="preserve">
+    <value>Soluppgång</value>
+  </data>
+  <data name="Schedules.Kind.Sunset" xml:space="preserve">
+    <value>Solnedgång</value>
+  </data>
+  <data name="Schedules.Kind.Time" xml:space="preserve">
+    <value>Vid en tid</value>
+  </data>
   <data name="Schedules.Missing" xml:space="preserve">
     <value>Schemat finns inte längre.</value>
   </data>
@@ -2455,6 +2563,24 @@
   </data>
   <data name="Schedules.NoDaysSentence" xml:space="preserve">
     <value>Inga dagar valda.</value>
+  </data>
+  <data name="Schedules.Offset.TitleOff" xml:space="preserve">
+    <value>När ska det stängas av?</value>
+  </data>
+  <data name="Schedules.Offset.TitleOn" xml:space="preserve">
+    <value>När ska det slås på?</value>
+  </data>
+  <data name="Schedules.Phrase.After" xml:space="preserve">
+    <value>{0} efter {1}</value>
+  </data>
+  <data name="Schedules.Phrase.At" xml:space="preserve">
+    <value>kl. {0}</value>
+  </data>
+  <data name="Schedules.Phrase.AtSun" xml:space="preserve">
+    <value>vid {0}</value>
+  </data>
+  <data name="Schedules.Phrase.Before" xml:space="preserve">
+    <value>{0} före {1}</value>
   </data>
   <data name="Schedules.RelayMissing" xml:space="preserve">
     <value>Reläet finns inte.</value>
@@ -2468,11 +2594,17 @@
   <data name="Schedules.Save" xml:space="preserve">
     <value>Spara schema</value>
   </data>
+  <data name="Schedules.Save.BadTime" xml:space="preserve">
+    <value>Den tiden går inte att använda. Välj en annan.</value>
+  </data>
   <data name="Schedules.Save.InGroup" xml:space="preserve">
     <value>Det här reläet är med i en grupp. Lägg till schemat på gruppen.</value>
   </data>
   <data name="Schedules.Save.NoDay" xml:space="preserve">
     <value>Välj minst en dag.</value>
+  </data>
+  <data name="Schedules.Save.NoLocation" xml:space="preserve">
+    <value>Välj först var du är, för soluppgång och solnedgång.</value>
   </data>
   <data name="Schedules.Save.NoTarget" xml:space="preserve">
     <value>Välj ett relä eller en grupp.</value>
@@ -2484,16 +2616,43 @@
     <value>, </value>
   </data>
   <data name="Schedules.Summary.Group" xml:space="preserve">
-    <value>{0}: gruppen slås på kl. {1} och stängs av kl. {2}.</value>
+    <value>{0}: gruppen slås på {1} och stängs av {2}.</value>
   </data>
   <data name="Schedules.Summary.GroupNextDay" xml:space="preserve">
-    <value>{0}: gruppen slås på kl. {1} och stängs av kl. {2} dagen efter.</value>
+    <value>{0}: gruppen slås på {1} och stängs av {2} dagen efter.</value>
   </data>
   <data name="Schedules.Summary.Relay" xml:space="preserve">
-    <value>{0}: reläet slås på kl. {1} och stängs av kl. {2}.</value>
+    <value>{0}: reläet slås på {1} och stängs av {2}.</value>
   </data>
   <data name="Schedules.Summary.RelayNextDay" xml:space="preserve">
-    <value>{0}: reläet slås på kl. {1} och stängs av kl. {2} dagen efter.</value>
+    <value>{0}: reläet slås på {1} och stängs av {2} dagen efter.</value>
+  </data>
+  <data name="Schedules.Sun.Here" xml:space="preserve">
+    <value>din plats</value>
+  </data>
+  <data name="Schedules.Sun.NoneToday" xml:space="preserve">
+    <value>Ingen {0} i {1} i dag, så schemat hoppar över i dag.</value>
+  </data>
+  <data name="Schedules.Sun.Short" xml:space="preserve">
+    <value>{0} {1}</value>
+  </data>
+  <data name="Schedules.Sun.SkipsToday" xml:space="preserve">
+    <value>Inte i dag: det skulle stängas av innan det slås på. Sådana dagar är det av.</value>
+  </data>
+  <data name="Schedules.Sun.Sunrise" xml:space="preserve">
+    <value>soluppgång</value>
+  </data>
+  <data name="Schedules.Sun.Sunset" xml:space="preserve">
+    <value>solnedgång</value>
+  </data>
+  <data name="Schedules.Sun.Today" xml:space="preserve">
+    <value>{0} i {1} i dag {2}</value>
+  </data>
+  <data name="Schedules.Sun.TodayOff" xml:space="preserve">
+    <value>{0} i {1} i dag {2} · av kl. {3}</value>
+  </data>
+  <data name="Schedules.Sun.TodayOn" xml:space="preserve">
+    <value>{0} i {1} i dag {2} · på kl. {3}</value>
   </data>
   <data name="Schedules.Times" xml:space="preserve">
     <value>{0} – {1}</value>
@@ -2506,6 +2665,15 @@
   </data>
   <data name="Schedules.Weekdays" xml:space="preserve">
     <value>Vardagar</value>
+  </data>
+  <data name="Schedules.When" xml:space="preserve">
+    <value>När</value>
+  </data>
+  <data name="Schedules.Where.Text" xml:space="preserve">
+    <value>Soluppgång och solnedgång beror på var du är. Det väljs en gång, för hela appen.</value>
+  </data>
+  <data name="Schedules.Where.Title" xml:space="preserve">
+    <value>Var är du?</value>
   </data>
   <data name="Settings.Backups" xml:space="preserve">
     <value>Säkerhetskopior</value>

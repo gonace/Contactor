@@ -80,6 +80,7 @@ docs/ARCHITECTURE.md        # How the app is built and what it does: architectur
 docs/screenshots/           # The README's screenshots, taken by scripts/screenshots/take.mjs
 scripts/
   screenshots/take.mjs      # Takes them: simulator, app and made-up data on a temporary database, Playwright
+  cities/make.mjs           # Makes the city list for sunrise and sunset (Contactor.Web/Features/Location/cities.tsv.gz) from GeoNames
   release-version.sh        # YYYY.M.D[.N]
   images-build.sh           # Build and push an image with docker buildx; prints the digest to sign
   images-sign.sh            # cosign, by digest
@@ -88,6 +89,7 @@ LICENSE                     # MIT
 THIRD-PARTY-NOTICES.md      # Others' work we include or bundle; their licence texts in licenses/ (in the image: /licenses)
 .github/workflows/build.yml # Build & Test: build + test (pull requests, merges to main, by hand)
 .github/workflows/images.yml # Release: publish and sign the images, the app's and the demo's, and attach install.sh to the release (by hand)
+.github/workflows/cities.yml # City list: makes the city list again once a quarter and opens a pull request when it changed
 .github/release.yml         # The releases' notes: merged pull requests, those labelled "internal" left out
 .github/pull_request_template.md # What every pull request description has
 .agents/writing.md          # How to write pull requests, issues and comments

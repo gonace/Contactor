@@ -27,7 +27,7 @@
 
     <main class="content">
         @* On a desktop two columns, each its own stack: the workshop's own things on the left (the boards, People,
-           Backups), the app itself on the right (Updates, Language, Debugging). On a phone and a tablet the columns
+           Location, Backups), the app itself on the right (Updates, Language, Debugging). On a phone and a tablet the columns
            aren't boxes of their own: the cards are one column, in this order. *@
         <div class="column">
             @if (Boards is [var only])
@@ -90,6 +90,8 @@
                     </form>
                 }
             </section>
+
+            <LocationCard />
 
             <section class="card">
                 <h2>@Texts["Settings.Backups"]</h2>

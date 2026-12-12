@@ -188,6 +188,13 @@ public sealed class ContactorDbContext : DbContext
 
             // A schedule switches a relay or a group, never both and never neither.
             t.HasCheckConstraint("CK_Schedule_Target", "(\"RelayId\" IS NULL) <> (\"GroupId\" IS NULL)");
+
+            // A side follows a time of day, sunrise or sunset (Issue #652); only the sun's time is moved, by at most 2 h.
+            t.HasCheckConstraint(
+                "CK_Schedule_Sun",
+                "\"OnKind\" IN (0, 1, 2) AND \"OffKind\" IN (0, 1, 2)"
+                + " AND \"OnOffsetMinutes\" BETWEEN -120 AND 120 AND \"OffOffsetMinutes\" BETWEEN -120 AND 120"
+                + " AND (\"OnKind\" <> 0 OR \"OnOffsetMinutes\" = 0) AND (\"OffKind\" <> 0 OR \"OffOffsetMinutes\" = 0)");
         });
         schedule.Property(s => s.CreatedBy).HasMaxLength(User.EmailMaxLength);
         schedule.HasIndex(s => s.RelayId);
@@ -274,7 +281,18 @@ public sealed class ContactorDbContext : DbContext
 
     private static void ConfigureInstallation(EntityTypeBuilder<Installation> installation)
     {
-        installation.ToTable("Installation", t => t.HasCheckConstraint("CK_Installation_Id", $"\"Id\" = {Installation.SingletonId}"));
+        installation.ToTable("Installation", t =>
+        {
+            t.HasCheckConstraint("CK_Installation_Id", $"\"Id\" = {Installation.SingletonId}");
+
+            // A location is both coordinates or neither, each in its range; a city only with them. NOT NULL spelled
+            // out: a check whose result is NULL passes in SQLite.
+            t.HasCheckConstraint(
+                "CK_Installation_Location",
+                "(\"Latitude\" IS NULL AND \"Longitude\" IS NULL AND \"LocationCityId\" IS NULL) OR "
+                + "(\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL "
+                + "AND \"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180)");
+        });
         installation.Property(i => i.Id).ValueGeneratedNever();
         installation.Property(i => i.AccessType).HasMaxLength(Installation.MethodTypeMaxLength);
         installation.Property(i => i.SignInType).HasMaxLength(Installation.MethodTypeMaxLength);

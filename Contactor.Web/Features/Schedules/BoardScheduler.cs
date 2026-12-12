@@ -4,6 +4,7 @@ using Contactor.Boards;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Groups;
+using Contactor.Web.Features.Location;
 using Contactor.Web.Features.Relays;
 using Contactor.Web.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -178,7 +179,8 @@ public sealed partial class BoardScheduler : IBoardPart, IAsyncDisposable
             var schedules = await db.Schedules.AsNoTracking()
                 .Where(s => s.IsEnabled && ((s.RelayId != null && relayIds.Contains(s.RelayId.Value)) || (s.GroupId != null && groupIds.Contains(s.GroupId.Value))))
                 .ToListAsync(cancellationToken);
-            var windows = ScheduleCalendar.Windows(schedules, _clock.Zone, from, now);
+            var location = schedules.Any(ScheduleCalendar.FollowsTheSun) ? await LocationHandler.ReadAsync(db, cancellationToken) : null;
+            var windows = ScheduleCalendar.Windows(schedules, _clock.Zone, from, now, location);
             var runtimes = await db.RelayRuntimes.Where(r => relayIds.Contains(r.RelayId)).ToDictionaryAsync(r => r.RelayId, cancellationToken);
             var changed = false;
             var interrupted = false;

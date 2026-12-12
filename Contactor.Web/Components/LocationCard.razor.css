@@ -1,0 +1,94 @@
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1.5px solid var(--line);
+}
+
+h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.hint {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.place {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.sun {
+    margin: -6px 0 0;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.place.none {
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.note {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--accent-tint);
+    border: 1.5px solid var(--accent-border);
+    font-size: 14px;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.secondary,
+.save {
+    flex: 1;
+    min-height: 52px;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.secondary {
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+}
+
+.save {
+    border: none;
+    background: var(--ink);
+    color: var(--on-ink);
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.saved {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ok);
+}
+
+.error {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--danger-ink);
+}

@@ -1085,7 +1085,7 @@
         var offBy = lastOff is null ? null
             : EventText.IsPersonActor(lastOff.Actor) ? NameOf(lastOff.Actor)
             : EventText.ShortWho(lastOff.Actor, _names.GetValueOrDefault(lastOff.Actor));
-        return StatusText.For(on, onSince, NameOf(runtime?.TurnedOnBy), autoOff, Clock.Now, offSince, offBy, nextOn);
+        return StatusText.For(on, onSince, NameOf(runtime?.TurnedOnBy), autoOff, Clock.Now, offSince, offBy, nextOn, outlook?.SkippedToday == true);
     }
 
     private string? NameOf(string? email)

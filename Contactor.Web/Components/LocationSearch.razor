@@ -1,0 +1,116 @@
+@using Contactor.Web.Features.Languages
+@using Contactor.Web.Features.Location
+@inject CityIndex Cities
+@inject AppLanguage Language
+
+@* Finds the installation's location (Issue #652): a city by its first letters, with suggestions under the field, from
+   the app's own list, so nothing is sent out; or coordinates typed in, for a place far from any city on it. In
+   Settings and, the first time a schedule follows the sun, in the schedule's form. It saves nothing: the page that
+   holds it does, from OnChosen. *@
+<div class="search">
+    @if (!_coordinates)
+    {
+        <label for="@($"{Id}-city")">@Texts["Location.City"]</label>
+        <div class="@(_suggestions.Count > 0 ? "box open" : "box")">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <input id="@($"{Id}-city")" type="text" enterkeyhint="search" autocomplete="off" spellcheck="false" maxlength="@CityIndex.MaxLetters"
+                   placeholder="@Texts["Location.Search.Placeholder"]" aria-autocomplete="list" aria-controls="@($"{Id}-suggestions")"
+                   value="@_text" @oninput="Type" />
+        </div>
+        @if (_suggestions.Count > 0)
+        {
+            <ul id="@($"{Id}-suggestions")" class="suggestions" aria-label="@Texts["Location.Search.Suggestions"]">
+                @foreach (var city in _suggestions)
+                {
+                    <li @key="city.Id">
+                        <button type="button" @onclick="() => ChooseAsync(city)">
+                            <span class="name">@CityIndex.Name(city, Language.Current.Code)</span>
+                            <span class="where">@Cities.Where(city, Language.Current.Code)</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+        else if (CityIndex.Normalize(_text).Length >= CityIndex.MinLetters)
+        {
+            <p class="hint" role="status">@Texts["Location.Search.NoMatch"]</p>
+        }
+
+        <button type="button" class="link" @onclick="() => _coordinates = true">@Texts["Location.UseCoordinates"]</button>
+    }
+    else
+    {
+        <p class="hint">@Texts["Location.Coordinates.Hint"]</p>
+        <div class="degrees">
+            <div class="field">
+                <label for="@($"{Id}-latitude")">@Texts["Location.Latitude"]</label>
+                <input id="@($"{Id}-latitude")" type="text" inputmode="decimal" autocomplete="off" maxlength="16" @bind="_latitude" @bind:event="oninput" />
+            </div>
+            <div class="field">
+                <label for="@($"{Id}-longitude")">@Texts["Location.Longitude"]</label>
+                <input id="@($"{Id}-longitude")" type="text" inputmode="decimal" autocomplete="off" maxlength="16" @bind="_longitude" @bind:event="oninput" />
+            </div>
+        </div>
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+
+        <button type="button" class="use" @onclick="UseCoordinatesAsync">@Texts["Location.Coordinates.Use"]</button>
+        <button type="button" class="link" @onclick="() => { _coordinates = false; _error = null; }">@Texts["Location.UseCity"]</button>
+    }
+</div>
+
+@code {
+    private string _text = "";
+    private IReadOnlyList<City> _suggestions = [];
+    private bool _coordinates;
+    private string _latitude = "";
+    private string _longitude = "";
+    private string? _error;
+
+    /// <summary>Makes the fields' ids unique on the page.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    /// <summary>A city picked, or coordinates that are numbers in their range.</summary>
+    [Parameter]
+    public EventCallback<AppLocation> OnChosen { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Cities.WarmUp();
+    }
+
+    private void Type(ChangeEventArgs e)
+    {
+        _text = e.Value as string ?? "";
+        _suggestions = Cities.Search(_text);
+    }
+
+    private async Task ChooseAsync(City city)
+    {
+        _text = "";
+        _suggestions = [];
+        await OnChosen.InvokeAsync(AppLocation.Of(city));
+    }
+
+    private async Task UseCoordinatesAsync()
+    {
+        if (LocationHandler.ParseDegrees(_latitude) is not { } latitude || LocationHandler.ParseDegrees(_longitude) is not { } longitude)
+        {
+            _error = Texts["Location.Coordinates.NotNumber"];
+            return;
+        }
+
+        var location = new AppLocation(null, latitude, longitude);
+        if (!location.IsValid)
+        {
+            _error = Texts["Location.Coordinates.OutOfRange"];
+            return;
+        }
+
+        _error = null;
+        await OnChosen.InvokeAsync(location);
+    }
+}

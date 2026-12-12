@@ -33,4 +33,16 @@ public sealed class Installation
     /// chosen, so English.
     /// </summary>
     public string? Language { get; set; }
+
+    /// <summary>
+    /// Where the installation is, for schedules that follow sunrise and sunset (Issue #652): the GeoNames id of the
+    /// city chosen in the app's list (<c>CityIndex</c>), or null for coordinates typed in, or no location.
+    /// </summary>
+    public int? LocationCityId { get; set; }
+
+    /// <summary>The location's latitude in degrees, north positive (−90 to 90); null: no location.</summary>
+    public double? Latitude { get; set; }
+
+    /// <summary>The location's longitude in degrees, east positive (−180 to 180); null: no location.</summary>
+    public double? Longitude { get; set; }
 }

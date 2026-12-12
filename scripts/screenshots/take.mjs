@@ -154,7 +154,7 @@ function seed() {
         db.prepare('INSERT INTO "InputAction" ("InputId", "RelayId", "GroupId", "WhenClosed", "WhenOpened") VALUES (?, ?, NULL, NULL, 0)')
             .run(db.prepare('SELECT "Id" FROM "Input" WHERE "BoardId" = 1 AND "Channel" = 1').get().Id, relay(5));
 
-        const schedule = db.prepare('INSERT INTO "Schedule" ("RelayId", "GroupId", "Days", "OnTime", "OffTime", "IsEnabled", "CreatedBy") VALUES (?, ?, ?, ?, ?, 1, ?)');
+        const schedule = db.prepare('INSERT INTO "Schedule" ("RelayId", "GroupId", "Days", "OnTime", "OffTime", "OnKind", "OnOffsetMinutes", "OffKind", "OffOffsetMinutes", "IsEnabled", "CreatedBy") VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 1, ?)');
         schedule.run(relay(5), null, 31, '06:30', '08:00', 'jane@example.com');
         schedule.run(null, 1, 31, '06:00', '07:30', 'alex@example.com');
 

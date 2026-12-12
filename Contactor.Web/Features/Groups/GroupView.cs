@@ -157,7 +157,7 @@ public sealed class GroupStatusText
         {
             return outlook?.NextOnUtc is { } nextOn
                 ? _texts["Groups.Status.ScheduleOn", _relayStatus.When(toLocal(nextOn), toLocal(nowUtc))]
-                : _texts["Groups.Status.Off"];
+                : outlook?.SkippedToday == true ? _texts["Relays.Status.ScheduleSkipped"] : _texts["Groups.Status.Off"];
         }
 
         // A relay is on while a relay of a step above it is off, e.g. switched at the board: the interlock turns it off.
