@@ -239,6 +239,19 @@
                                             @keepName (relays as they were after a power cut)
                                         </label>
                                     }
+                                    @if (current.Switches.PowerOnState is { } powerOnState)
+                                    {
+                                        <label class="mode">
+                                            <span>After a power cut (PowerOnState)</span>
+                                            <select @onchange="e => current.Switches.SetPowerOnState(int.TryParse(e.Value as string, NumberStyles.None, CultureInfo.InvariantCulture, out var chosen) ? chosen : -1)">
+                                                @for (var value = 0; value <= 5; value++)
+                                                {
+                                                    var option = value;
+                                                    <option value="@option" selected="@(powerOnState == option)">@option</option>
+                                                }
+                                            </select>
+                                        </label>
+                                    }
                                     @if (current.Shelly is { } atBoard)
                                     {
                                         <h4 class="label" id="power-on-head">AFTER A POWER CUT (INITIAL_STATE)</h4>
@@ -604,6 +617,13 @@
                                     <label class="check">
                                         <input type="checkbox" checked="@noAnswer" @onchange="e => switches.SetNoAnswer(e.Value is true)" />
                                         Stop answering, keep the connection open (hung)
+                                    </label>
+                                }
+                                @if (switches.UseIndexes is { } useIndexes)
+                                {
+                                    <label class="check">
+                                        <input type="checkbox" checked="@useIndexes" @onchange="e => switches.SetUseIndexes(e.Value is true)" />
+                                        SetOption26: name the relay POWER1, not POWER
                                     </label>
                                 }
                                 @if (switches.Modules is { Count: > 0 } modules)

@@ -1,0 +1,266 @@
+using System.Net.Sockets;
+using System.Text;
+using Contactor.Boards;
+using Contactor.Boards.Tasmota;
+using Contactor.Tests.Web;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Contactor.Tests.Tasmota;
+
+/// <summary>The simulated Tasmota device as its firmware v16.0.0 answers, spoken to with raw HTTP.</summary>
+public sealed class TasmotaSimulatedBoardTests
+{
+    private const string Password = "joker";
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Should_AnswerAsTheFirmwareDoes()
+    {
+        var time = new ManualTimeProvider();
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays) { TimeProvider = time };
+        device.Start();
+        time.Advance(TimeSpan.FromSeconds(3723));
+        await device.SwitchRelayAsync(1, true);
+
+        // MqttShowState, byte for byte, chunked as WSContentBegin sends it, with WSHeaderSend's headers.
+        var state = await GetAsync(device.Port, "/cm?cmnd=State");
+        Assert.StartsWith("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nServer: Tasmota/16.0.0 (ESP8266EX)\r\n", state, StringComparison.Ordinal);
+        Assert.Equal("chunked", Header(state, "Transfer-Encoding"));
+        Assert.Equal(
+            "{\"Time\":\"2026-11-12T11:02:03\",\"Uptime\":\"0T01:02:03\",\"UptimeSec\":3723,\"Heap\":25,\"SleepMode\":\"Dynamic\",\"Sleep\":50,\"LoadAvg\":19,\"MqttCount\":0,"
+            + "\"POWER1\":\"ON\",\"POWER2\":\"OFF\","
+            + "\"Wifi\":{\"AP\":1,\"SSId\":\"Workshop\",\"BSSId\":\"30:B5:C2:00:00:01\",\"Channel\":6,\"Mode\":\"11n\",\"RSSI\":100,\"Signal\":-48,\"LinkCount\":1,\"Downtime\":\"0T00:00:03\"},"
+            + "\"Hostname\":\"tasmota-5A1B2C-6956\",\"IPAddress\":\"127.0.0.1\"}",
+            Body(state));
+
+        // ExecuteCommandPower and MqttPublishPowerState: one relay, the others as they were; the words of GetStateNumber.
+        Assert.Equal("{\"POWER2\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power2%20On")));
+        Assert.Equal("{\"POWER1\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=power1+off")));
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20toggle")));
+        Assert.Equal("{\"POWER2\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power2")));
+        Assert.Equal(ChannelMask.Of(1) | ChannelMask.Of(2), device.State.Relays);
+
+        // CmndPowerOnState and ResponseCmndNumber.
+        Assert.Equal("{\"PowerOnState\":3}", Body(await GetAsync(device.Port, "/cm?cmnd=PowerOnState")));
+        Assert.Equal("{\"PowerOnState\":0}", Body(await GetAsync(device.Port, "/cm?cmnd=PowerOnState%200")));
+        Assert.Equal("{\"PowerOnState\":0}", Body(await GetAsync(device.Port, "/cm?cmnd=PowerOnState%209")));
+        Assert.Equal(0, device.PowerOnState);
+
+        // A relay the device hasn't, a command it doesn't know, no command (CommandHandler, HandleHttpCommand).
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"POWER3 On\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power3%20On")));
+        Assert.Equal("{\"Command\":\"Unknown\",\"Input\":\"FOO\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Foo")));
+        Assert.Equal("{\"WARNING\":\"Enter command cmnd=\"}", Body(await GetAsync(device.Port, "/cm")));
+        Assert.Equal(ChannelMask.Of(1) | ChannelMask.Of(2), device.State.Relays);
+    }
+
+    [Fact]
+    public async Task Should_NameItsOnlyRelay_AsSetOption26Says()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.OneRelay);
+        device.Start();
+
+        Assert.Equal("{\"POWER\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20On")));
+        Assert.Contains(",\"POWER\":\"ON\",", Body(await GetAsync(device.Port, "/cm?cmnd=State")), StringComparison.Ordinal);
+
+        device.UseIndexes = true;
+        Assert.Equal("{\"POWER1\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power%20Off")));
+        Assert.Contains(",\"POWER1\":\"OFF\",", Body(await GetAsync(device.Port, "/cm?cmnd=State")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Should_AskForThePassword_AsHandleHttpCommandDoes()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays, Password, NullLogger.Instance);
+        device.Start();
+
+        const string warning = "{\"WARNING\":\"Need user=<username>&password=<password>\"}";
+        var none = await GetAsync(device.Port, "/cm?cmnd=Power1%20On");
+        Assert.StartsWith("HTTP/1.1 401 Unauthorized\r\n", none, StringComparison.Ordinal);
+        Assert.Equal(warning, Body(none));
+        Assert.Equal(warning, Body(await GetAsync(device.Port, "/cm?user=admin&password=wrong&cmnd=Power1%20On")));
+        Assert.Equal(warning, Body(await GetAsync(device.Port, "/cm?user=root&password=joker&cmnd=Power1%20On")));
+        Assert.Equal(ChannelMask.None, device.State.Relays);
+
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=Power1%20On")));
+
+        // What the tests read never holds the password.
+        Assert.Equal(["Power1 On", "Power1 On (with password)", "Power1 On (with password)", "Power1 On (with password)"], device.Received);
+
+        // WebPassword while the app runs: the old one is wrong from now on.
+        device.ChangePassword("other");
+        Assert.Equal(warning, Body(await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=State")));
+    }
+
+    [Fact]
+    public async Task Should_AnswerAnotherPath_WithHandleNotFoundsPage_AndKeepThePasswordOutOfItsTraffic()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.OneRelay, Password, NullLogger.Instance);
+        List<BoardTraceEntry> traces = [];
+        device.Traced += (_, entry) =>
+        {
+            lock (traces)
+            {
+                traces.Add(entry);
+            }
+        };
+        device.Start();
+
+        var page = await GetAsync(device.Port, "/rpc?user=admin&password=joker");
+        Assert.StartsWith("HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n", page, StringComparison.Ordinal);
+        Assert.Equal("File Not Found\n\nURI: /rpc\nMethod: GET\nArguments: 2\n user: admin\n password: joker\n", Body(page));
+        _ = await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=State");
+
+        lock (traces)
+        {
+            Assert.NotEmpty(traces);
+            Assert.DoesNotContain(traces, t => t.Text.Contains(Password, StringComparison.Ordinal) || (t.Bytes?.Contains(Password, StringComparison.Ordinal) ?? false));
+        }
+    }
+
+    [Fact]
+    public async Task Should_KeepALockedRelay_AsItIs()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays) { FailRelays = 0b10 };
+        device.Start();
+
+        // PowerLock: "Only show state. Make no change." The answer names the relay as it still is.
+        Assert.Equal("{\"POWER2\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power2%20On")));
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20On")));
+        Assert.Equal(ChannelMask.Of(1), device.State.Relays);
+    }
+
+    [Fact]
+    public async Task Should_HoldEveryRelayOn_WithPowerOnState4()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.ThreeRelays);
+        device.Start();
+
+        // CmndPowerOnState turns every relay on at once, and SetDevicePower keeps them on.
+        Assert.Equal("{\"PowerOnState\":4}", Body(await GetAsync(device.Port, "/cm?cmnd=PowerOnState%204")));
+        Assert.Equal(new ChannelMask(0b111), device.State.Relays);
+        Assert.Equal("{\"POWER2\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power2%20Off")));
+        Assert.Equal(new ChannelMask(0b111), device.State.Relays);
+    }
+
+    [Theory]
+    [InlineData(0, 0b0000)]
+    [InlineData(1, 0b1111)]
+    [InlineData(2, 0b1010)]
+    [InlineData(3, 0b0101)]
+    [InlineData(4, 0b1111)]
+    [InlineData(5, 0b0000)]
+    public async Task Should_BringTheRelaysBack_AsPowerOnStateSays(int powerOnState, int after)
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.FourRelays);
+        device.Start();
+        await device.SwitchRelayAsync(1, true);
+        await device.SwitchRelayAsync(3, true);
+        device.SetPowerOnState(powerOnState);
+
+        await device.CutPowerAsync();
+        Assert.Equal(ChannelMask.None, device.State.Relays);
+
+        // Nothing answers, and nothing reaches the relays, while it is off.
+        Assert.Equal("", await GetAsync(device.Port, "/cm?cmnd=Power2%20On"));
+
+        await device.RestorePowerAsync();
+        Assert.Equal(new ChannelMask((ulong)after), device.State.Relays);
+        Assert.Contains("\"UptimeSec\":0,", Body(await GetAsync(device.Port, "/cm?cmnd=State")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Should_SurviveMalformedRequests_AndAnswerAfterwards()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.OneRelay);
+        device.Start();
+
+        Assert.Equal("", await RawAsync(device.Port, "NOT HTTP\r\n\r\n"));
+        Assert.Equal("", await RawAsync(device.Port, "GET / HTTP/1.1\r\nX: " + new string('a', 9000) + "\r\n\r\n"));
+        Assert.Equal("", await RawAsync(device.Port, "GET /cm?cmnd=State HTTP/1.1\r\nHost: x"));
+        Assert.StartsWith("HTTP/1.1 404", await GetAsync(device.Port, "/cm%ZZ?cmnd=%ZZ&password=%"), StringComparison.Ordinal);
+        Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=Power99999999999%20On")), StringComparison.Ordinal);
+
+        Assert.Equal("{\"POWER\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20On")));
+    }
+
+    [Fact]
+    public async Task Should_ShowWhatTheDeviceDoes_OnItsPage()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        Assert.Equal("Each relay comes back as it was (PowerOnState 3).", device.AfterPowerCut);
+        device.SetPowerOnState(2);
+        Assert.Equal("Each relay comes back the opposite of before (PowerOnState 2).", device.AfterPowerCut);
+        Assert.Throws<ArgumentOutOfRangeException>(() => device.SetPowerOnState(6));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => device.SetInputAsync(1, true));
+        Assert.Throws<ArgumentException>(() => new TasmotaSimulator(Contactor.Boards.Shelly.ShellyModels.OneRelay));
+        Assert.Throws<InvalidOperationException>(() => device.ChangePassword("x"));
+    }
+
+    private static Task<string> GetAsync(int port, string target)
+    {
+        return RawAsync(port, $"GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    }
+
+    private static async Task<string> RawAsync(int port, string request)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", port, Cancel);
+        var stream = tcp.GetStream();
+        try
+        {
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(request), Cancel);
+        }
+        catch (IOException)
+        {
+            // Closed by the device before the whole request went: no answer.
+            return "";
+        }
+
+        return await ReadAllAsync(stream);
+    }
+
+    private static async Task<string> ReadAllAsync(NetworkStream stream)
+    {
+        using var memory = new MemoryStream();
+        var buffer = new byte[4096];
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer, Cancel)) > 0)
+            {
+                memory.Write(buffer, 0, read);
+            }
+        }
+        catch (IOException)
+        {
+            // Reset by the simulator: what came before counts.
+        }
+
+        return Encoding.UTF8.GetString(memory.ToArray());
+    }
+
+    // The body of a chunked answer, its chunks put together.
+    private static string Body(string response)
+    {
+        var rest = response[(response.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..];
+        var body = new StringBuilder();
+        while (true)
+        {
+            var end = rest.IndexOf("\r\n", StringComparison.Ordinal);
+            var size = Convert.ToInt32(rest[..end], 16);
+            if (size == 0)
+            {
+                return body.ToString();
+            }
+
+            body.Append(rest.AsSpan(end + 2, size));
+            rest = rest[(end + 2 + size + 2)..];
+        }
+    }
+
+    private static string? Header(string response, string name)
+    {
+        return response.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ": ", StringComparison.OrdinalIgnoreCase))?[(name.Length + 2)..];
+    }
+}

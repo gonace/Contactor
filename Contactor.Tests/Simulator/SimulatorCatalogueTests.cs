@@ -24,6 +24,8 @@ public sealed class SimulatorCatalogueTests
     [InlineData("advantech-adam-6260", 8502)]
     [InlineData("shelly-1", 8180)]
     [InlineData("shelly-4", 8180)]
+    [InlineData("tasmota-1", 8190)]
+    [InlineData("tasmota-4", 8190)]
     public void Should_OfferTheModelsOwnPort_WhenItIsFree(string type, int port)
     {
         Assert.Equal(port, SimulatorCatalogue.FreePort(type, [9761, 4197]));
@@ -68,8 +70,8 @@ public sealed class SimulatorCatalogueTests
     {
         var manufacturers = SimulatorCatalogue.Manufacturers;
 
-        Assert.Equal(["Advantech", "Denkovi", "Devantech", "Shelly", "Velleman", "Waveshare"], manufacturers.Select(m => m.Name));
-        Assert.Equal([3, 4, 5, 4, 3, 5], manufacturers.Select(m => m.Models.Count));
+        Assert.Equal(["Advantech", "Denkovi", "Devantech", "Shelly", "Tasmota", "Velleman", "Waveshare"], manufacturers.Select(m => m.Name));
+        Assert.Equal([3, 4, 5, 4, 4, 3, 5], manufacturers.Select(m => m.Models.Count));
         Assert.Equal(SimulatorCatalogue.All.Count, manufacturers.Sum(m => m.Models.Count));
         Assert.All(manufacturers, m => Assert.All(m.Models, model => Assert.Equal(m.Name, model.Model.Brand)));
     }
@@ -85,6 +87,7 @@ public sealed class SimulatorCatalogueTests
         Assert.Equal(["ETH002-B", "ETH008-B", "ETH484-B", "ETH1610", "ETH8020-B"], Names("Devantech"));
         Assert.Equal(["DAEnetIP2 v2 2-relay kit", "DAEnetIP2 v2 8-relay kit", "DAEnetIP2 v2 16-relay kit", "smartDEN IP-16R-MT"], Names("Denkovi"));
         Assert.Equal(["Gen2+ 1", "Gen2+ 2", "Gen2+ 3", "Gen2+ 4"], Names("Shelly"));
+        Assert.Equal(["1-relay device", "2-relay device", "3-relay device", "4-relay device"], Names("Tasmota"));
         Assert.Equal(
             ["Modbus PoE ETH Relay", "Modbus PoE ETH Relay (B)", "Modbus PoE ETH Relay (C)", "Modbus PoE ETH Relay 16CH", "Modbus PoE ETH Relay 30CH"],
             Names("Waveshare"));
@@ -104,6 +107,11 @@ public sealed class SimulatorCatalogueTests
         "HTTP JSON-RPC, polled every 2 s",
         "80 → 8180",
         "Own rules: schedules and auto-on (the app reads them and can turn them off; there may be others it can't see). Power-on state per relay. No pulse.")]
+    [InlineData(
+        "tasmota-2",
+        "HTTP commands, polled every 2 s",
+        "80 → 8190",
+        "Own rules: the app can't tell whether it has any. One power-on state for the whole board. No pulse.")]
     public void Should_DescribeAModel_FromTheCatalogueAndItsCapabilities(string type, string talks, string port, string rules)
     {
         var model = SimulatorCatalogue.Find(type)!;
@@ -129,6 +137,7 @@ public sealed class SimulatorCatalogueTests
     [InlineData("waveshare-8", SimulatorLoginFields.None, "The board takes no login.")]
     [InlineData("advantech-adam-6060", SimulatorLoginFields.None, "The board takes no login.")]
     [InlineData("shelly-2", SimulatorLoginFields.Password, "A password only, at most 128 characters. Empty: the board asks for no password.")]
+    [InlineData("tasmota-2", SimulatorLoginFields.Password, "A password only, at most 32 characters. Empty: the board asks for no password.")]
     [InlineData("devantech-eth008", SimulatorLoginFields.Password, "A password only, at most 32 characters. Empty: the board asks for no password.")]
     [InlineData("denkovi-daenetip2-v2-8", SimulatorLoginFields.Password, "Its read-write community, 4 to 12 characters. Empty: the factory one, private.")]
     public void Should_OfferTheModelsOwnLoginFields_WithItsLimits(string type, SimulatorLoginFields fields, string text)

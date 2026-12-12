@@ -2,6 +2,7 @@ using System.Globalization;
 using Contactor.Boards;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 
@@ -10,8 +11,9 @@ namespace Contactor.Simulator;
 /// <summary>
 /// The page's switches for what a simulated board can do wrong, for the boards that have each: unreachable, hung, a relay
 /// refused, and each model's own cases (another Devantech module, the VM204's new key, the VM208 busy, the DAEnetIP2's
-/// lost requests, the Waveshare's refused relay modes). Each changes the board at once and says so in the traffic. What a
-/// board doesn't have is null or false, and setting it changes nothing. The Shelly's are in <see cref="ShellyControls"/>.
+/// lost requests, the Waveshare's refused relay modes, the Tasmota's PowerOnState and SetOption26). Each changes the
+/// board at once and says so in the traffic. What a board doesn't have is null or false, and setting it changes nothing.
+/// The Shelly's are in <see cref="ShellyControls"/>.
 /// </summary>
 public sealed class BoardSwitches
 {
@@ -300,6 +302,35 @@ public sealed class BoardSwitches
         }
 
         _log(refuse ? "Writes of the relay modes refused here" : "Writes of the relay modes taken again here");
+    }
+
+    /// <summary>A Tasmota device's <c>PowerOnState</c>, 0 to 5; null for any other board.</summary>
+    public int? PowerOnState => (_board as TasmotaSimulator)?.PowerOnState;
+
+    /// <summary>Sets a Tasmota device's <c>PowerOnState</c> as in its own console; 4 turns every relay on at once.</summary>
+    public void SetPowerOnState(int value)
+    {
+        // Without power the device takes no setting.
+        if (_board is not TasmotaSimulator tasmota || tasmota.IsPoweredOff || value < TasmotaApi.PowerOnOff || value > TasmotaApi.PowerOnPulseTimeOn
+            || !Change(() => tasmota.PowerOnState, tasmota.SetPowerOnState, value))
+        {
+            return;
+        }
+
+        _log(string.Create(CultureInfo.InvariantCulture, $"PowerOnState {value} set here"));
+    }
+
+    /// <summary>Whether a one-relay Tasmota device names its relay POWER1 (SetOption26); null for any other board.</summary>
+    public bool? UseIndexes => _board is TasmotaSimulator tasmota && RelayCount == 1 ? tasmota.UseIndexes : null;
+
+    public void SetUseIndexes(bool use)
+    {
+        if (_board is not TasmotaSimulator tasmota || tasmota.IsPoweredOff || RelayCount != 1 || !Change(() => tasmota.UseIndexes, v => tasmota.UseIndexes = v, use))
+        {
+            return;
+        }
+
+        _log(use ? "SetOption26 1 here: the relay is POWER1" : "SetOption26 0 here: the relay is POWER");
     }
 
     // Only the Waveshare models with relay modes, the (B) and (C), have them to refuse.

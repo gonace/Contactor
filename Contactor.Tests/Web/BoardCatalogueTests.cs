@@ -3,6 +3,7 @@ using Contactor.Boards.Advantech;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 using Contactor.Web.Features.Boards;
@@ -186,12 +187,34 @@ public sealed class BoardCatalogueTests
         Assert.Equal(new BoardLogin("", "quince7"), board.Connection.Login);
     }
 
+    [Theory]
+    [InlineData("tasmota-1", 1)]
+    [InlineData("Tasmota-2", 2)]
+    [InlineData(" tasmota-3", 3)]
+    [InlineData("TASMOTA-4 ", 4)]
+    public async Task Should_BuildEachTasmotaEntry_WhenChosen(string type, int relays)
+    {
+        await using var board = Build(type, settings: new() { ["Tasmota:Password"] = "quince7" });
+
+        Assert.Contains(board.Model, TasmotaModels.All);
+        Assert.Equal(type.Trim().ToLowerInvariant(), board.Model.Id);
+        var tasmota = Assert.IsType<TasmotaBoard>(board.Board);
+        Assert.Equal(relays, tasmota.Capabilities.RelayCount);
+        Assert.Same(board.Model, board.Services.GetRequiredService<TasmotaClient>().Model);
+        Assert.IsType<TasmotaConnection>(board.Connection);
+        Assert.IsType<TasmotaTraffic>(board.Traffic);
+        Assert.False(board.Connection.Endpoint.HasHost);
+        Assert.Equal(80, board.Connection.Endpoint.Port);
+        Assert.Equal(new BoardLogin("", "quince7"), board.Connection.Login);
+    }
+
     // Checked when the board is built, so a wrong setting fails where it is chosen, not later on the connection.
     [Fact]
     public void Should_RefuseToBuild_WithSettingsTheBoardCannotTake()
     {
         Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => Build("vm204", settings: new() { ["Vm204:PollSeconds"] = "0" }));
         Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => Build("shelly-1", settings: new() { ["Shelly:Password"] = new string('x', ShellyApi.PasswordMaxLength + 1) }));
+        Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => Build("tasmota-1", settings: new() { ["Tasmota:Password"] = new string('x', TasmotaApi.PasswordMaxLength + 1) }));
     }
 
     [Fact]
@@ -208,7 +231,7 @@ public sealed class BoardCatalogueTests
     [Fact]
     public void Should_ListTheBrands_InAlphabeticalOrder_EachWithItsModels()
     {
-        Assert.Equal(["Advantech", "Denkovi", "Devantech", "Shelly", "Velleman", "Waveshare"], BoardCatalogue.Brands.Select(m => m.Name));
+        Assert.Equal(["Advantech", "Denkovi", "Devantech", "Shelly", "Tasmota", "Velleman", "Waveshare"], BoardCatalogue.Brands.Select(m => m.Name));
         Assert.Equal(
             ["VM201", "VM204", "VM208"],
             BoardCatalogue.Brands.Single(m => m.Name == "Velleman").Models.Select(m => m.ModelName));
@@ -255,6 +278,10 @@ public sealed class BoardCatalogueTests
             ["shelly-2"] = readsMayHaveUnseen,
             ["shelly-3"] = readsMayHaveUnseen,
             ["shelly-4"] = readsMayHaveUnseen,
+            ["tasmota-1"] = cantTell,
+            ["tasmota-2"] = cantTell,
+            ["tasmota-3"] = cantTell,
+            ["tasmota-4"] = cantTell,
         };
 
         Assert.Equal(
@@ -262,17 +289,18 @@ public sealed class BoardCatalogueTests
             BoardCatalogue.All.Select(r => KeyValuePair.Create(r.Model.Id, r.Model.Capabilities.OwnRules!)).OrderBy(e => e.Key, StringComparer.Ordinal));
     }
 
-    // Only the Shelly devices say what their relays do after a power cut; every other model leaves it at "can't tell"
-    // until its own issue (the smartDEN's and the DAEnetIP2 v2's "Save Outputs": Issue #514 and Issue #515).
+    // Only the Shelly and Tasmota devices say what their relays do after a power cut; every other model leaves it at
+    // "can't tell" until its own issue (the smartDEN's and the DAEnetIP2 v2's "Save Outputs": Issue #514 and Issue #515).
+    // A Shelly has a state per relay, a Tasmota device one PowerOnState for all of them.
     [Fact]
-    public void Should_StateThePowerOnAbility_OfTheShellyDevicesOnly()
+    public void Should_StateThePowerOnAbility_OfTheShellyAndTasmotaDevicesOnly()
     {
         Assert.Equal(
-            ["shelly-1", "shelly-2", "shelly-3", "shelly-4"],
+            ["shelly-1", "shelly-2", "shelly-3", "shelly-4", "tasmota-1", "tasmota-2", "tasmota-3", "tasmota-4"],
             BoardCatalogue.All.Where(r => r.Model.Capabilities.PowerOn is not null).Select(r => r.Model.Id).Order(StringComparer.Ordinal));
         Assert.All(
             BoardCatalogue.All.Where(r => r.Model.Capabilities.PowerOn is not null),
-            r => Assert.True(r.Model.Capabilities.PowerOn!.PerRelay));
+            r => Assert.Equal(r.Model.Brand == "Shelly", r.Model.Capabilities.PowerOn!.PerRelay));
     }
 
     // The brand isn't repeated in the model's name, and the full name still reads as people know it.
@@ -287,6 +315,7 @@ public sealed class BoardCatalogueTests
         Assert.Equal("Waveshare Modbus PoE ETH Relay 30CH", BoardCatalogue.Find("waveshare-30")!.Model.Name);
         Assert.Equal("Denkovi DAEnetIP2 v2 16-relay kit", BoardCatalogue.Find("denkovi-daenetip2-v2-16")!.Model.Name);
         Assert.Equal("Shelly Gen2+ 2", BoardCatalogue.Find("shelly-2")!.Model.Name);
+        Assert.Equal("Tasmota 2-relay device", BoardCatalogue.Find("tasmota-2")!.Model.Name);
     }
 
     private static ActiveBoard Build(string type, string vm208Host = "127.0.0.1", Dictionary<string, string?>? settings = null)

@@ -3,12 +3,14 @@ using Contactor.Boards.Advantech;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 using Contactor.Web.Features.Advantech;
 using Contactor.Web.Features.Denkovi;
 using Contactor.Web.Features.Devantech;
 using Contactor.Web.Features.Shelly;
+using Contactor.Web.Features.Tasmota;
 using Contactor.Web.Features.Vm201;
 using Contactor.Web.Features.Vm204;
 using Contactor.Web.Features.Vm208;
@@ -61,6 +63,10 @@ public static class BoardCatalogue
         new(ShellyModels.TwoRelays, ShellyBoards.Create),
         new(ShellyModels.ThreeRelays, ShellyBoards.Create),
         new(ShellyModels.FourRelays, ShellyBoards.Create),
+        new(TasmotaModels.OneRelay, TasmotaBoards.Create),
+        new(TasmotaModels.TwoRelays, TasmotaBoards.Create),
+        new(TasmotaModels.ThreeRelays, TasmotaBoards.Create),
+        new(TasmotaModels.FourRelays, TasmotaBoards.Create),
     ];
 
     /// <summary>The brands in alphabetical order, each with its models in the catalogue's order.</summary>

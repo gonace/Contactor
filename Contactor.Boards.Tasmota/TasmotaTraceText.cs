@@ -1,0 +1,178 @@
+using System.Globalization;
+using System.Net;
+
+namespace Contactor.Boards.Tasmota;
+
+/// <summary>
+/// The Tasmota device's requests and answers in plain words, for the app's Debug screen and the simulator alike, e.g.
+/// "Turn on relay 3" with "GET /cm?user=…&amp;password=…&amp;cmnd=Power3%20On" below it. The user name and the password
+/// never show: <see cref="Redact"/> hides them in a request, and an answer other than 200 or 401 shows only its code,
+/// as Tasmota's "not found" page repeats every argument it got, the password too (<c>HandleNotFound</c>).
+/// </summary>
+public static class TasmotaTraceText
+{
+    /// <summary>The query parameters that are never shown.</summary>
+    private static readonly string[] Hidden = ["user", "password"];
+
+    // Enough for a State answer's start; nobody reads a whole one on a phone.
+    private const int MaxShownLength = 200;
+
+    /// <summary>A request target with the user name and the password replaced by "…".</summary>
+    public static string Redact(string pathAndQuery)
+    {
+        ArgumentNullException.ThrowIfNull(pathAndQuery);
+        var question = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
+        if (question < 0)
+        {
+            return Shorten(Printable(pathAndQuery));
+        }
+
+        // Printable before the "…" goes in, which isn't.
+        var parameters = pathAndQuery[(question + 1)..].Split('&').Select(pair =>
+        {
+            var equals = pair.IndexOf('=', StringComparison.Ordinal);
+            var name = equals < 0 ? pair : pair[..equals];
+            return Hidden.Contains(Decode(name), StringComparer.OrdinalIgnoreCase) ? $"{Printable(name)}=…" : Printable(pair);
+        });
+        return Shorten($"{Printable(pathAndQuery[..question])}?{string.Join('&', parameters)}");
+    }
+
+    /// <summary>A request as it goes on the wire, the password hidden: "GET /cm?user=…&amp;password=…&amp;cmnd=State".</summary>
+    public static string RequestBytes(string pathAndQuery)
+    {
+        return "GET " + Redact(pathAndQuery);
+    }
+
+    /// <summary>
+    /// What a command asks for: "Ask for status", "Turn on relay 3", "Ask what the relays do after a power cut", "Set
+    /// every relay to off after a power cut"; "Send …" for any other.
+    /// </summary>
+    public static string Request(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var parts = command.Split(' ', 2);
+        var name = parts[0];
+        var value = parts.Length > 1 ? parts[1].Trim() : "";
+        if (name.Equals(TasmotaApi.State, StringComparison.OrdinalIgnoreCase) && value.Length == 0)
+        {
+            return "Ask for status";
+        }
+
+        if (name.Equals(TasmotaApi.PowerOnStateCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            return value.Length == 0
+                ? "Ask what the relays do after a power cut"
+                : int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                    ? $"Set after a power cut: every relay {PowerOnName(number)}"
+                    : $"Send {Shorten(Printable(command))}";
+        }
+
+        if (name.StartsWith("Power", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out var relay)
+            && relay > 0
+            && (value.Equals("On", StringComparison.OrdinalIgnoreCase) || value.Equals("Off", StringComparison.OrdinalIgnoreCase)))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"Turn {value.ToLowerInvariant()} relay {relay}");
+        }
+
+        return $"Send {Shorten(Printable(command))}";
+    }
+
+    /// <summary>"Status: relay 1 and 3 on", "Status: all off".</summary>
+    public static string Status(TasmotaStatus status, int relayCount)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        return status.Relays == 0 ? "Status: all off" : $"Status: {Channels(status.Relays, relayCount)} on";
+    }
+
+    /// <summary>"Relay 3 on", or "Relay 3 stayed off" when the device answered with the other state.</summary>
+    public static string Switched(int relay, bool asked, bool now)
+    {
+        return asked == now
+            ? string.Create(CultureInfo.InvariantCulture, $"Relay {relay} {(now ? "on" : "off")}")
+            : string.Create(CultureInfo.InvariantCulture, $"Relay {relay} stayed {(now ? "on" : "off")}");
+    }
+
+    /// <summary>"Every relay after a power cut: as before (PowerOnState 3)"; "unknown" when it wasn't read.</summary>
+    public static string PowerOnRead(int? value)
+    {
+        return value is { } number
+            ? string.Create(CultureInfo.InvariantCulture, $"Every relay after a power cut: {PowerOnName(number)} (PowerOnState {number})")
+            : "Every relay after a power cut: unknown";
+    }
+
+    /// <summary>
+    /// An answer as text: "200 {…}" or "401 {…}", anything unprintable as "·" and cut after 200 characters; only the code
+    /// for any other, whose page may repeat the password.
+    /// </summary>
+    public static string Answer(int statusCode, string? body)
+    {
+        var code = statusCode.ToString(CultureInfo.InvariantCulture);
+        if (string.IsNullOrEmpty(body) || statusCode is not ((int)HttpStatusCode.OK or (int)HttpStatusCode.Unauthorized))
+        {
+            return code;
+        }
+
+        return $"{code} {Shorten(Printable(body))}";
+    }
+
+    /// <summary>"all", "relay 3" or "relay 1, 3 and 4".</summary>
+    public static string Channels(byte mask, int count)
+    {
+        if (mask == (1 << count) - 1)
+        {
+            return "all";
+        }
+
+        var relays = Enumerable.Range(1, count)
+            .Where(relay => (mask & (1 << (relay - 1))) != 0)
+            .Select(relay => relay.ToString(CultureInfo.InvariantCulture))
+            .ToList();
+        return relays.Count switch
+        {
+            0 => "no relays",
+            1 => $"relay {relays[0]}",
+            _ => $"relay {string.Join(", ", relays[..^1])} and {relays[^1]}",
+        };
+    }
+
+    /// <summary>The text with every character outside printable ASCII as "·".</summary>
+    public static string Printable(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return new string([.. text.Select(c => c is >= ' ' and <= '~' ? c : '·')]);
+    }
+
+    // A PowerOnState value in words: those the app sets as it names them, the others as the docs do.
+    private static string PowerOnName(int value)
+    {
+        return value switch
+        {
+            TasmotaApi.PowerOnOff => "off",
+            TasmotaApi.PowerOnSaved => "as before",
+            TasmotaApi.PowerOnOn => "on",
+            TasmotaApi.PowerOnToggle => "the opposite of before",
+            TasmotaApi.PowerOnAlwaysOn => "on, with no control",
+            TasmotaApi.PowerOnPulseTimeOn => "on after PulseTime",
+            _ => "unknown",
+        };
+    }
+
+    // A query parameter's name as the device reads it ("%70assword" is "password"); the name as it is when it can't be.
+    private static string Decode(string name)
+    {
+        try
+        {
+            return Uri.UnescapeDataString(name);
+        }
+        catch (UriFormatException)
+        {
+            return name;
+        }
+    }
+
+    private static string Shorten(string text)
+    {
+        return text.Length <= MaxShownLength ? text : text[..MaxShownLength] + "…";
+    }
+}

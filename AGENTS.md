@@ -46,6 +46,7 @@ Contactor.Boards.Advantech/ # The Advantech ADAM-6060, ADAM-6066 and ADAM-6260 (
 Contactor.Boards.Denkovi/   # The Denkovi smartDEN IP-16R-MT (Modbus TCP) and the DAEnetIP2 v2 kits (SNMPv1 over UDP): codecs, clients, simulators and their adapters (SmartDen*, DaenetIp2*: Board, Connection, Traffic). No web/EF. README.md: their protocols
 Contactor.Boards.Devantech/ # The Devantech ETH002-B, ETH008-B, ETH1610, ETH484-B and ETH8020-B: binary TCP commands, client, simulator and its adapters (DevantechBoard, DevantechConnection, DevantechTraffic). No web/EF. README.md: its protocol
 Contactor.Boards.Shelly/    # Shelly Gen2+ devices with 1 to 4 relays (HTTP RPC with SHA-256 digest): client, simulator and its adapters (ShellyBoard, ShellyConnection, ShellyTraffic). No web/EF. README.md: its protocol
+Contactor.Boards.Tasmota/   # Devices that run Tasmota, with 1 to 4 relays (HTTP commands on /cm): client, simulator and its adapters (TasmotaBoard, TasmotaConnection, TasmotaTraffic). No web/EF. README.md: its protocol
 Contactor.Boards.Velleman/  # The Velleman VM201 (packet codec), VM204 and VM208 (HTTP clients): their clients, simulators and adapters (Vm201Board, Vm204Connection, Vm208Traffic …). No web/EF. README.md: their protocols and routes
 Contactor.Boards.Waveshare/ # The Waveshare Modbus PoE ETH relays: Modbus RTU codec, client, simulator and its adapters (WaveshareBoard, WaveshareConnection, WaveshareTraffic). No web/EF. README.md: its protocol
 Contactor.Web/            # Blazor app, EF Core, background services, identity
@@ -64,6 +65,7 @@ Contactor.Tests/          # The only test project
   Devantech/                # Command bytes and layouts, the trace lines that hide secrets, simulator + client against the simulator
   Shelly/                   # RPC JSON, digest, the trace lines that hide secrets, simulator + client against the simulator
   Simulator/                # The simulator's boards and page
+  Tasmota/                  # State, Power and PowerOnState answers, the trace lines that hide secrets, simulator + client against the simulator
   Velleman/                 # VM201 codec, VM204 and VM208 JSON, login, the trace lines that hide secrets, connections + clients against the simulator
   Waveshare/                # Modbus codec, simulator + client against the simulator
   Web/                      # Scheduling, auto-off, daylight saving, identity

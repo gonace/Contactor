@@ -1,0 +1,160 @@
+using System.Globalization;
+
+namespace Contactor.Boards.Tasmota;
+
+/// <summary>
+/// What the app uses of Tasmota's commands over HTTP, from Tasmota's own docs (https://tasmota.github.io/docs/Commands/,
+/// read 2026-12-12) and, where they are silent, its firmware source at the tag v16.0.0
+/// (https://github.com/arendst/Tasmota/tree/v16.0.0). Each command is one <c>GET /cm?cmnd=…</c>; the device never sends
+/// anything by itself over HTTP, so the app polls it. <c>Contactor.Boards.Tasmota/README.md</c> names the source of
+/// every fact.
+/// </summary>
+public static class TasmotaApi
+{
+    /// <summary>The route of a command: <c>http://&lt;ip&gt;/cm?cmnd=Power%20On</c> (docs, "with Web Requests").</summary>
+    public const string CommandPath = "/cm";
+
+    /// <summary>The web server's port: <c>WEB_PORT</c> 80 (<c>my_user_config.h</c>), as in the docs' examples.</summary>
+    public const int DefaultPort = 80;
+
+    /// <summary>
+    /// The user name with the password: <c>WEB_USERNAME</c>, "admin" (<c>my_user_config.h</c>; docs, <c>WebPassword</c>:
+    /// "Default WEB_USERNAME = admin"). Always this one, so the screens ask for the password only.
+    /// </summary>
+    public const string Username = "admin";
+
+    /// <summary>The longest password: "set webUI password (32 char limit)" (docs, <c>WebPassword</c>).</summary>
+    public const int PasswordMaxLength = 32;
+
+    /// <summary>The most relays an entry has: the catalogue's entries are for 1 to 4.</summary>
+    public const int MaxRelayCount = 4;
+
+    /// <summary>
+    /// The longest answer the app reads. A <c>State</c> answer is a few hundred bytes; <c>/cm</c> answers with every JSON
+    /// line the command logged, joined, so this leaves room for a few (<c>HandleHttpCommand</c>).
+    /// </summary>
+    public const int MaxResponseBytes = 8192;
+
+    /// <summary>"Display current device state" (docs, "Management"): every relay's <c>POWER</c> key, as a poll reads it.</summary>
+    public const string State = "State";
+
+    /// <summary>
+    /// "Control power state when the device is powered up" (docs, "Control"); without a value it answers the current one,
+    /// <c>{"PowerOnState":3}</c> (<c>CmndPowerOnState</c>, <c>ResponseCmndNumber</c>). One setting for the whole device
+    /// (<c>Settings-&gt;poweronstate</c>).
+    /// </summary>
+    public const string PowerOnStateCommand = "PowerOnState";
+
+    /// <summary>The key of the warning in <c>/cm</c>'s answers: <c>{"WARNING":"…"}</c> (<c>D_RSLT_WARNING</c>, <c>i18n.h</c>).</summary>
+    public const string WarningKey = "WARNING";
+
+    /// <summary>
+    /// The key of a command the device didn't carry out: <c>{"Command":"Error","Input":"…"}</c> or
+    /// <c>{"Command":"Unknown","Input":"…"}</c> (<c>CommandHandler</c>, <c>support_command.ino</c>).
+    /// </summary>
+    public const string CommandKey = "Command";
+
+    /// <summary>The key a <c>State</c> answer always has, which tells it from another device's JSON (<c>MqttShowState</c>).</summary>
+    public const string UptimeSecondsKey = "UptimeSec";
+
+    /// <summary>A relay that is on in an answer: <c>StateText2</c>'s default, <c>MQTT_STATUS_ON</c> (<c>my_user_config.h</c>).</summary>
+    public const string On = "ON";
+
+    /// <summary>A relay that is off in an answer: <c>StateText1</c>'s default, <c>MQTT_STATUS_OFF</c> (<c>my_user_config.h</c>).</summary>
+    public const string Off = "OFF";
+
+    /// <summary><c>PowerOnState 0</c>: "keep power(s) OFF after power up" (docs, "Control").</summary>
+    public const int PowerOnOff = 0;
+
+    /// <summary><c>PowerOnState 1</c>: "turn power(s) ON after power up" (docs, "Control").</summary>
+    public const int PowerOnOn = 1;
+
+    /// <summary><c>PowerOnState 2</c>: "toggle power(s) from last saved state" (docs, "Control"). The app never sets it.</summary>
+    public const int PowerOnToggle = 2;
+
+    /// <summary><c>PowerOnState 3</c>: "switch power(s) to their last saved state (default)" (docs, "Control").</summary>
+    public const int PowerOnSaved = 3;
+
+    /// <summary>
+    /// <c>PowerOnState 4</c>: "turn power(s) ON and disable further power control" (docs, "Control"): setting it turns
+    /// every relay on at once (<c>CmndPowerOnState</c>), and no command turns one off (<c>SetDevicePower</c>). The app
+    /// never sets it.
+    /// </summary>
+    public const int PowerOnAlwaysOn = 4;
+
+    /// <summary>
+    /// <c>PowerOnState 5</c>: "after a PulseTime period turn power(s) ON (acts as inverted PulseTime mode)" (docs,
+    /// "Control"). The app never sets it.
+    /// </summary>
+    public const int PowerOnPulseTimeOn = 5;
+
+    /// <summary>
+    /// What the device does after a power cut, for every relay at once: the three of <see cref="PowerOnState"/> that a
+    /// <c>PowerOnState</c> value means as it is (0, 3 and 1). The others (2, 4 and 5) are left out: the app shows them as
+    /// unknown and never sets them.
+    /// </summary>
+    public static PowerOnAbility PowerOn { get; } = new([PowerOnState.Off, PowerOnState.AsBefore, PowerOnState.On], perRelay: false);
+
+    /// <summary>A <c>PowerOnState</c> value as a state: 0 off, 1 on, 3 as before; null for 2, 4, 5 and anything else.</summary>
+    public static PowerOnState? ToPowerOnState(int value)
+    {
+        return value switch
+        {
+            PowerOnOff => PowerOnState.Off,
+            PowerOnSaved => PowerOnState.AsBefore,
+            PowerOnOn => PowerOnState.On,
+            _ => null,
+        };
+    }
+
+    /// <summary>The <c>PowerOnState</c> value for a state the device has (<see cref="PowerOn"/>); throws for any other.</summary>
+    public static int ToPowerOnValue(PowerOnState state)
+    {
+        return state switch
+        {
+            PowerOnState.Off => PowerOnOff,
+            PowerOnState.AsBefore => PowerOnSaved,
+            PowerOnState.On => PowerOnOn,
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state the app sets on a Tasmota device."),
+        };
+    }
+
+    /// <summary>
+    /// The command that turns one relay on or off and leaves the others: <c>Power&lt;x&gt; On</c> or <c>Power&lt;x&gt; Off</c>
+    /// (docs, "Control": "Control the corresponding power state"; <c>CmndPower</c>, <c>ExecuteCommandPower</c>).
+    /// </summary>
+    public static string Power(int relay, bool on)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
+        return string.Create(CultureInfo.InvariantCulture, $"Power{relay} {(on ? "On" : "Off")}");
+    }
+
+    /// <summary>The command that sets what the device does after a power cut: <c>PowerOnState &lt;n&gt;</c>.</summary>
+    public static string SetPowerOn(PowerOnState state)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{PowerOnStateCommand} {ToPowerOnValue(state)}");
+    }
+
+    /// <summary>
+    /// The key of a relay's state in an answer: <c>POWER</c> on a device with one relay, unless <c>SetOption26</c> is 1,
+    /// and <c>POWER&lt;x&gt;</c> otherwise (docs, <c>SetOption26</c>; <c>GetPowerDevice</c>, <c>support.ino</c>).
+    /// </summary>
+    public static string PowerKey(int relay, bool indexed)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
+        return indexed ? string.Create(CultureInfo.InvariantCulture, $"POWER{relay}") : "POWER";
+    }
+
+    /// <summary>
+    /// The request target for a command, with the password when there is one: <c>/cm?user=admin&amp;password=…&amp;cmnd=…</c>
+    /// (docs, "with Web Requests"), each value escaped, a space as <c>%20</c>. A secret when it has the password: never log
+    /// it, and trace it only through <see cref="TasmotaTraceText.Redact"/>.
+    /// </summary>
+    public static string Target(string command, string password)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(password);
+        var login = password.Length == 0 ? "" : $"user={Uri.EscapeDataString(Username)}&password={Uri.EscapeDataString(password)}&";
+        return $"{CommandPath}?{login}cmnd={Uri.EscapeDataString(command)}";
+    }
+}
