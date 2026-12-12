@@ -9,8 +9,6 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
-    <!-- Overrides Aspire's vulnerable MessagePack; see Directory.Packages.props. -->
-    <PackageReference Include="MessagePack" />
   </ItemGroup>
   
   <ItemGroup>
