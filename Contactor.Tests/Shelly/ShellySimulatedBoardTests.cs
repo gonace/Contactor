@@ -123,6 +123,16 @@ public sealed class ShellySimulatedBoardTests
         Assert.Equal(15, device.ConfigRevision);
         Assert.EndsWith("\"error\":{\"code\":-103,\"message\":\"Invalid argument 'in_mode'\"}}", await PostAsync(device.Port, "{\"id\":7,\"method\":\"Switch.SetConfig\",\"params\":{\"id\":0,\"config\":{\"in_mode\":\"toggle\"}}}"), StringComparison.Ordinal);
         Assert.Equal(("detached", 15L), (device.InputMode(1), device.ConfigRevision));
+
+        // Auto-off, set at the device and with SetConfig: cfg_rev grows once for each change, and a value that isn't true
+        // or false is refused.
+        device.SetAutoOff(2, true);
+        Assert.Contains("\"auto_off\":true,", Body(await PostAsync(device.Port, "{\"id\":8,\"method\":\"Switch.GetConfig\",\"params\":{\"id\":1}}")), StringComparison.Ordinal);
+        Assert.Equal(16, device.ConfigRevision);
+        Assert.EndsWith("\"error\":{\"code\":-103,\"message\":\"Invalid argument 'auto_off'\"}}", await PostAsync(device.Port, "{\"id\":9,\"method\":\"Switch.SetConfig\",\"params\":{\"id\":1,\"config\":{\"auto_off\":\"false\"}}}"), StringComparison.Ordinal);
+        Assert.Equal((true, 16L), (device.AutoOff(2), device.ConfigRevision));
+        Assert.EndsWith("\"result\":{\"restart_required\":false}}", await PostAsync(device.Port, "{\"id\":10,\"method\":\"Switch.SetConfig\",\"params\":{\"id\":1,\"config\":{\"auto_off\":false}}}"), StringComparison.Ordinal);
+        Assert.Equal((false, false, 17L), (device.AutoOff(1), device.AutoOff(2), device.ConfigRevision));
     }
 
     [Fact]

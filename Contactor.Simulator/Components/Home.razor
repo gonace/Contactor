@@ -414,6 +414,17 @@
                                                 </label>
                                             }
                                         </div>
+                                        <h4 class="label" id="auto-off-head">AUTO-OFF · @MaskText(rules.AutoOff, capabilities).ToUpperInvariant()</h4>
+                                        <div class="timer-relays" role="group" aria-labelledby="auto-off-head" style="--columns: @capabilities.RelayCount.ToString(CultureInfo.InvariantCulture)">
+                                            @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
+                                            {
+                                                var number = relay;
+                                                <label class="check" @key="number">
+                                                    <input type="checkbox" checked="@rules.AutoOff.Contains(number)" @onchange="e => rules.SetAutoOff(number, e.Value is true)" />
+                                                    Relay @number
+                                                </label>
+                                            }
+                                        </div>
                                         <h4 class="label" id="input-mode-head">INPUT MODE</h4>
                                         <div class="timer-relays" role="group" aria-labelledby="input-mode-head" style="--columns: @capabilities.RelayCount.ToString(CultureInfo.InvariantCulture)">
                                             @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
@@ -471,7 +482,7 @@
                                                 </label>
                                             }
                                         </div>
-                                        <span class="hint">Switch.GetConfig and SetConfig, which the app reads and turns auto-on off with. "Never answered" holds the connection until the simulator stops, for a schedule's Schedule.Update too.</span>
+                                        <span class="hint">Switch.GetConfig and SetConfig, which the app reads and turns auto-on and auto-off off with. "Never answered" holds the connection until the simulator stops, for a schedule's Schedule.Update too.</span>
                                     }
                                     @if (current.SmartDen is { } week)
                                     {
@@ -1089,7 +1100,7 @@
         {
             var on = shelly.Schedules.Count(s => s.Enable);
             var schedules = on == 1 ? "1 schedule on" : $"{on.ToString(CultureInfo.InvariantCulture)} schedules on";
-            return $"{schedules} · auto-on: {MaskText(shelly.AutoOn, capabilities)}";
+            return $"{schedules} · auto-on: {MaskText(shelly.AutoOn, capabilities)} · auto-off: {MaskText(shelly.AutoOff, capabilities)}";
         }
 
         if (board.SmartDen is { } week)

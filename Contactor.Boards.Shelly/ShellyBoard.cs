@@ -70,7 +70,7 @@ public sealed class ShellyBoard : IRelayBoard
 
     /// <summary>
     /// Turns off the device's schedules behind the <see cref="OwnRuleKind.Timer"/> rules, the auto-on of the
-    /// <see cref="OwnRuleKind.AutoOn"/> rules and the input mode of the <see cref="OwnRuleKind.InputEdge"/> and
+    /// <see cref="OwnRuleKind.AutoOn"/> rules, the auto-off of the <see cref="OwnRuleKind.AutoOff"/> rules and the input mode of the <see cref="OwnRuleKind.InputEdge"/> and
     /// <see cref="OwnRuleKind.InputToggle"/> rules (<see cref="ShellyClient.TurnOffOwnRulesAsync"/>), and reads them back.
     /// </summary>
     public Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)

@@ -122,16 +122,23 @@ public static class ShellyTraceText
 
     /// <summary>
     /// A relay's settings as read: "Relay 2 after a power cut: off", and " · turns on again by itself" with its auto-on
-    /// on, or " · auto-on unknown" when it couldn't be read; then " · its input switches it at each change",
-    /// " · a press on its input switches it", or " · input mode unknown", from <paramref name="input"/>.
+    /// on, or " · auto-on unknown" when it couldn't be read; " · turns off again by itself" with its auto-off on, or
+    /// " · auto-off unknown"; then " · its input switches it at each change", " · a press on its input switches it", or
+    /// " · input mode unknown", from <paramref name="input"/>.
     /// </summary>
-    public static string SettingsRead(int relay, PowerOnState? state, bool? autoOn, ShellyInputRule? input)
+    public static string SettingsRead(int relay, PowerOnState? state, bool? autoOn, bool? autoOff, ShellyInputRule? input)
     {
         var suffix = autoOn switch
         {
             true => " · turns on again by itself",
             false => "",
             null => " · auto-on unknown",
+        };
+        suffix += autoOff switch
+        {
+            true => " · turns off again by itself",
+            false => "",
+            null => " · auto-off unknown",
         };
         var inputSuffix = input?.Kind switch
         {
@@ -217,6 +224,18 @@ public static class ShellyTraceText
     public static string AutoOnOff(int relay)
     {
         return string.Create(CultureInfo.InvariantCulture, $"Relay {relay}'s auto-on is off");
+    }
+
+    /// <summary>A request to turn one relay's auto-off off: "Turn off relay 2's auto-off".</summary>
+    public static string TurnOffAutoOff(int relay)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"Turn off relay {relay}'s auto-off");
+    }
+
+    /// <summary>The device took it: "Relay 2's auto-off is off".</summary>
+    public static string AutoOffOff(int relay)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"Relay {relay}'s auto-off is off");
     }
 
     /// <summary>A settings read that stopped at a relay: "Settings not read from relay 2 on: unknown after a power cut".</summary>

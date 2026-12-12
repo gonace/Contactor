@@ -237,7 +237,7 @@ public static class SimulatorCatalogue
         {
             Protocol = "HTTP JSON-RPC",
             PollSeconds = new ShellyOptions().PollSeconds,
-            OwnRulesName = "schedules and auto-on",
+            OwnRulesName = "schedules, auto-on and auto-off",
         }),
         .. TasmotaModels.All.Select(model => new SimulatorModel(
             model,
