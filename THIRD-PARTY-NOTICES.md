@@ -24,8 +24,9 @@ texts too.
 
 - The list of cities for the location of sunrise and sunset, `Contactor.Web/Features/Location/cities.tsv.gz`, embedded
   in the app. Made by `scripts/cities/make.mjs` from GeoNames' `cities15000`, `countryInfo`, `admin1CodesASCII` and
-  `alternateNamesV2` (https://download.geonames.org/export/dump/). Changed: only each city's English and Swedish names,
-  region, country, coordinates, time zone and population are kept.
+  `alternateNamesV2` (https://download.geonames.org/export/dump/). Changed: parts of cities are left out, and only each
+  city's English and Swedish names, its names in its country's languages, region, country, coordinates, time zone and
+  population are kept.
 - GeoNames (https://www.geonames.org).
 - Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
   https://creativecommons.org/licenses/by/4.0/.
