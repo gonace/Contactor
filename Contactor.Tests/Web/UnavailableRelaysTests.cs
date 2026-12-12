@@ -486,7 +486,7 @@ public sealed partial class UnavailableRelaysTests
         Assert.Matches("class=\"toggle\"[^>]*disabled", card);
 
         var group = await PageAsync(app, $"/group/{id}");
-        Assert.Contains("class=\"offline group-unavailable\"", group, StringComparison.Ordinal);
+        Assert.Contains("class=\"offline group-warning\"", group, StringComparison.Ordinal);
         Assert.Contains("Heat is unavailable to Contactor", group, StringComparison.Ordinal);
         Assert.Matches("class=\"toggle\"[^>]*disabled", group);
 

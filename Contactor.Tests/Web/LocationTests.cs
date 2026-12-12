@@ -48,6 +48,9 @@ public sealed class LocationTests : IAsyncLifetime
         Assert.Equal(Gothenburg, Cities.Search("Göteb")[0].Id);
         Assert.Equal(Gothenburg, Cities.Search("GOTEB")[0].Id);
         Assert.Contains(Cities.Search("york"), c => c.EnglishName == "New York");
+
+        // A city's name in its own country's language: Copenhagen is København in Danish.
+        Assert.Contains(Cities.Search("Københ"), c => c.EnglishName == "Copenhagen");
         Assert.Empty(Cities.Search("s"));
         Assert.Equal("Göteborg, Sverige", Cities.Label(Cities.Find(Gothenburg)!, "sv"));
     }

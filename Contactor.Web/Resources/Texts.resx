@@ -1921,7 +1921,7 @@
     <value>City</value>
   </data>
   <data name="Location.CityMissing" xml:space="preserve">
-    <value>That city isn't in the list any more. Choose it again.</value>
+    <value>That city isn't in the list any more. Choose another city or enter coordinates.</value>
   </data>
   <data name="Location.Coordinates.Hint" xml:space="preserve">
     <value>In degrees, e.g. 59.33 and 18.07. South and west are negative.</value>
@@ -2115,7 +2115,7 @@
     <comment>On a relay's card on Relays.</comment>
   </data>
   <data name="OwnRules.CardLine.Toggle" xml:space="preserve">
-    <value>A pulse on its input can flip it</value>
+    <value>A pulse on its input can switch it</value>
   </data>
   <data name="OwnRules.Found.Date" xml:space="preserve">
     <value>Found {0} at {1}</value>
@@ -2155,7 +2155,7 @@
     <comment>On a group's card on Relays: {0} is the relays' names in the group, e.g. "Fan and Heat".</comment>
   </data>
   <data name="OwnRules.GroupLine.Toggle" xml:space="preserve">
-    <value>A pulse on an input can flip {0}</value>
+    <value>A pulse on an input can switch {0}</value>
   </data>
   <data name="OwnRules.Keep" xml:space="preserve">
     <value>Keep</value>
@@ -2280,10 +2280,10 @@
     <value>This board has timers of its own</value>
   </data>
   <data name="OwnRules.Step.Title.Toggle_One" xml:space="preserve">
-    <value>This board has an input that flips a relay</value>
+    <value>This board has an input that switches a relay</value>
   </data>
   <data name="OwnRules.Step.Title.Toggle_Other" xml:space="preserve">
-    <value>This board has inputs that flip relays</value>
+    <value>This board has inputs that switch relays</value>
   </data>
   <data name="OwnRules.TheBoard" xml:space="preserve">
     <value>The board</value>
@@ -2388,10 +2388,10 @@
     <comment>{0} is "The board" (OwnRules.TheBoard) or the board's name.</comment>
   </data>
   <data name="OwnRules.Warning.Toggle_One" xml:space="preserve">
-    <value>{0} has an input that flips a relay</value>
+    <value>{0} has an input that switches a relay</value>
   </data>
   <data name="OwnRules.Warning.Toggle_Other" xml:space="preserve">
-    <value>{0} has inputs that flip relays</value>
+    <value>{0} has inputs that switch relays</value>
   </data>
   <data name="Relays.AllBoardsOff" xml:space="preserve">
     <value>Turn off all boards</value>

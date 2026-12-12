@@ -13,16 +13,16 @@ public sealed record ScheduleWindow(int ScheduleId, int? RelayId, int? GroupId, 
 }
 
 /// <summary>
-/// Turns schedules (local days and times) into runs in UTC. A run belongs to the day it starts, also over
-/// midnight. Daylight saving: a local time that doesn't exist (02:30 on the spring change) moves to the first valid
-/// minute after it, and one that exists twice (02:30 on the autumn change) counts once, at its first occurrence.
-/// A side that follows the sun (Issue #652) takes that day's sunrise or sunset at the location, moved by its offset.
-/// When both sides are times of day, an off time not after the on time is the next day. When both follow the sun, the
-/// schedule's shape alone decides (sunrise counted as 06:00 and sunset as 18:00, with the offsets): sunset to sunrise is
-/// the next day, sunrise to sunset the same day, and the day is skipped when the off doesn't come after the on. When one
-/// follows the sun: an off after the on the same day is that day; else an off that comes after the on in the shape is
-/// the next day, e.g. sunset to 01:00; else the day is skipped, e.g. sunset to 22:00 in June, when the sun sets after 22:00. A day without the sun's time (polar day
-/// or night), or without a location, is skipped too.
+/// Turns schedules (local days and times) into runs in UTC. A run belongs to the day it starts, also over midnight.
+/// Daylight saving: a local time that doesn't exist (02:30 on the spring change) moves to the first valid minute after
+/// it, and one that exists twice (02:30 on the autumn change) counts once, at its first occurrence. A side that follows
+/// the sun (Issue #652) takes that day's sunrise or sunset at the location, moved by its offset. When both sides are
+/// times of day, an off time not after the on time is the next day. When both follow the sun, the schedule's shape
+/// alone decides (sunrise counted as 06:00 and sunset as 18:00, with the offsets): sunset to sunrise is the next day,
+/// sunrise to sunset the same day, and the day is skipped when the off doesn't come after the on. When one follows the
+/// sun: an off after the on the same day is that day; else an off that comes after the on in the shape is the next
+/// day, e.g. sunset to 01:00; else the day is skipped, e.g. sunset to 22:00 in June, when the sun sets after 22:00. A
+/// day without the sun's time (polar day or night), or without a location, is skipped too.
 /// </summary>
 public static class ScheduleCalendar
 {

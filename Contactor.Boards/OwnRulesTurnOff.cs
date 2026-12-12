@@ -47,17 +47,19 @@ public sealed class OwnRulesTurnOff
     /// each unit's rules and whether the board confirmed it off. A rule not taken in a unit that went off is also off
     /// when every unit that holds it went off, otherwise partly off. Never a rule of <paramref name="cantTurnOff"/>
     /// (<see cref="OwnRules.CantTurnOff"/>), which stays, as <see cref="OwnRules.GoesWith(IEnumerable{OwnRule})"/> says.
+    /// Required, so a board with such rules can't leave them out: a board without them passes an empty list.
     /// </summary>
     public static OwnRulesTurnOff From(
         IReadOnlyList<OwnRule> taken,
         IEnumerable<(IReadOnlyCollection<OwnRule> Rules, bool Off)> units,
-        IEnumerable<OwnRule>? cantTurnOff = null)
+        IEnumerable<OwnRule> cantTurnOff)
     {
         ArgumentNullException.ThrowIfNull(taken);
         ArgumentNullException.ThrowIfNull(units);
+        ArgumentNullException.ThrowIfNull(cantTurnOff);
         List<(IReadOnlyCollection<OwnRule> Rules, bool Off)> all = [.. units];
         HashSet<OwnRule> done = [.. taken];
-        HashSet<OwnRule> stays = [.. cantTurnOff ?? []];
+        HashSet<OwnRule> stays = [.. cantTurnOff];
         List<OwnRule> touched = [.. all.Where(u => u.Off).SelectMany(u => u.Rules).Distinct()
             .Where(r => !done.Contains(r) && !stays.Contains(r))
             .OrderBy(r => r.Relay).ThenBy(r => r.Kind)];

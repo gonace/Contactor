@@ -523,7 +523,8 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         List<OwnRule> done = [.. ready.Where(r => seen.Switching(r.Relay).All(row => off.Contains(row.Row)))];
         var result = OwnRulesTurnOff.From(
             [.. done.OrderBy(r => r.Relay)],
-            fresh.Rows.Select(row => ((IReadOnlyCollection<OwnRule>)[.. new ChannelMask(row.Relays).Channels.Select(r => new OwnRule(r, OwnRuleKind.Timer))], off.Contains(row.Row))));
+            fresh.Rows.Select(row => ((IReadOnlyCollection<OwnRule>)[.. new ChannelMask(row.Relays).Channels.Select(r => new OwnRule(r, OwnRuleKind.Timer))], off.Contains(row.Row))),
+            cantTurnOff: []);
         if (!result.AnyOff)
         {
             if (!sent)

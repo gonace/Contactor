@@ -224,7 +224,8 @@ public sealed class Vm204ClientTests
     }
 
     // The app's own pulse is not the board's rule until it should have ended (OwnPulseMargin after its end): a flag
-    // still set after that is the board's, e.g. one started on the board's page as the app's ended.
+    // still set after that is the board's, e.g. one started on the board's page as the app's ended. Two pulses 1 ms apart
+    // and one poll between their ends pin the margin to the millisecond on both sides.
     [Fact]
     public async Task Should_NotReportItsOwnPulse_UntilItShouldHaveEnded()
     {
@@ -234,18 +235,38 @@ public sealed class Vm204ClientTests
         await using var run = ClientRun.Start(simulator.Port);
         await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
 
-        Assert.Equal((byte)0b0010, await run.Client.PulseAsync(0b0010, 2, Cancel));
-        var ends = run.Time.GetUtcNow() + TimeSpan.FromSeconds(2) + Vm204Client.OwnPulseMargin(2);
-        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
-
-        // The board's clock stands still, so its flag stays set.
-        while (run.Time.GetUtcNow() + run.PollInterval < ends)
+        // The polls come every PollInterval from now; the one at poll falls just as relay 2's pulse should have ended,
+        // and 1 ms before relay 3's has.
+        // The margin itself: RequestTimeout (5 s) plus 1 ms per second of the pulse.
+        Assert.Equal(TimeSpan.FromMilliseconds(5002), Vm204Client.OwnPulseMargin(2));
+        var lasts = TimeSpan.FromSeconds(2) + Vm204Client.OwnPulseMargin(2);
+        var firstPoll = run.Time.GetUtcNow() + run.PollInterval;
+        var poll = firstPoll;
+        while (poll - lasts < run.Time.GetUtcNow())
         {
-            await run.PollAsync();
-            Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+            poll += run.PollInterval;
         }
 
-        await run.PollAsync();
+        run.Time.Advance(poll - lasts - run.Time.GetUtcNow());
+        Assert.Equal((byte)0b0010, await run.Client.PulseAsync(0b0010, 2, Cancel));
+        run.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal((byte)0b0100, await run.Client.PulseAsync(0b0100, 2, Cancel));
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+
+        // The board's clock stands still, so both flags stay set. The first poll comes less than PollInterval away.
+        run.Time.Advance(firstPoll - run.Time.GetUtcNow());
+        await Wait.UntilAsync(() => run.Client.State.LastContactUtc == firstPoll && run.Time.WaitsOnly(run.PollInterval));
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+        while (run.Time.GetUtcNow() + run.PollInterval <= poll)
+        {
+            await run.PollAsync();
+            if (run.Time.GetUtcNow() < poll)
+            {
+                Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+            }
+        }
+
+        Assert.Equal(poll, run.Time.GetUtcNow());
 
         var timer = new OwnRule(2, OwnRuleKind.Timer);
         Assert.Equal(new OwnRules([timer], [[timer]], [timer]), run.Client.State.OwnRules);

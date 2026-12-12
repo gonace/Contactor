@@ -61,6 +61,15 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     // Under the poller's lock: the relays with a pulse or a timer running, as the last status said; null while unknown.
     private byte? _running;
 
+    // What ReadScheduleAsync does with a 200 whose schedule can't be read: throw, or make that relay's schedule unknown,
+    // with a toast (Unknown) or without, when one showed already (UnknownAgain).
+    private enum UnreadableSchedule
+    {
+        Throws,
+        Unknown,
+        UnknownAgain,
+    }
+
     public Vm208Client(IOptions<Vm208Options> options, TimeProvider timeProvider, ILogger<Vm208Client> logger)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -516,7 +525,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             {
                 // Never to another board: the poll that began it was for this address.
                 EnsureSameBoard(target, command: false);
-                schedules[relay - 1] = await ReadScheduleAsync(relay, routine: true, before?[relay - 1], quietErrors: _schedulesFailed, quietUnreadable: wasUnreadable, cancellationToken).ConfigureAwait(false);
+                schedules[relay - 1] = await ReadScheduleAsync(relay, routine: true, before?[relay - 1], quietErrors: _schedulesFailed, wasUnreadable ? UnreadableSchedule.UnknownAgain : UnreadableSchedule.Unknown, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsNoAnswer(ex) || ex is Vm208ProtocolException or UriFormatException or BoardNotConnectedException)
             {
@@ -560,18 +569,18 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         bool quietErrors,
         CancellationToken cancellationToken)
     {
-        var alarms = await ReadScheduleAsync(relay, routine, before, quietErrors, quietUnreadable: null, cancellationToken).ConfigureAwait(false);
+        var alarms = await ReadScheduleAsync(relay, routine, before, quietErrors, UnreadableSchedule.Throws, cancellationToken).ConfigureAwait(false);
         return alarms ?? throw new UnreachableException();
     }
 
-    // GetScheduleAsync, but with quietUnreadable set a 200 whose schedule can't be read returns null instead of throwing:
-    // that relay's schedule alone is unknown. Traced with a toast unless quietUnreadable (one that already showed).
+    // GetScheduleAsync, but a 200 whose schedule can't be read is as unreadable says: it throws, or returns null (that
+    // relay's schedule alone is unknown), traced with a toast unless it showed already.
     private async Task<IReadOnlyList<Vm208Alarm>?> ReadScheduleAsync(
         int relay,
         bool routine,
         IReadOnlyList<Vm208Alarm>? before,
         bool quietErrors,
-        bool? quietUnreadable,
+        UnreadableSchedule unreadable,
         CancellationToken cancellationToken)
     {
         var answer = await SendAsync(HttpMethod.Get, $"{Vm208Api.AlarmsPath}?{Vm208Api.AlarmsQuery(relay)}", form: null, routine, quietErrors, cancellationToken).ConfigureAwait(false);
@@ -587,8 +596,14 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         }
         catch (Vm208ProtocolException ex)
         {
-            Trace(BoardTraceDirection.Received, ex.Message, answer.Text, isError: true, isRoutine: quietUnreadable ?? quietErrors);
-            if (quietUnreadable is not null)
+            var quiet = unreadable switch
+            {
+                UnreadableSchedule.Throws => quietErrors,
+                UnreadableSchedule.Unknown => false,
+                _ => true,
+            };
+            Trace(BoardTraceDirection.Received, ex.Message, answer.Text, isError: true, isRoutine: quiet);
+            if (unreadable != UnreadableSchedule.Throws)
             {
                 return null;
             }

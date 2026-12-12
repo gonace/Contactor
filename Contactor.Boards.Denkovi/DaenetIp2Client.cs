@@ -486,7 +486,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
 
             try
             {
-                var (value, pdu) = await ExchangeAsync(request, routine: false, cancellationToken).ConfigureAwait(false);
+                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Confirmed(request.Oid, value, _layout), pdu);
                 taken.Value |= 1UL << (relay - 1);
                 unansweredInARow = 0;
@@ -585,7 +585,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         int now;
         try
         {
-            now = await ReadRestartPinsAsync(community, cancellationToken).ConfigureAwait(false);
+            now = await ReadRestartPinsAsync(community, quietErrors: false, cancellationToken).ConfigureAwait(false);
         }
         catch (DaenetIp2RefusedException ex)
         {
@@ -603,7 +603,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             var request = DaenetIp2Snmp.SetRestartPins(NextRequestId(), community, write);
             try
             {
-                var (value, pdu) = await ExchangeAsync(request, routine: false, cancellationToken).ConfigureAwait(false);
+                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Confirmed(request.Oid, value, _layout), pdu);
                 echoed = value;
             }
@@ -656,7 +656,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         var p5 = 0;
         foreach (var port in _layout.Ports)
         {
-            var (value, pdu) = await ExchangeAsync(DaenetIp2Snmp.GetPort(NextRequestId(), community, port), routine: true, cancellationToken).ConfigureAwait(false);
+            var (value, pdu) = await ExchangeAsync(DaenetIp2Snmp.GetPort(NextRequestId(), community, port), routine: true, quietErrors: false, cancellationToken).ConfigureAwait(false);
             Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Port(port, value), pdu, isRoutine: true);
             if (port == DaenetIp2Port.P3)
             {
@@ -692,7 +692,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         var quiet = _rulesFailed;
         try
         {
-            var pins = await ReadRestartPinsAsync(community, cancellationToken, quiet).ConfigureAwait(false);
+            var pins = await ReadRestartPinsAsync(community, quiet, cancellationToken).ConfigureAwait(false);
             _rulesFailed = false;
             return pins;
         }
@@ -705,9 +705,9 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
     }
 
     // cfgP5DupRST, 0 to 255. Throws as ExchangeAsync does.
-    private async Task<int> ReadRestartPinsAsync(string community, CancellationToken cancellationToken, bool quietErrors = false)
+    private async Task<int> ReadRestartPinsAsync(string community, bool quietErrors, CancellationToken cancellationToken)
     {
-        var (value, pdu) = await ExchangeAsync(DaenetIp2Snmp.GetRestartPins(NextRequestId(), community), routine: true, cancellationToken, quietErrors).ConfigureAwait(false);
+        var (value, pdu) = await ExchangeAsync(DaenetIp2Snmp.GetRestartPins(NextRequestId(), community), routine: true, quietErrors, cancellationToken).ConfigureAwait(false);
         Trace(BoardTraceDirection.Received, DaenetIp2TraceText.RestartPins(value, _layout), pdu, isRoutine: _restartPins == value);
         return value;
     }
@@ -734,7 +734,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             var request = DaenetIp2Snmp.GetAnalog(NextRequestId(), community, input);
             try
             {
-                var (value, pdu) = await ExchangeAsync(request, routine: true, cancellationToken).ConfigureAwait(false);
+                var (value, pdu) = await ExchangeAsync(request, routine: true, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Analog(input, value, ability), pdu, isRoutine: last?.Input(input) == value);
                 counts[input - 1] = value;
             }
@@ -775,7 +775,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
     /// answer that isn't one to it. With <paramref name="quietErrors"/>, its failures are traced as routine, for a read
     /// that failed before and is only tried again.
     /// </summary>
-    private async Task<(int Value, string Pdu)> ExchangeAsync(DaenetIp2Request request, bool routine, CancellationToken cancellationToken, bool quietErrors = false)
+    private async Task<(int Value, string Pdu)> ExchangeAsync(DaenetIp2Request request, bool routine, bool quietErrors, CancellationToken cancellationToken)
     {
         try
         {

@@ -300,6 +300,8 @@ public sealed class BoardProblemPagesTests
 
         await page.ClickAsync(Button("Check again"));
 
+        // The press waits up to 10 s on the real clock; on a very busy machine the refusal can come after that.
+        await BoardTestRig.WaitUntilAsync(() => simulator.DeniedCount == 2);
         Assert.Equal(2, simulator.DeniedCount);
         Assert.Contains("The password is wrong.", await page.TextAsync(), StringComparison.Ordinal);
         Assert.True(await page.HasAsync(Button("Check again")));

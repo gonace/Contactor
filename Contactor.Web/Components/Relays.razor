@@ -728,7 +728,7 @@
     private RenderFragment GroupUnavailableBox(GroupView group, IReadOnlyList<GroupMemberView> members) => __builder =>
     {
         var key = $"g{group.Id}";
-        <div class="offline group-unavailable" role="status">
+        <div class="offline group-warning" role="status">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
             <div>
                 <strong>@OwnRulesText.GroupUnavailable(members.Select(m => m.RoleName))</strong>
@@ -747,7 +747,7 @@
     private RenderFragment GroupPowerOnBox(GroupView group, IReadOnlyList<GroupMemberView> members) => __builder =>
     {
         var state = StateOf(group.BoardId);
-        <div class="offline group-unavailable power-on" role="status">
+        <div class="offline group-warning power-on" role="status">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
             <div>
                 <strong>@Texts["Groups.PowerOn.Warning", BoardsText.And([.. members.Select(m => m.RoleName).Distinct()])]</strong>
