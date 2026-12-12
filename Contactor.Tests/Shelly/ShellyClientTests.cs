@@ -963,6 +963,20 @@ public sealed class ShellyClientTests
     }
 
     [Fact]
+    public async Task Should_NotTellItsOwnRules_WhenASwitchsAutoOnAndAutoOffAreMissing()
+    {
+        await using var simulator = Start(ShellyModels.TwoRelays);
+        simulator.ConfigWithoutAutoRelays = 0b10;
+        await using var run = ClientRun.Start(simulator, ShellyModels.TwoRelays);
+
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        // A missing auto_on or auto_off says nothing either way: the rules are unknown, the device still connected.
+        Assert.Null(run.Client.State.OwnRules);
+        Assert.Equal(new PowerOnStates([PowerOnState.Off, PowerOnState.Off]), run.Client.State.PowerOn);
+    }
+
+    [Fact]
     public async Task Should_Connect_WhenASettingsRequestGetsNoAnswer_AndReadAgainAMinuteLater()
     {
         await using var simulator = Start(ShellyModels.TwoRelays);

@@ -94,7 +94,7 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `support_command.ino`, `CmndSwitchMode` | `SwitchMode0` answers `{"SwitchMode":[…]}`, one mode for each of `MAX_SWITCHES_SET` (32) switches, its own example `{"SwitchMode":[2,2,2,2,2,2,2,2,2,2,0,0,…]}`; `SwitchMode<x>` `{"SwitchMode<x>":<n>}`. A value from 0 to `MAX_SWITCH_OPTION` - 1 (16) sets it |
 | `tasmota_support/support_button_v4.ino`, `ButtonHandler` | Drivers that take a press first (`XdrvCall(FUNC_BUTTON_PRESSED)`, before `SetOption73` is looked at) can still switch relays: the shutter driver's `ShutterButton` does (`xdrv_27_shutter.ino`; on an ESP32 `xdrv_27_esp32_shutter.ino`, which also sets `SetOption73` 1 itself). Apart from them, with `SetOption73` 1 no button switches a relay itself. Otherwise a single press toggles relay `button`; `Button1`'s 2 to 5 presses toggle relays 2 to 5 (`MAX_RELAY_BUTTON1`), unless `SetOption13` (single press only); with `SetOption11` and a `ButtonTopic`, a double press sends `SendKey` for the next button number. A hold, with `SetOption1` 0, can reset the device or start `WifiConfig`, never a relay |
 | `tasmota_support/support_switch_v4.ino`, `SwitchHandler` | With `SetOption114` 1 no switch switches a relay. Otherwise switch `x` sends `ExecuteCommandPower(x, …)` by its `SwitchMode`: 0, 7 and 8 toggle at each change; 1 and 9 follow, 2 and 10 follow inverted; 3 to 6, 11 and 12 toggle at a press; 13 and 14 turn on at a press; 15 and 16 send only a message |
-| `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>` |
+| `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>`. `SendKey` takes the device's group topic as its own, and the device listens on both |
 | `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
 | `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
 | `tasmota_support/support_command.ino`, `CommandHandler` | A firmware without `USE_TIMERS` doesn't know `Timers` or `Timer<x>`, one without `USE_RULES` `Rule<x>`: `{"Command":"Unknown","Input":"TIMERS"}`, `"Input":"RULE"` (the index 1 left out) |
@@ -210,8 +210,8 @@ The client reads an answer as follows:
 - Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
   Dual's button, Berry), and Berry scripts. A shutter's buttons (`ShutterButton`), which the shutter driver handles
   whatever `SetOption73` says: "Turn off" then doesn't stop them, and on an ESP32 the driver sets `SetOption73` 1 itself,
-  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic, and a
-  switch detached with `SetOption114` 1 whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay,
+  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic or its
+  group topic, and a switch detached with `SetOption114` 1 whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay,
   through the broker.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
@@ -340,11 +340,14 @@ chunked with the device's headers. The tests and `Contactor.Simulator` use it.
   with the names in another language; that the codes are as in `tasmota_template.h` v16.0.0 on older firmware too.
 - That a button's press toggles its relay, `Button1`'s double press relay 2, and a button or switch past the last relay
   relay 1; what each `SwitchMode` does to the relay.
-- That `SetOption73 1` and `SetOption114 1` stop every button and every switch from switching a relay, and show in the
+- That `SetOption73 1` and `SetOption114 1` stop every button and every switch on a pin, apart from those below, from switching a relay, and show in the
   device's console, also after a restart; that a button with `SetOption73` 1 and a `ButtonTopic`, and a switch with
   `SetOption114` 1 and a `SwitchTopic`, still switch their relay through MQTT; what a shutter's buttons do with
   `SetOption73` 1, on an ESP8266 and on an ESP32.
 - That a button or switch put on a pin, a `SwitchMode` changed, or `SetOption73` or `SetOption114` set at the device
   shows in the app within a minute.
+- That a long rule set (more than `MAX_RULE_SIZE` - 3 characters) with a `{` in it, which `CmndRule` logs in parts at INFO
+  (`xdrv_10_rules.ino`) and `HandleHttpCommand` copies into the `/cm` answer, makes the answer to `Rule<x>` one the app
+  can't read, so every own rule shows as unknown.
 - What a Shelly flashed with Tasmota, or a device with an I/O expander, answers to `Gpio 255` for its buttons and
   switches, which the app can't see.

@@ -238,7 +238,7 @@ public static class TasmotaApi
     /// What the app can know and do about the device's own rules: it reads its timers, its rule sets, its
     /// <c>Interlock</c>, its <c>PulseTime</c> and its buttons and switches on GPIO pins, and turns each off on a person's
     /// press. Buttons and switches a driver adds without a pin, a shutter's buttons (its driver handles them whatever
-    /// <c>SetOption73</c> says), a detached button or switch whose MQTT topic is the device's own, and any Berry script, it
+    /// <c>SetOption73</c> says), a detached button or switch whose MQTT topic is the device's own or its group topic, and any Berry script, it
     /// can't see.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);

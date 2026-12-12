@@ -21,8 +21,8 @@ public sealed class TasmotaBoardTests
             Assert.Equal(0, m.Capabilities.InputCount);
             Assert.False(m.Capabilities.ReportsChanges);
 
-            // The app reads the timers and turns them off; the device's rules, Interlock, PulseTime, buttons and
-            // switches it can't see, so the person checks the device's own page.
+            // The app reads and turns off the timers, rule sets, Interlock, PulseTime and the buttons and switches on
+            // pins; buttons a driver adds without a pin, a shutter's buttons and Berry scripts it can't see.
             Assert.Equal(new OwnRulesAbility(Reads: true, TurnsOff: true, MayHaveUnseen: true), m.Capabilities.OwnRules);
 
             // PowerOnState: one setting for every relay.
