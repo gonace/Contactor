@@ -128,7 +128,7 @@ public sealed class TasmotaBoardTests
             Assert.True(Volatile.Read(ref traced) > 0);
 
             // The timer is relay 2's own rule; a press disarms it, and the board reports the rules without it.
-            Assert.Equal(new OwnRules([new OwnRule(2, OwnRuleKind.Timer)]), board.State.OwnRules);
+            Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], board.State.OwnRules!.ToList());
             var off = await board.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.Timer)], Cancel);
             Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], off.Taken);
             Assert.False(simulator.Timers[6].Enable);

@@ -12,10 +12,12 @@ namespace Contactor.Boards.Tasmota;
 /// <summary>
 /// A fake device that runs Tasmota, on a local TCP port: a small HTTP/1.1 server with <c>GET /cm?cmnd=…</c> as Tasmota's
 /// firmware v16.0.0 answers it (<c>HandleHttpCommand</c>): <c>State</c>, <c>Power&lt;x&gt;</c>, <c>PowerOnState</c>,
-/// <c>Timers</c> and <c>Timer&lt;x&gt;</c>, with 1 to 4 relays, one request per connection, each answer chunked as the
-/// device sends it. With a password it answers 401 to a request without the right <c>user</c> and <c>password</c>. Its
-/// <c>SetOption26</c>, its <c>PowerOnState</c>, its timers and relays locked as with <c>PowerLock</c> can be set "at the
-/// device", and an armed timer can run now (<see cref="ISimulatedBoardRules"/>). After a power cut each relay
+/// <c>Timers</c>, <c>Timer&lt;x&gt;</c>, <c>Rule&lt;x&gt;</c>, <c>Interlock</c> and <c>PulseTime&lt;x&gt;</c>, with 1 to 4
+/// relays, one request per connection, each answer chunked as the device sends it. With a password it answers 401 to a
+/// request without the right <c>user</c> and <c>password</c>. Its <c>SetOption26</c>, its <c>PowerOnState</c>, its
+/// timers, rule sets, interlock and pulse timers and relays locked as with <c>PowerLock</c> can be set "at the device",
+/// and an armed timer or a pulse timer can run now (<see cref="ISimulatedBoardRules"/>); the interlock turns the other
+/// relays of a group off when one goes on. After a power cut each relay
 /// comes back as its <c>PowerOnState</c> says (<c>SetPowerOnState</c>), the last state taken as saved
 /// (<c>SetOption0</c> 1, the default). It never tells the app anything by itself. Used by the tests and, in development,
 /// by Contactor.Simulator. It listens on the loopback interface only.
@@ -65,6 +67,18 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private readonly TasmotaSimulatedTimer[] _timers = [.. Enumerable.Range(1, TasmotaApi.MaxTimers).Select(n => new TasmotaSimulatedTimer(n))];
     private bool _timersEnabled;
     private int _hasTimers = 1;
+
+    // Under _lock: the rule sets (Settings->rules), and whether the firmware has them (USE_RULES, on by default); the
+    // interlock (flag.interlock, APP_INTERLOCK_MODE false) and its groups (Settings->interlock, the first
+    // APP_INTERLOCK_GROUP_1, 0xFF, SettingsDefaultSet2); the pulse timers (Settings->pulse_timer, APP_PULSETIME 0).
+    private readonly TasmotaSimulatedRuleSet[] _ruleSets = [.. Enumerable.Range(1, TasmotaApi.MaxRuleSets).Select(n => new TasmotaSimulatedRuleSet(n))];
+    private int _hasRules = 1;
+    private bool _interlockEnabled;
+    private readonly uint[] _interlockGroups = [0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    private readonly int[] _pulseTimes = new int[MaxPulseTimers];
+
+    // MAX_PULSETIMERS (tasmota.h).
+    private const int MaxPulseTimers = 32;
 
     /// <summary>A device with this entry's relays and no password.</summary>
     public TasmotaSimulator(BoardModel model)
@@ -200,8 +214,76 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     }
 
     /// <summary>
-    /// The armed timers that switch a relay, while the switch for all timers is on (<c>TimerEverySecond</c>), as rules the
-    /// page can run now. A timer whose action is 3 (a rule, or a blink without rules) isn't: neither is simulated.
+    /// Whether the firmware was built with rules (<c>USE_RULES</c>, on by default): without them <c>Rule&lt;x&gt;</c> is
+    /// an unknown command.
+    /// </summary>
+    public bool HasRules
+    {
+        get => Volatile.Read(ref _hasRules) != 0;
+        set
+        {
+            Volatile.Write(ref _hasRules, value ? 1 : 0);
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>The device's three rule sets, by number, as it keeps them.</summary>
+    public IReadOnlyList<TasmotaSimulatedRuleSet> RuleSets
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _ruleSets];
+            }
+        }
+    }
+
+    /// <summary>Whether the interlock is on (<c>Interlock 1</c>): off by default (<c>APP_INTERLOCK_MODE</c>).</summary>
+    public bool InterlockEnabled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _interlockEnabled;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The interlock's groups as <c>Interlock</c> answers them, each its relays: at first one group with every relay
+    /// (<c>APP_INTERLOCK_GROUP_1</c>, 0xFF).
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<int>> InterlockGroups
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return InterlockGroupsLocked();
+            }
+        }
+    }
+
+    /// <summary>Every pulse timer's setting, by number (<c>PulseTime&lt;x&gt;</c>): 0 for none, the default.</summary>
+    public IReadOnlyList<int> PulseTimes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _pulseTimes];
+            }
+        }
+    }
+
+    /// <summary>
+    /// The armed timers that switch a relay, while the switch for all timers is on (<c>TimerEverySecond</c>), and the
+    /// pulse timers that would end now (<c>ExecuteCommandPower</c>, <c>SRC_PULSETIMER</c>): a relay that is on with its
+    /// pulse timer set turns off, or with <c>PowerOnState</c> 5 one that is off turns on; as rules the page can run now.
+    /// A timer whose action is 3 (a rule, or a blink without rules) isn't: neither is simulated, nor are the rule sets'
+    /// rules.
     /// </summary>
     public IReadOnlyList<SimulatedRule> RunnableRules
     {
@@ -209,12 +291,16 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         {
             lock (_lock)
             {
+                var count = _model.Capabilities.RelayCount;
+                var pulseOn = _powerOnState == TasmotaApi.PowerOnPulseTimeOn;
+                List<SimulatedRule> pulses = [.. Enumerable.Range(1, count)
+                    .Where(r => _pulseTimes[(r - 1) % MaxPulseTimers] > 0 && ((_relays & (1 << (r - 1))) != 0) != pulseOn)
+                    .Select(r => new SimulatedRule(PulseRuleId(r), string.Create(CultureInfo.InvariantCulture, $"PulseTime {r}: relay {r} {(pulseOn ? "on" : "off")}"), [new SimulatedRuleSwitch(r, pulseOn)]))];
                 if (!HasTimers || !_timersEnabled)
                 {
-                    return [];
+                    return pulses;
                 }
 
-                var count = _model.Capabilities.RelayCount;
                 return [.. _timers.Where(t => t.Enable && t.Action <= 2).Select(t =>
                 {
                     var relay = t.Output <= count ? t.Output : 1;
@@ -228,7 +314,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                         ? string.Create(CultureInfo.InvariantCulture, $"Timer {t.Number}: toggle relay {relay}")
                         : string.Create(CultureInfo.InvariantCulture, $"Timer {t.Number}: relay {relay} {(on ? "on" : "off")}");
                     return new SimulatedRule(TimerRuleId(t.Number), name, [new SimulatedRuleSwitch(relay, on)]);
-                })];
+                }), .. pulses];
             }
         }
     }
@@ -347,8 +433,54 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     }
 
     /// <summary>
-    /// Runs an armed timer now, as when its time comes (<c>TimerEverySecond</c>): it disarms itself unless it repeats,
-    /// and switches its relay as <c>ExecuteCommandPower</c> would, which leaves a relay locked with <c>PowerLock</c>.
+    /// Sets one rule set "at the device", as in its console; its <see cref="TasmotaSimulatedRuleSet.Number"/> says which.
+    /// Rules of at most <see cref="TasmotaSimulatedRuleSet.MaxLength"/> characters.
+    /// </summary>
+    public void SetRuleSet(TasmotaSimulatedRuleSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentOutOfRangeException.ThrowIfLessThan(set.Number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(set.Number, TasmotaApi.MaxRuleSets);
+        ArgumentNullException.ThrowIfNull(set.Rules);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(set.Rules.Length, TasmotaSimulatedRuleSet.MaxLength);
+        ChangeSettings(() => _ruleSets[set.Number - 1] = set);
+    }
+
+    /// <summary>
+    /// Turns the interlock on or off "at the device", as <c>Interlock 1</c> or <c>0</c> in its console, and with
+    /// <paramref name="groups"/> sets its groups as <c>Interlock 1,2 3,4</c> does. Turning it on turns off every group
+    /// that has more than one relay on (<c>SetDevicePower</c>).
+    /// </summary>
+    public void SetInterlock(bool enabled, IEnumerable<IEnumerable<int>>? groups = null)
+    {
+        var entry = groups is null ? null : string.Join(' ', groups.Select(g => string.Join(',', g.Select(r => r.ToString(CultureInfo.InvariantCulture)))));
+        ChangeSettings(() =>
+        {
+            if (entry is not null)
+            {
+                SetInterlockGroupsLocked(entry);
+            }
+
+            SetInterlockLocked(enabled);
+        });
+    }
+
+    /// <summary>
+    /// Sets a relay's pulse timer "at the device", as <c>PulseTime&lt;x&gt; &lt;value&gt;</c> in its console: 0 (none) to
+    /// 65535.
+    /// </summary>
+    public void SetPulseTime(int relay, int value)
+    {
+        _model.Capabilities.Relay(relay);
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TasmotaApi.MaxPulseTime);
+        ChangeSettings(() => _pulseTimes[(relay - 1) % MaxPulseTimers] = value);
+    }
+
+    /// <summary>
+    /// Runs a rule now: an armed timer as when its time comes (<c>TimerEverySecond</c>), which disarms itself unless it
+    /// repeats, or a pulse timer as when it ends; each switches its relay as <c>ExecuteCommandPower</c> would, which
+    /// leaves a relay locked with <c>PowerLock</c> and, with the interlock on, turns the others of its group off.
     /// </summary>
     public Task<SimulatedRule?> RunRuleAsync(string id)
     {
@@ -358,31 +490,39 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             return Task.FromResult<SimulatedRule?>(null);
         }
 
-        var number = int.Parse(id.AsSpan("timer-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
         var (relay, on) = (rule.Switches[0].Relay, rule.Switches[0].TurnOn);
-        var mask = (byte)(1 << (relay - 1));
-        var locked = (FailRelays & mask) != 0;
         Change(() =>
         {
-            var timer = _timers[number - 1];
-            _timers[number - 1] = timer with { Enable = timer.Repeat };
-            if (!locked)
+            if (id.StartsWith("timer-", StringComparison.Ordinal))
             {
-                SetRelays(on ? (byte)(_relays | mask) : (byte)(_relays & ~mask));
+                var number = int.Parse(id.AsSpan("timer-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
+                var timer = _timers[number - 1];
+                _timers[number - 1] = timer with { Enable = timer.Repeat };
             }
+
+            SwitchLocked(relay, on ? 1 : 0);
         });
         RaiseChanged();
         return Task.FromResult<SimulatedRule?>(rule);
     }
 
     /// <summary>
-    /// Switches a relay as the device's own button would, and tells the app if anything changed: never off while
-    /// <c>PowerOnState</c> is 4, which holds every relay on (<c>SetDevicePower</c>).
+    /// Switches a relay as the device's own button would (<c>ExecuteCommandPower</c>), and tells the app if anything
+    /// changed: never off while <c>PowerOnState</c> is 4, which holds every relay on (<c>SetDevicePower</c>); with the
+    /// interlock on, turning one on turns the others of its group off first.
     /// </summary>
     public Task SwitchRelayAsync(int relay, bool turnOn)
     {
         var mask = (byte)_model.Capabilities.Relay(relay).Bits;
-        Change(() => SetRelays(turnOn ? (byte)(_relays | mask) : (byte)(_relays & ~mask)));
+        Change(() =>
+        {
+            if (turnOn)
+            {
+                Interlock(relay);
+            }
+
+            SetRelays(turnOn ? (byte)(_relays | mask) : (byte)(_relays & ~mask));
+        });
         return Task.CompletedTask;
     }
 
@@ -712,6 +852,18 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             case "TIMER" when HasTimers:
                 // CmndTimer answers nothing for another index: so "Error".
                 return (CommandAnswer("Error", input), "Command error", true);
+            case "RULE" when HasRules && index >= 1 && index <= TasmotaApi.MaxRuleSets:
+                return RuleAnswer(index, data, payload);
+            case "RULE" when HasRules:
+                // CmndRule answers nothing for an index above 3: so "Error". Rule0 (every rule set) isn't simulated.
+                return (CommandAnswer("Error", input), "Command error", true);
+            case "INTERLOCK":
+                return InterlockAnswer(data, payload);
+            case "PULSETIME" when index >= 1 && index <= MaxPulseTimers:
+                return PulseTimeAnswer(index, hasIndex, data, payload);
+            case "PULSETIME":
+                // CmndPulsetime answers nothing for another index: so "Error".
+                return (CommandAnswer("Error", input), "Command error", true);
             case "POWER":
                 // CmndPower leaves an index the device hasn't alone: nothing answered, so "Error" (Power0 isn't simulated).
                 return (CommandAnswer("Error", input), "Command error", true);
@@ -721,32 +873,264 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     }
 
     // ExecuteCommandPower: 0 off, 1 on, 2 toggle; any other payload, a locked relay (FailRelays) or none only shows the
-    // state. The answer is MqttPublishPowerState's {"POWER<x>":"ON"}.
+    // state. The answer is MqttPublishPowerState's {"POWER<x>":"ON"}, after the line of each other relay the interlock
+    // turned off first: {"POWER2":"OFF","POWER1":"ON"}.
     private (string Answer, string Text, bool IsError) Power(int relay, int? payload)
     {
         var mask = (byte)(1 << (relay - 1));
         var locked = (FailRelays & mask) != 0;
-        var on = false;
+        var relays = (byte)0;
+        List<int> before = [];
         Change(() =>
         {
-            if (!locked && payload is 0 or 1 or 2)
-            {
-                SetRelays(payload switch
-                {
-                    0 => (byte)(_relays & ~mask),
-                    1 => (byte)(_relays | mask),
-                    _ => (byte)(_relays ^ mask),
-                });
-            }
-
-            on = (_relays & mask) != 0;
+            before = SwitchLocked(relay, payload);
+            relays = _relays;
         });
 
-        var key = TasmotaApi.PowerKey(relay, UseIndexes || _model.Capabilities.RelayCount > 1);
+        var on = (relays & mask) != 0;
+        var indexed = UseIndexes || _model.Capabilities.RelayCount > 1;
+        var lines = before.Append(relay).Select(r => $"\"{TasmotaApi.PowerKey(r, indexed)}\":\"{((relays & (1 << (r - 1))) != 0 ? TasmotaApi.On : TasmotaApi.Off)}\"");
         var text = locked && payload is 0 or 1 or 2
             ? string.Create(CultureInfo.InvariantCulture, $"Relay {relay} is locked: {(on ? "on" : "off")}")
             : string.Create(CultureInfo.InvariantCulture, $"Relay {relay} {(on ? "on" : "off")}");
-        return ($"{{\"{key}\":\"{(on ? TasmotaApi.On : TasmotaApi.Off)}\"}}", text, locked && payload is 0 or 1 or 2);
+        if (before.Count > 0)
+        {
+            text += ", the interlock turned off " + string.Join(", ", before.Select(r => string.Create(CultureInfo.InvariantCulture, $"relay {r}")));
+        }
+
+        return ($"{{{string.Join(",", lines)}}}", text, locked && payload is 0 or 1 or 2);
+    }
+
+    // Under _lock: ExecuteCommandPower for one relay, payload 0 off, 1 on, 2 toggle, anything else only the state; a
+    // locked relay (FailRelays) only shows its state. With the interlock on, an on (or a toggle of a relay that is off)
+    // first turns off each other relay of its group that is on. Those other relays, in order: each has a line in the
+    // answer.
+    private List<int> SwitchLocked(int relay, int? payload)
+    {
+        var mask = (byte)(1 << (relay - 1));
+        if ((FailRelays & mask) != 0 || payload is not (0 or 1 or 2))
+        {
+            return [];
+        }
+
+        List<int> others = payload == 1 || (payload == 2 && (_relays & mask) == 0) ? Interlock(relay) : [];
+        SetRelays(payload switch
+        {
+            0 => (byte)(_relays & ~mask),
+            1 => (byte)(_relays | mask),
+            _ => (byte)(_relays ^ mask),
+        });
+        return others;
+    }
+
+    // Under _lock: the interlock before a relay goes on (ExecuteCommandPower): while it is on, each other relay of the
+    // first group that holds it and is on is turned off, one locked with PowerLock only shown. Those relays, in order.
+    private List<int> Interlock(int relay)
+    {
+        if (!_interlockEnabled)
+        {
+            return [];
+        }
+
+        var mask = 1u << (relay - 1);
+        foreach (var group in _interlockGroups)
+        {
+            if ((group & mask) == 0)
+            {
+                continue;
+            }
+
+            List<int> others = [.. Enumerable.Range(1, _model.Capabilities.RelayCount)
+                .Where(r => r != relay && (group & (1u << (r - 1))) != 0 && (_relays & (1 << (r - 1))) != 0)];
+            foreach (var other in others.Where(o => (FailRelays & (1UL << (o - 1))) == 0))
+            {
+                SetRelays((byte)(_relays & ~(1 << (other - 1))));
+            }
+
+            return others;
+        }
+
+        return [];
+    }
+
+    // CmndRule for Rule1 to Rule3: 0 to 10 switch the rule set, its one-shot or its stop-on-error (0 off, 1 on, 2
+    // toggle, plus 4 or 8); "+…" appends after a space, '"' clears, any other text sets its rules; then the rule set as
+    // kept. Rules that wouldn't fit uncompressed stay as they were (compression isn't simulated).
+    private (string Answer, string Text, bool IsError) RuleAnswer(int index, string data, int? payload)
+    {
+        if (data.Length > 0)
+        {
+            ChangeSettings(() =>
+            {
+                var set = _ruleSets[index - 1];
+                if (payload is >= 0 and <= 10)
+                {
+                    _ruleSets[index - 1] = payload switch
+                    {
+                        0 or 1 => set with { Enabled = payload == 1 },
+                        2 => set with { Enabled = !set.Enabled },
+                        4 or 5 => set with { Once = payload == 5 },
+                        6 => set with { Once = !set.Once },
+                        8 or 9 => set with { StopOnError = payload == 9 },
+                        10 => set with { StopOnError = !set.StopOnError },
+                        _ => set,
+                    };
+                }
+                else
+                {
+                    var rules = data[0] == '"' ? "" : data[0] == '+' ? set.Rules + " " + data[1..] : data;
+                    if (rules.Length <= TasmotaSimulatedRuleSet.MaxLength)
+                    {
+                        _ruleSets[index - 1] = set with { Rules = rules };
+                    }
+                }
+            });
+        }
+
+        TasmotaSimulatedRuleSet kept;
+        lock (_lock)
+        {
+            kept = _ruleSets[index - 1];
+        }
+
+        return (kept.Json, TasmotaTraceText.RuleSetRead(index, new TasmotaRuleSet(index, kept.Enabled, kept.Rules.Length)), false);
+    }
+
+    // CmndInterlock: on a device with more than one relay, data with a comma sets the groups and anything else turns the
+    // interlock on or off by its payload's lowest bit (-99 for no number: on); then {"Interlock":"ON","Groups":"1,2 3,4"}.
+    // On a device with one relay any Interlock, also without data, sets it back to APP_INTERLOCK_MODE (off) and answers
+    // {"Interlock":"OFF"} (ResponseCmndStateText).
+    private (string Answer, string Text, bool IsError) InterlockAnswer(string data, int? payload)
+    {
+        if (_model.Capabilities.RelayCount <= 1)
+        {
+            ChangeSettings(() => _interlockEnabled = false);
+            return ($"{{\"{TasmotaApi.InterlockCommand}\":\"{TasmotaApi.Off}\"}}", "Interlock: set back to off, one relay", false);
+        }
+
+        if (data.Length > 0)
+        {
+            Change(() =>
+            {
+                if (data.Contains(',', StringComparison.Ordinal))
+                {
+                    SetInterlockGroupsLocked(data);
+                }
+                else
+                {
+                    SetInterlockLocked(((payload ?? -99) & 1) == 1);
+                }
+            });
+            RaiseChanged();
+        }
+
+        bool enabled;
+        IReadOnlyList<IReadOnlyList<int>> groups;
+        lock (_lock)
+        {
+            enabled = _interlockEnabled;
+            groups = InterlockGroupsLocked();
+        }
+
+        var text = string.Join(' ', groups.Select(g => string.Join(',', g.Select(r => r.ToString(CultureInfo.InvariantCulture)))));
+        var json = $"{{\"{TasmotaApi.InterlockCommand}\":\"{(enabled ? TasmotaApi.On : TasmotaApi.Off)}\",\"{TasmotaApi.InterlockGroupsKey}\":\"{text}\"}}";
+        return (json, TasmotaTraceText.InterlockRead(new TasmotaInterlock(enabled, groups)), false);
+    }
+
+    // Under _lock: CmndInterlock's groups: every group cleared, then each group by spaces (at most 16) and its relays by
+    // commas, each relay of the device once; a group with fewer than two relays is dropped.
+    private void SetInterlockGroupsLocked(string data)
+    {
+        Array.Clear(_interlockGroups);
+        var count = _model.Capabilities.RelayCount;
+        uint taken = 0;
+        var index = 0;
+        foreach (var group in data.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (index >= _interlockGroups.Length)
+            {
+                break;
+            }
+
+            foreach (var relay in group.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Atoi))
+            {
+                if (relay >= 1 && relay <= count && (taken & (1u << (relay - 1))) == 0)
+                {
+                    taken |= 1u << (relay - 1);
+                    _interlockGroups[index] |= 1u << (relay - 1);
+                }
+            }
+
+            index++;
+        }
+
+        for (var i = 0; i < index; i++)
+        {
+            if (uint.PopCount(_interlockGroups[i]) < 2)
+            {
+                _interlockGroups[i] = 0;
+            }
+        }
+    }
+
+    // Under _lock: the interlock on or off; on, a group with more than one relay on is turned off (SetDevicePower).
+    private void SetInterlockLocked(bool enabled)
+    {
+        _interlockEnabled = enabled;
+        if (!enabled)
+        {
+            return;
+        }
+
+        foreach (var group in _interlockGroups)
+        {
+            if (uint.PopCount(group & _relays) > 1)
+            {
+                SetRelays((byte)(_relays & ~group));
+            }
+        }
+    }
+
+    // Under _lock: each group's relays of the device, as CmndInterlock lists them; every relay when no group has any.
+    private List<IReadOnlyList<int>> InterlockGroupsLocked()
+    {
+        var count = _model.Capabilities.RelayCount;
+        List<IReadOnlyList<int>> groups = [.. _interlockGroups
+            .Select(g => (IReadOnlyList<int>)[.. Enumerable.Range(1, count).Where(r => (g & (1u << (r - 1))) != 0)])
+            .Where(g => g.Count > 0)];
+        return groups.Count > 0 ? groups : [[.. Enumerable.Range(1, count)]];
+    }
+
+    // CmndPulsetime: PulseTime without an index or data answers every pulse timer; otherwise 0 to 65535 sets the one
+    // indexed (1 without an index) and it alone is answered. Remaining is always 0: the countdown isn't simulated, a
+    // pulse timer ends with "Run now".
+    private (string Answer, string Text, bool IsError) PulseTimeAnswer(int index, bool hasIndex, string data, int? payload)
+    {
+        if (!hasIndex && data.Length == 0)
+        {
+            int[] times;
+            lock (_lock)
+            {
+                times = [.. _pulseTimes];
+            }
+
+            var json = $"{{\"{TasmotaApi.PulseTimeCommand}\":{{\"Set\":[{string.Join(",", times)}],\"Remaining\":[{string.Join(",", times.Select(_ => 0))}]}}}}";
+            return (json, TasmotaTraceText.PulseTimesRead(times, _model.Capabilities.RelayCount), false);
+        }
+
+        if (payload is >= 0 and <= TasmotaApi.MaxPulseTime)
+        {
+            ChangeSettings(() => _pulseTimes[index - 1] = payload.Value);
+        }
+
+        int time;
+        lock (_lock)
+        {
+            time = _pulseTimes[index - 1];
+        }
+
+        var text = time == 0 ? TasmotaTraceText.PulseTimeOff(index) : string.Create(CultureInfo.InvariantCulture, $"Pulse timer {index}: {time}");
+        return (string.Create(CultureInfo.InvariantCulture, $"{{\"{TasmotaApi.PulseTimeCommand}{index}\":{{\"Set\":{time},\"Remaining\":0}}}}"), text, false);
     }
 
     // CmndTimers: 0 or 1 sets the switch for all timers, 2 toggles it; then the switch and every timer.
@@ -919,6 +1303,11 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private static string TimerRuleId(int number)
     {
         return string.Create(CultureInfo.InvariantCulture, $"timer-{number}");
+    }
+
+    private static string PulseRuleId(int relay)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"pulse-{relay}");
     }
 
     // MqttShowState at v16.0.0, as an ESP8266 without a light, a battery or an ADC answers it.

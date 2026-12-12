@@ -519,7 +519,13 @@ public sealed partial class UnavailableRelaysTests
         // group's relay without the group's order.
         Assert.True(OwnRulesHandler.CanKeep(OwnRuleKind.Restart, inGroup: false));
         Assert.False(OwnRulesHandler.CanKeep(OwnRuleKind.Restart, inGroup: true));
-        Assert.Equal([OwnRuleKind.AutoOn, OwnRuleKind.Restart], OwnRulesHandler.KeptOnlyOutsideGroups);
+
+        // Issue #653: the board's interlock too: turning another relay on would turn a group's relay off without the
+        // group's order. A rule set and an auto-off may be kept, as a timer.
+        Assert.True(OwnRulesHandler.CanKeep(OwnRuleKind.Interlock, inGroup: false));
+        Assert.False(OwnRulesHandler.CanKeep(OwnRuleKind.Interlock, inGroup: true));
+        Assert.True(OwnRulesHandler.CanKeep(OwnRuleKind.Rule, inGroup: true) && OwnRulesHandler.CanKeep(OwnRuleKind.AutoOff, inGroup: true));
+        Assert.Equal([OwnRuleKind.AutoOn, OwnRuleKind.Restart, OwnRuleKind.Interlock], OwnRulesHandler.KeptOnlyOutsideGroups);
         Assert.Equal("The board controls this relay itself, so it can't be kept. Reset it instead.", await rules.KeepAsync(BoardId, 3, OwnRuleKind.InputLinkage, John, Cancel));
         Assert.Null(await rules.KeepAsync(BoardId, 5, OwnRuleKind.InputToggle, John, Cancel));
 

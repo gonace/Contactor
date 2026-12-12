@@ -12,8 +12,8 @@ namespace Contactor.Boards.Tasmota;
 /// </param>
 /// <param name="OwnRules">
 /// The device's own rules as last read (at connect, every <see cref="TasmotaClient.SettingsInterval"/> and after the app
-/// turned some off): a <see cref="OwnRuleKind.Timer"/> rule on each relay an armed timer switches while the switch for
-/// all timers is on. Null before they were read and while they can't be.
+/// turned some off), as <see cref="TasmotaRules.ToOwnRules"/> builds them from its timers, rule sets, interlock and pulse
+/// timers. Null before they were read and while they can't be.
 /// </param>
 public sealed record TasmotaStatus(byte Relays, PowerOnStates? PowerOn = null, OwnRules? OwnRules = null)
 {

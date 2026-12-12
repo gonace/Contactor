@@ -114,10 +114,108 @@ public static class TasmotaApi
     public const int MaxTimerAction = 3;
 
     /// <summary>
-    /// What the app can know and do about the device's own rules: it reads its timers and turns them off, one timer at a
-    /// time; its rules, <c>Interlock</c>, <c>PulseTime</c>, buttons and switches, and any Berry script, it can't see yet.
+    /// "Rules" (docs, <c>Rule&lt;x&gt;</c>): without a value it answers the rule set, <c>{"Rule1":{"State":"ON","Once":"OFF",
+    /// "StopOnError":"OFF","Length":42,"Free":469,"Rules":"…"}}</c> (<c>CmndRule</c>, <c>xdrv_10_rules.ino</c>). A firmware
+    /// built without rules answers <c>{"Command":"Unknown",…}</c>.
+    /// </summary>
+    public const string RuleCommand = "Rule";
+
+    /// <summary>How many rule sets a device has: <c>MAX_RULE_SETS</c> (<c>tasmota.h</c>), <c>Rule1</c> to <c>Rule3</c>.</summary>
+    public const int MaxRuleSets = 3;
+
+    /// <summary>Whether a rule set is on, <c>"ON"</c> or <c>"OFF"</c> (<c>CmndRule</c>: <c>Settings-&gt;rule_enabled</c>).</summary>
+    public const string RuleStateKey = "State";
+
+    /// <summary>How many characters a rule set's rules have (<c>CmndRule</c>: the rule's length); 0 for none.</summary>
+    public const string RuleLengthKey = "Length";
+
+    /// <summary>
+    /// "Relay interlock mode and group selection" (docs, <c>Interlock</c>): without a value it answers
+    /// <c>{"Interlock":"ON","Groups":"1,2 3,4"}</c> (<c>CmndInterlock</c>, <c>support_command.ino</c>). Never sent to a
+    /// device whose firmware counts fewer than two relays (<see cref="CanAskInterlock"/>).
+    /// </summary>
+    public const string InterlockCommand = "Interlock";
+
+    /// <summary>The interlock's groups in its answer, <c>"1,2 3,4"</c> (<c>D_JSON_GROUPS</c>, <c>i18n.h</c>).</summary>
+    public const string InterlockGroupsKey = "Groups";
+
+    /// <summary>
+    /// "<c>0</c> = disable relay interlock for all relays" (docs, <c>Interlock</c>): <c>CmndInterlock</c> clears
+    /// <c>Settings-&gt;flag.interlock</c> and keeps the groups. The answer is the interlock as kept.
+    /// </summary>
+    public const string InterlockOff = "Interlock 0";
+
+    /// <summary>
+    /// "Display the amount of PulseTime remaining" (docs, <c>PulseTime&lt;x&gt;</c>): without an index or a value it
+    /// answers every pulse timer, <c>{"PulseTime":{"Set":[0,…],"Remaining":[0,…]}}</c>, <c>MAX_PULSETIMERS</c> values each
+    /// (<c>CmndPulsetime</c>, <c>support_command.ino</c>).
+    /// </summary>
+    public const string PulseTimeCommand = "PulseTime";
+
+    /// <summary>A pulse timer's setting in an answer (<c>D_JSON_SET</c>, <c>i18n.h</c>): 0 for none.</summary>
+    public const string PulseTimeSetKey = "Set";
+
+    /// <summary>The highest <c>PulseTime</c> setting: <c>CmndPulsetime</c> keeps 0 to 65535.</summary>
+    public const int MaxPulseTime = 65535;
+
+    /// <summary>
+    /// What the app can know and do about the device's own rules: it reads its timers, its rule sets, its
+    /// <c>Interlock</c> and its <c>PulseTime</c>, and turns each off on a person's press. Its buttons and switches
+    /// (Issue #667), and any Berry script, it can't see.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
+
+    /// <summary>
+    /// Whether the app may send <c>Interlock</c>, also without a value, to a device whose <c>State</c> answer named
+    /// <paramref name="powers"/>: only when the firmware counts two relays or more. <c>CmndInterlock</c> counts
+    /// <c>devices_present</c> less one for a light (<c>light_type</c>), and on a device with fewer than two any
+    /// <c>Interlock</c> resets the setting (<c>Settings-&gt;flag.interlock = APP_INTERLOCK_MODE</c>): the app never changes
+    /// the device's own rules without a person's press, so it never asks there, and such a device has no interlock.
+    /// </summary>
+    public static bool CanAskInterlock(TasmotaPowers powers)
+    {
+        return powers.Count - (powers.Light ? 1 : 0) > 1;
+    }
+
+    /// <summary>The command that reads one rule set: <c>Rule&lt;x&gt;</c> without a value.</summary>
+    public static string RuleSet(int set)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(set, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(set, MaxRuleSets);
+        return string.Create(CultureInfo.InvariantCulture, $"{RuleCommand}{set}");
+    }
+
+    /// <summary>
+    /// The command that turns one rule set off and keeps its rules: <c>Rule&lt;x&gt; 0</c> ("<c>0</c> = disable
+    /// Rule&lt;x&gt;", docs; <c>CmndRule</c> clears its bit of <c>Settings-&gt;rule_enabled</c>). The answer is the rule set as
+    /// kept.
+    /// </summary>
+    public static string RuleSetOff(int set)
+    {
+        return RuleSet(set) + " 0";
+    }
+
+    /// <summary>
+    /// The number of the pulse timer a relay uses: <c>(device -1) % MAX_PULSETIMERS</c>, plus one
+    /// (<c>ExecuteCommandPower</c>), with <paramref name="timers"/> the number of pulse timers the device answered.
+    /// </summary>
+    public static int PulseTimer(int relay, int timers)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timers, 1);
+        return ((relay - 1) % timers) + 1;
+    }
+
+    /// <summary>
+    /// The command that turns one pulse timer off: <c>PulseTime&lt;x&gt; 0</c> ("<c>0</c> / <c>OFF</c> = disable use of
+    /// PulseTime for Relay&lt;x&gt;", docs). The answer is <c>{"PulseTime1":{"Set":0,"Remaining":0}}</c>
+    /// (<c>CmndPulsetime</c>).
+    /// </summary>
+    public static string PulseTimeOff(int timer)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timer, 1);
+        return string.Create(CultureInfo.InvariantCulture, $"{PulseTimeCommand}{timer} 0");
+    }
 
     /// <summary>
     /// The command that disarms one timer and leaves the rest of it: <c>Timer&lt;x&gt; {"Enable":0}</c> (docs,

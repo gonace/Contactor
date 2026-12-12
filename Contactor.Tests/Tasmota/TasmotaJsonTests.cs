@@ -197,6 +197,94 @@ public sealed class TasmotaJsonTests
     }
 
     [Fact]
+    public void Should_WriteTheRuleInterlockAndPulseTimeCommands_AsTheDocsShowThem()
+    {
+        // Rule<x>: "0 = disable Rule<x>"; Interlock: "0 = disable relay interlock"; PulseTime<x>: "0 / OFF = disable use of
+        // PulseTime for Relay<x>". Each keeps the rest: the rules, the groups.
+        Assert.Equal("/cm?cmnd=Rule3", TasmotaApi.Target(TasmotaApi.RuleSet(3), ""));
+        Assert.Equal("/cm?cmnd=Rule3%200", TasmotaApi.Target(TasmotaApi.RuleSetOff(3), ""));
+        Assert.Equal("/cm?cmnd=Interlock%200", TasmotaApi.Target(TasmotaApi.InterlockOff, ""));
+        Assert.Equal("/cm?cmnd=PulseTime2%200", TasmotaApi.Target(TasmotaApi.PulseTimeOff(2), ""));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TasmotaApi.RuleSet(4));
+
+        // A relay's pulse timer: (device -1) % MAX_PULSETIMERS (ExecuteCommandPower).
+        Assert.Equal(2, TasmotaApi.PulseTimer(2, 32));
+        Assert.Equal(1, TasmotaApi.PulseTimer(9, 8));
+    }
+
+    [Fact]
+    public void Should_ReadARuleSet_AsCmndRuleAnswers()
+    {
+        // CmndRule's Response_P, as the docs' rule writes it; the rules' text isn't read.
+        Assert.Equal(
+            new TasmotaRuleSet(1, true, 35),
+            TasmotaJson.ReadRuleSet("{\"Rule1\":{\"State\":\"ON\",\"Once\":\"OFF\",\"StopOnError\":\"OFF\",\"Length\":35,\"Free\":476,\"Rules\":\"ON Power1#State=1 DO Power2 1 ENDON\"}}"u8, 1));
+        Assert.False(TasmotaJson.ReadRuleSet("{\"Rule2\":{\"State\":\"OFF\",\"Once\":\"OFF\",\"StopOnError\":\"OFF\",\"Length\":0,\"Free\":511,\"Rules\":\"\"}}"u8, 2)!.Switches);
+
+        // A firmware without rules (no USE_RULES) doesn't know the command: not a rule set, and it says so.
+        var unknown = "{\"Command\":\"Unknown\",\"Input\":\"RULE\"}"u8;
+        Assert.Null(TasmotaJson.ReadRuleSet(unknown, 1));
+        Assert.True(TasmotaJson.IsUnknownCommand(unknown));
+        Assert.False(TasmotaJson.IsUnknownCommand("{\"Command\":\"Error\",\"Input\":\"RULE4\"}"u8));
+
+        // Another StateText, or no length the app can read.
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadRuleSet("{\"Rule1\":{\"State\":\"AN\",\"Length\":3}}"u8, 1));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadRuleSet("{\"Rule1\":{\"State\":\"ON\",\"Length\":-1}}"u8, 1));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadRuleSet("{\"Rule1\":{\"State\":\"ON\"}}"u8, 1));
+    }
+
+    [Fact]
+    public void Should_ReadTheInterlock_AsCmndInterlockAnswers()
+    {
+        // The docs' groups, and every relay as one group when none is set.
+        var groups = TasmotaJson.ReadInterlock("{\"Interlock\":\"ON\",\"Groups\":\"1,2 3,4\"}"u8)!;
+        Assert.True(groups.Enabled);
+        Assert.Equal(ChannelMask.Of([1, 2, 3, 4]), groups.Relays(4));
+        Assert.Equal(ChannelMask.Of([1, 2]), groups.Relays(3));
+        Assert.Equal(ChannelMask.None, TasmotaJson.ReadInterlock("{\"Interlock\":\"OFF\",\"Groups\":\"1,2,3\"}"u8)!.Relays(3));
+
+        // ResponseCmndStateText on a device with one relay: no groups. An answer that isn't one names nothing.
+        Assert.Equal(new TasmotaInterlock(false, []), TasmotaJson.ReadInterlock("{\"Interlock\":\"OFF\"}"u8));
+        Assert.Null(TasmotaJson.ReadInterlock("{\"Command\":\"Error\",\"Input\":\"INTERLOCK\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadInterlock("{\"Interlock\":\"ON\",\"Groups\":\"1,x\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadInterlock("{\"Interlock\":1}"u8));
+    }
+
+    [Fact]
+    public void Should_ReadThePulseTimers_AsCmndPulsetimeAnswers()
+    {
+        // Without an index: MAX_PULSETIMERS settings and as many remaining; 160 is 60 s (docs).
+        var set = "0,160," + string.Join(",", Enumerable.Repeat(0, 30));
+        var all = $"{{\"PulseTime\":{{\"Set\":[{set}],\"Remaining\":[{string.Join(",", Enumerable.Repeat(0, 32))}]}}}}";
+        var times = TasmotaJson.ReadPulseTimes(Encoding.UTF8.GetBytes(all))!;
+        Assert.Equal(32, times.Count);
+        Assert.Equal([0, 160], times.Take(2));
+
+        // One with an index, as PulseTime<x> 0 answers.
+        Assert.Equal(0, TasmotaJson.ReadPulseTime("{\"PulseTime2\":{\"Set\":0,\"Remaining\":0}}"u8, 2));
+        Assert.Null(TasmotaJson.ReadPulseTime("{\"Command\":\"Error\",\"Input\":\"PULSETIME33 0\"}"u8, 2));
+        Assert.Null(TasmotaJson.ReadPulseTimes("{\"Command\":\"Error\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadPulseTimes("{\"PulseTime\":{\"Set\":[65536]}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadPulseTimes("{\"PulseTime\":{\"Set\":[]}}"u8));
+    }
+
+    // A light is one of the POWER keys (ResponseLightState), so the firmware counts one relay less for the interlock
+    // (CmndInterlock): the app never asks a device that counts fewer than two.
+    [Fact]
+    public void Should_TellALight_AndAskForTheInterlock_OnlyWithTwoRelaysOrMore()
+    {
+        var plain = TasmotaJson.ReadState(Encoding.UTF8.GetBytes(TwoRelayState));
+        Assert.False(plain.Light);
+        Assert.True(TasmotaApi.CanAskInterlock(plain));
+
+        var light = TasmotaJson.ReadState(Encoding.UTF8.GetBytes(TwoRelayState.Replace("\"POWER2\":\"OFF\",", "\"POWER2\":\"OFF\",\"Dimmer\":50,\"Fade\":\"OFF\",", StringComparison.Ordinal)));
+        Assert.True(light.Light);
+        Assert.False(TasmotaApi.CanAskInterlock(light));
+        Assert.True(TasmotaJson.ReadState(Encoding.UTF8.GetBytes(TwoRelayState.Replace("\"POWER2\":\"OFF\",", "\"POWER2\":\"OFF\",\"Channel2\":40,", StringComparison.Ordinal))).Light);
+        Assert.False(TasmotaApi.CanAskInterlock(new TasmotaPowers(1, 0, Indexed: false)));
+    }
+
+    [Fact]
     public void Should_ReadWhatTheDeviceSaid_WhenItRefused()
     {
         // HandleHttpCommand's 401, and CommandHandler's answer to a command it didn't carry out.

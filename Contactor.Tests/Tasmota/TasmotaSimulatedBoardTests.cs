@@ -100,6 +100,109 @@ public sealed class TasmotaSimulatedBoardTests
     }
 
     [Fact]
+    public async Task Should_KeepTheRuleSets_AsCmndRuleDoes()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.Start();
+
+        // CmndRule's answer, byte for byte: off, no rules, MAX_RULE_SIZE free less the NUL.
+        Assert.Equal(
+            "{\"Rule1\":{\"State\":\"OFF\",\"Once\":\"OFF\",\"StopOnError\":\"OFF\",\"Length\":0,\"Free\":511,\"Rules\":\"\"}}",
+            Body(await GetAsync(device.Port, "/cm?cmnd=Rule1")));
+
+        // Text sets the rules and leaves the rule set off (docs: "you have to enable it"); "+" appends after a space;
+        // EscapeJSONString escapes a quote.
+        Assert.Equal(
+            "{\"Rule2\":{\"State\":\"OFF\",\"Once\":\"OFF\",\"StopOnError\":\"OFF\",\"Length\":35,\"Free\":476,\"Rules\":\"ON Power1#State=1 DO Power2 1 ENDON\"}}",
+            Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Rule2 ON Power1#State=1 DO Power2 1 ENDON"))));
+        Assert.Contains(
+            "\"Rules\":\"ON Power1#State=1 DO Power2 1 ENDON ON x DO Publish a \\\"b\\\" ENDON\"",
+            Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Rule2 +ON x DO Publish a \"b\" ENDON"))),
+            StringComparison.Ordinal);
+
+        // 1 turns it on, 5 its one-shot, 0 off again; its rules stay. '"' clears them.
+        Assert.Contains("\"State\":\"ON\"", Body(await GetAsync(device.Port, "/cm?cmnd=Rule2%201")), StringComparison.Ordinal);
+        Assert.Contains("\"Once\":\"ON\"", Body(await GetAsync(device.Port, "/cm?cmnd=Rule2%205")), StringComparison.Ordinal);
+        var off = Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.RuleSetOff(2), "")));
+        Assert.Equal(new TasmotaRuleSet(2, false, 63), TasmotaJson.ReadRuleSet(Encoding.UTF8.GetBytes(off), 2));
+        Assert.Contains("\"Length\":0,", Body(await GetAsync(device.Port, "/cm?cmnd=Rule2%20%22")), StringComparison.Ordinal);
+
+        // A rule set the device hasn't is an error; a firmware without rules doesn't know the command.
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"RULE4\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Rule4")));
+        device.HasRules = false;
+        Assert.Equal("{\"Command\":\"Unknown\",\"Input\":\"RULE\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Rule1")));
+    }
+
+    [Fact]
+    public async Task Should_InterlockTheRelays_AsCmndInterlockAndExecuteCommandPowerDo()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.FourRelays);
+        device.Start();
+
+        // Off by default (APP_INTERLOCK_MODE), one group of every relay (APP_INTERLOCK_GROUP_1).
+        Assert.Equal("{\"Interlock\":\"OFF\",\"Groups\":\"1,2,3,4\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Interlock")));
+
+        // The docs' groups; a relay named twice counts once, a group of one is dropped.
+        Assert.Equal("{\"Interlock\":\"OFF\",\"Groups\":\"1,2 3,4\"}", Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Interlock 1,2 3,4"))));
+        Assert.Equal("{\"Interlock\":\"OFF\",\"Groups\":\"1,2\"}", Body(await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Interlock 1,2 2,3"))));
+        await GetAsync(device.Port, "/cm?cmnd=" + Uri.EscapeDataString("Interlock 1,2 3,4"));
+
+        // Turned on, a group with two relays on goes off (SetDevicePower); then an on turns the other of its group off
+        // first, and the answer has a line for each (MqttPublishPowerState).
+        await device.SwitchRelayAsync(3, true);
+        await device.SwitchRelayAsync(4, true);
+        Assert.Equal("{\"Interlock\":\"ON\",\"Groups\":\"1,2 3,4\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Interlock%201")));
+        Assert.Equal(ChannelMask.None, device.State.Relays);
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20On")));
+        Assert.Equal("{\"POWER1\":\"OFF\",\"POWER2\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power2%20On")));
+        Assert.Equal("{\"POWER3\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power3%20On")));
+        Assert.Equal(ChannelMask.Of([2, 3]), device.State.Relays);
+        Assert.Equal(false, TasmotaJson.ReadPower("{\"POWER1\":\"OFF\",\"POWER2\":\"ON\"}"u8, 1));
+        Assert.Equal(true, TasmotaJson.ReadPower("{\"POWER1\":\"OFF\",\"POWER2\":\"ON\"}"u8, 2));
+
+        // Interlock 0 turns it off and keeps the groups; the relays then switch on their own.
+        Assert.Equal("{\"Interlock\":\"OFF\",\"Groups\":\"1,2 3,4\"}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.InterlockOff, ""))));
+        Assert.Equal("{\"POWER4\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power4%20On")));
+        Assert.Equal(ChannelMask.Of([2, 3, 4]), device.State.Relays);
+
+        // On a device with one relay any Interlock, a read too, sets it back to APP_INTERLOCK_MODE (CmndInterlock).
+        await using var one = new TasmotaSimulator(TasmotaModels.OneRelay);
+        one.Start();
+        Assert.Equal("{\"Interlock\":\"OFF\"}", Body(await GetAsync(one.Port, "/cm?cmnd=Interlock%201")));
+        Assert.False(one.InterlockEnabled);
+    }
+
+    [Fact]
+    public async Task Should_KeepThePulseTimers_AsCmndPulsetimeDoes_AndEndOneWhenRun()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.Start();
+
+        // Every pulse timer without an index: MAX_PULSETIMERS of each, all 0 (APP_PULSETIME).
+        var zeros = string.Join(",", Enumerable.Repeat(0, 32));
+        Assert.Equal($"{{\"PulseTime\":{{\"Set\":[{zeros}],\"Remaining\":[{zeros}]}}}}", Body(await GetAsync(device.Port, "/cm?cmnd=PulseTime")));
+
+        // One with an index, set; one with a value and no index is pulse timer 1; one the device hasn't is an error.
+        Assert.Equal("{\"PulseTime2\":{\"Set\":160,\"Remaining\":0}}", Body(await GetAsync(device.Port, "/cm?cmnd=PulseTime2%20160")));
+        Assert.Equal("{\"PulseTime1\":{\"Set\":5,\"Remaining\":0}}", Body(await GetAsync(device.Port, "/cm?cmnd=PulseTime%205")));
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"PULSETIME33\"}", Body(await GetAsync(device.Port, "/cm?cmnd=PulseTime33")));
+        Assert.Equal([5, 160], TasmotaJson.ReadPulseTimes(Encoding.UTF8.GetBytes(Body(await GetAsync(device.Port, "/cm?cmnd=PulseTime"))))!.Take(2));
+
+        // A relay that is on with its pulse timer set turns off when it ends; with PowerOnState 5 one that is off turns on.
+        Assert.Empty(device.RunnableRules);
+        await device.SwitchRelayAsync(2, true);
+        Assert.Equal(["PulseTime 2: relay 2 off"], device.RunnableRules.Select(r => r.Name));
+        await device.RunRuleAsync("pulse-2");
+        Assert.Equal(ChannelMask.None, device.State.Relays);
+        device.SetPowerOnState(TasmotaApi.PowerOnPulseTimeOn);
+        Assert.Equal(["PulseTime 1: relay 1 on", "PulseTime 2: relay 2 on"], device.RunnableRules.Select(r => r.Name));
+
+        // PulseTime<x> 0 turns it off.
+        Assert.Equal("{\"PulseTime2\":{\"Set\":0,\"Remaining\":0}}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.PulseTimeOff(2), ""))));
+        Assert.Equal(["PulseTime 1: relay 1 on"], device.RunnableRules.Select(r => r.Name));
+    }
+
+    [Fact]
     public async Task Should_RunAnArmedTimer_AsTimerEverySecondDoes()
     {
         await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);

@@ -371,6 +371,36 @@ public sealed class PersistenceTests
         Assert.Equal([(2, OwnRuleKinds.Restart), (3, OwnRuleKinds.AutoOn)], rows.Select(r => (r.Channel, r.Kind)));
     }
 
+    // Issue #653: the version before the rule, interlock and auto-off kinds refuses them: going back removes those rows
+    // and keeps the others.
+    [Fact]
+    public async Task Should_RemoveRuleInterlockAndAutoOffRules_WhenMigratedBackBeforeTheKinds()
+    {
+        await using var database = TestDatabase.Create();
+        await database.Services.InitializeDatabaseAsync(relayCount: 8, Cancel);
+        await using (var db = await database.Factory.CreateDbContextAsync(Cancel))
+        {
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 1, Kind = OwnRuleKinds.Rule, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 2, Kind = OwnRuleKinds.Interlock, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 3, Kind = OwnRuleKinds.AutoOff, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 4, Kind = OwnRuleKinds.Restart, FoundUtc = Earlier });
+            await db.SaveChangesAsync(Cancel);
+            await db.GetService<IMigrator>().MigrateAsync("20261211213922_AddScheduleSunTimes", cancellationToken: Cancel);
+        }
+
+        await using (var db = await database.Factory.CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal([4], await db.Database.SqlQueryRaw<int>("SELECT \"Channel\" AS \"Value\" FROM \"BoardOwnRule\"").ToListAsync(Cancel));
+            await db.Database.MigrateAsync(Cancel);
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 3, Kind = OwnRuleKinds.AutoOff, FoundUtc = Earlier });
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        await using var check = await database.Factory.CreateDbContextAsync(Cancel);
+        var rows = await check.BoardOwnRules.AsNoTracking().OrderBy(r => r.Channel).ToListAsync(Cancel);
+        Assert.Equal([(3, OwnRuleKinds.AutoOff), (4, OwnRuleKinds.Restart)], rows.Select(r => (r.Channel, r.Kind)));
+    }
+
     [Fact]
     public void Should_SaveEveryKindOfOwnRule_AndReadItBack()
     {

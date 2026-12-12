@@ -10,7 +10,11 @@ namespace Contactor.Boards.Tasmota;
 /// <param name="Count">How many relays the answer names: <c>POWER1</c> to <c>POWER&lt;Count&gt;</c>, or 1 for <c>POWER</c>.</param>
 /// <param name="On">Bit per relay, bit 0 = relay 1: 1 for <c>"ON"</c>.</param>
 /// <param name="Indexed">Whether the keys have numbers.</param>
-public readonly record struct TasmotaPowers(int Count, ulong On, bool Indexed);
+/// <param name="Light">
+/// Whether the answer has a light's state (<c>ResponseLightState</c>, <c>xdrv_04_light.ino</c>): <c>Dimmer</c>,
+/// <c>Dimmer1</c> or <c>Channel&lt;x&gt;</c>. A light is one of the <c>POWER</c> keys.
+/// </param>
+public readonly record struct TasmotaPowers(int Count, ulong On, bool Indexed, bool Light = false);
 
 /// <summary>
 /// Reads the device's answers to <c>/cm</c> (<see cref="TasmotaApi"/>). <c>/cm</c> answers with every JSON line the
@@ -43,15 +47,16 @@ public static class TasmotaJson
         }
 
         var powers = ReadPowers(root);
+        var light = HasLight(root);
         if (powers.Count == 0)
         {
-            return new TasmotaPowers(0, 0, Indexed: true);
+            return new TasmotaPowers(0, 0, Indexed: true, light);
         }
 
         if (powers.ContainsKey(0))
         {
             return powers.Count == 1
-                ? new TasmotaPowers(1, powers[0] ? 1UL : 0UL, Indexed: false)
+                ? new TasmotaPowers(1, powers[0] ? 1UL : 0UL, Indexed: false, light)
                 : throw new TasmotaProtocolException("The device's answer to State names its relays both with and without numbers.");
         }
 
@@ -70,7 +75,7 @@ public static class TasmotaJson
             }
         }
 
-        return new TasmotaPowers(count, on, Indexed: true);
+        return new TasmotaPowers(count, on, Indexed: true, light);
     }
 
     /// <summary>
@@ -181,6 +186,134 @@ public static class TasmotaJson
     }
 
     /// <summary>
+    /// Rule set <paramref name="number"/> in the answer to <c>Rule&lt;x&gt;</c>, <c>{"Rule1":{"State":"ON","Once":"OFF",
+    /// "StopOnError":"OFF","Length":42,"Free":469,"Rules":"…"}}</c> (<c>CmndRule</c>): its <c>State</c> and its
+    /// <c>Length</c>; the rules' text isn't read. Null when the answer doesn't name it as a rule set, e.g.
+    /// <c>{"Command":"Unknown",…}</c> from a firmware without rules (<see cref="IsUnknownCommand"/>). Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, a <c>State</c> other than
+    /// <c>"ON"</c> or <c>"OFF"</c>, or a <c>Length</c> that isn't a whole number from 0.
+    /// </summary>
+    public static TasmotaRuleSet? ReadRuleSet(ReadOnlySpan<byte> body, int number)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(number, TasmotaApi.MaxRuleSets);
+        using var document = Parse(body);
+        var key = TasmotaApi.RuleSet(number);
+        if (Single(document.RootElement, key) is not { ValueKind: JsonValueKind.Object } set)
+        {
+            return null;
+        }
+
+        var what = string.Create(CultureInfo.InvariantCulture, $"rule set {number}");
+        var enabled = OnOff(Single(set, TasmotaApi.RuleStateKey), what);
+        var length = Single(set, TasmotaApi.RuleLengthKey) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var result) && result >= 0
+            ? result
+            : throw new TasmotaProtocolException(string.Create(CultureInfo.InvariantCulture, $"The device's rule set {number} has no Length the app can read."));
+        return new TasmotaRuleSet(number, enabled, length);
+    }
+
+    /// <summary>
+    /// The interlock in the answer to <c>Interlock</c>, <c>{"Interlock":"ON","Groups":"1,2 3,4"}</c>
+    /// (<c>CmndInterlock</c>): on or off, and each group's relays, the groups split by spaces and the relays by commas.
+    /// Without <c>Groups</c>, none. Null when the answer doesn't name it, e.g. <c>{"Command":"Error",…}</c>. Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, a value other than <c>"ON"</c> or
+    /// <c>"OFF"</c>, or a group the app can't read.
+    /// </summary>
+    public static TasmotaInterlock? ReadInterlock(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        var root = document.RootElement;
+        if (Single(root, TasmotaApi.InterlockCommand) is not { } state)
+        {
+            return null;
+        }
+
+        var enabled = OnOff(state, "interlock");
+        List<IReadOnlyList<int>> groups = [];
+        if (Single(root, TasmotaApi.InterlockGroupsKey) is { } text)
+        {
+            if (text.ValueKind != JsonValueKind.String)
+            {
+                throw new TasmotaProtocolException("The device's interlock groups aren't text.");
+            }
+
+            foreach (var group in (text.GetString() ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                List<int> relays = [];
+                foreach (var relay in group.Split(','))
+                {
+                    relays.Add(int.TryParse(relay, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= MaxPowerKeys
+                        ? number
+                        : throw new TasmotaProtocolException($"The device names an interlock group the app can't read: {TasmotaTraceText.Shown(group)}."));
+                }
+
+                groups.Add(relays);
+            }
+        }
+
+        return new TasmotaInterlock(enabled, groups);
+    }
+
+    /// <summary>
+    /// Every pulse timer's setting in the answer to <c>PulseTime</c>, <c>{"PulseTime":{"Set":[0,…],"Remaining":[0,…]}}</c>
+    /// (<c>CmndPulsetime</c>): its <c>Set</c>, by number. Null when the answer doesn't name them, e.g.
+    /// <c>{"Command":"Error",…}</c>. Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object,
+    /// or a <c>Set</c> that isn't a list of 1 to 64 whole numbers from 0 to 65535.
+    /// </summary>
+    public static IReadOnlyList<int>? ReadPulseTimes(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        if (Single(document.RootElement, TasmotaApi.PulseTimeCommand) is not { ValueKind: JsonValueKind.Object } pulse)
+        {
+            return null;
+        }
+
+        if (Single(pulse, TasmotaApi.PulseTimeSetKey) is not { ValueKind: JsonValueKind.Array } set
+            || set.GetArrayLength() is < 1 or > MaxPowerKeys)
+        {
+            throw new TasmotaProtocolException("The device's answer to PulseTime has no list of settings the app can read.");
+        }
+
+        List<int> times = [];
+        foreach (var value in set.EnumerateArray())
+        {
+            times.Add(PulseTime(value));
+        }
+
+        return times;
+    }
+
+    /// <summary>
+    /// Pulse timer <paramref name="number"/>'s setting in the answer to <c>PulseTime&lt;x&gt; 0</c>,
+    /// <c>{"PulseTime1":{"Set":0,"Remaining":0}}</c> (<c>CmndPulsetime</c>); null when the answer doesn't name it, e.g.
+    /// <c>{"Command":"Error",…}</c>. Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object,
+    /// or a <c>Set</c> that isn't a whole number from 0 to 65535.
+    /// </summary>
+    public static int? ReadPulseTime(ReadOnlySpan<byte> body, int number)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        using var document = Parse(body);
+        var key = string.Create(CultureInfo.InvariantCulture, $"{TasmotaApi.PulseTimeCommand}{number}");
+        if (Single(document.RootElement, key) is not { ValueKind: JsonValueKind.Object } pulse)
+        {
+            return null;
+        }
+
+        return Single(pulse, TasmotaApi.PulseTimeSetKey) is { } value
+            ? PulseTime(value)
+            : throw new TasmotaProtocolException(string.Create(CultureInfo.InvariantCulture, $"The device's pulse timer {number} has no Set."));
+    }
+
+    /// <summary>
+    /// Whether the answer is <c>{"Command":"Unknown",…}</c> (<c>CommandHandler</c>): the firmware wasn't built with the
+    /// command, e.g. <c>Rule1</c> without <c>USE_RULES</c>. False for any other answer, also one that isn't JSON.
+    /// </summary>
+    public static bool IsUnknownCommand(ReadOnlySpan<byte> body)
+    {
+        return ReadRefusal(body) == "Unknown";
+    }
+
+    /// <summary>
     /// What the device said instead of carrying out a command: <c>"Error"</c> or <c>"Unknown"</c> from
     /// <c>{"Command":"Error","Input":"POWER5 ON"}</c> (<c>CommandHandler</c>), or the text of a
     /// <c>{"WARNING":"…"}</c>; null for neither, or an answer the app can't read. Only printable characters, for a trace.
@@ -251,6 +384,49 @@ public static class TasmotaJson
         }
 
         return powers;
+    }
+
+    // Whether the State answer has a light's state at the top level (ResponseLightState): "Dimmer" or "Dimmer1", or
+    // "Channel<x>" with SetOption68 (pwm_multi_channels).
+    private static bool HasLight(JsonElement root)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name is "Dimmer" or "Dimmer1")
+            {
+                return true;
+            }
+
+            if (property.Name.StartsWith("Channel", StringComparison.Ordinal)
+                && property.Name.Length > "Channel".Length
+                && property.Name.AsSpan("Channel".Length).IndexOfAnyExceptInRange('0', '9') < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // "ON" or "OFF" (GetStateText's defaults); anything else can't be read.
+    private static bool OnOff(JsonElement? value, string what)
+    {
+        return value is { ValueKind: JsonValueKind.String } text
+            ? text.GetString() switch
+            {
+                TasmotaApi.On => true,
+                TasmotaApi.Off => false,
+                _ => throw new TasmotaProtocolException($"The device names its {what} on or off in a way the app can't read. Its StateText1 and StateText2 must be OFF and ON."),
+            }
+            : throw new TasmotaProtocolException($"The device's answer has no state for its {what}.");
+    }
+
+    // A pulse timer's setting: a whole number from 0 to 65535 (CmndPulsetime keeps only those).
+    private static int PulseTime(JsonElement value)
+    {
+        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var time) && time is >= 0 and <= TasmotaApi.MaxPulseTime
+            ? time
+            : throw new TasmotaProtocolException("The device names a pulse time the app can't read.");
     }
 
     // A timer's object (PrepShowTimer): Enable (xtimer.arm, one bit), Output (xtimer.device + 1, four bits) and Action

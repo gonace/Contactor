@@ -55,15 +55,16 @@ public sealed partial class OwnRulesHandler
     /// (<paramref name="inGroup"/>): the board would turn it on again without the group's order, so its warning stays
     /// until it is turned off, and a "Keep" from before the relay joined the group is forgotten then
     /// (<see cref="OwnRulesService.ForgetKeepsInGroupsAsync"/>). The same for the board's restart pulse
-    /// (<see cref="OwnRuleKind.Restart"/>, issue #515): it would switch the relay without the group's order. Every other
-    /// rule may be kept.
+    /// (<see cref="OwnRuleKind.Restart"/>, issue #515): it would switch the relay without the group's order. The same for
+    /// the board's interlock (<see cref="OwnRuleKind.Interlock"/>, issue #653): turning another relay on would turn the
+    /// group's relay off without the group's order. Every other rule may be kept.
     /// </summary>
     public static bool CanKeep(OwnRuleKind kind, bool inGroup)
     {
         return kind switch
         {
             OwnRuleKind.InputLinkage => false,
-            OwnRuleKind.AutoOn or OwnRuleKind.Restart => !inGroup,
+            OwnRuleKind.AutoOn or OwnRuleKind.Restart or OwnRuleKind.Interlock => !inGroup,
             _ => true,
         };
     }

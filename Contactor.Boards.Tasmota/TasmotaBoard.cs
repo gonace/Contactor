@@ -5,8 +5,8 @@ namespace Contactor.Boards.Tasmota;
 /// <summary>
 /// A device that runs Tasmota as an <see cref="IRelayBoard"/>: its entry's 1 to 4 relays, which it never reports by
 /// itself over HTTP, so <see cref="TasmotaClient"/> polls it, what every relay does after a power cut (its one
-/// <c>PowerOnState</c>), which the app sets only when a person saves it, and its timers, its own rules, which the app
-/// turns off only on a person's press. This only translates the client's state and commands.
+/// <c>PowerOnState</c>), which the app sets only when a person saves it, and its own rules (timers, rule sets,
+/// <c>Interlock</c>, <c>PulseTime</c>), which the app turns off only on a person's press. This only translates the client's state and commands.
 /// </summary>
 public sealed class TasmotaBoard : IRelayBoard
 {
@@ -60,7 +60,7 @@ public sealed class TasmotaBoard : IRelayBoard
     }
 
     /// <summary>
-    /// Disarms the timers behind the <see cref="OwnRuleKind.Timer"/> rules, one <c>Timer&lt;x&gt; {"Enable":0}</c> each
+    /// Turns off the timers, rule sets, interlock and pulse timers behind the rules, one command each
     /// (<see cref="TasmotaClient.TurnOffOwnRulesAsync"/>), and reads them back.
     /// </summary>
     public Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)

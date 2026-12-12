@@ -33,6 +33,21 @@ public sealed class TasmotaTraceTextTests
         Assert.Equal("Timers: all off (Timers 0)", TasmotaTraceText.TimersRead(new TasmotaTimers(false, [new(1, true, 2, 1)]), 2));
         Assert.Equal("Timers: none in this firmware", TasmotaTraceText.TimersRead(TasmotaTimers.None, 2));
         Assert.Equal("Timers: unknown", TasmotaTraceText.TimersRead(null, 2));
+
+        // Rule sets, the interlock and the pulse timers: never a rule's text.
+        Assert.Equal("Ask for rule set 2", TasmotaTraceText.Request(TasmotaApi.RuleSet(2)));
+        Assert.Equal("Turn off rule set 2", TasmotaTraceText.Request(TasmotaApi.RuleSetOff(2)));
+        Assert.Equal("Send Rule2 ON x DO y ENDON", TasmotaTraceText.Request("Rule2 ON x DO y ENDON"));
+        Assert.Equal("Rule set 3: on, 42 characters", TasmotaTraceText.RuleSetRead(3, new TasmotaRuleSet(3, true, 42)));
+        Assert.Equal("Rule set 1: on, empty", TasmotaTraceText.RuleSetRead(1, new TasmotaRuleSet(1, true, 0)));
+        Assert.Equal("Ask for the interlock", TasmotaTraceText.Request(TasmotaApi.InterlockCommand));
+        Assert.Equal("Turn off the interlock", TasmotaTraceText.Request(TasmotaApi.InterlockOff));
+        Assert.Equal("Interlock: on, groups 1,2 3,4", TasmotaTraceText.InterlockRead(new TasmotaInterlock(true, [[1, 2], [3, 4]])));
+        Assert.Equal("Interlock: not asked, fewer than two relays", TasmotaTraceText.InterlockRead(TasmotaInterlock.None));
+        Assert.Equal("Ask for the pulse timers", TasmotaTraceText.Request(TasmotaApi.PulseTimeCommand));
+        Assert.Equal("Turn off pulse timer 3", TasmotaTraceText.Request(TasmotaApi.PulseTimeOff(3)));
+        Assert.Equal("Pulse timers: relay 1 1.5 s, relay 3 60 s", TasmotaTraceText.PulseTimesRead([15, 0, 160, 999], relayCount: 3));
+        Assert.Equal("Pulse timers: none set", TasmotaTraceText.PulseTimesRead([0, 0, 0, 7], relayCount: 3));
     }
 
     [Fact]

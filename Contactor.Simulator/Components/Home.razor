@@ -570,14 +570,48 @@
                                         {
                                             <p class="error" role="alert">@tasmota.Error</p>
                                         }
+                                        var hasRules = tasmota.HasRules;
+                                        <h4 class="label" id="rule-sets-head">RULE SETS · @tasmota.RuleSets.Count(r => r.Enabled).ToString(CultureInfo.InvariantCulture) OF @TasmotaApi.MaxRuleSets.ToString(CultureInfo.InvariantCulture) ON</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="rule-sets-head">
+                                            @foreach (var set in tasmota.RuleSets)
+                                            {
+                                                var number = set.Number;
+                                                <label class="check" @key="number">
+                                                    <input type="checkbox" checked="@set.Enabled" disabled="@(poweredOff || !hasRules)" @onchange="e => tasmota.SetRuleSetEnabled(number, e.Value is true)" />
+                                                    <span class="schedule">Rule@(number.ToString(CultureInfo.InvariantCulture)) · @(set.Rules.Length == 0 ? "no rules" : set.Rules)</span>
+                                                </label>
+                                            }
+                                        </div>
+                                        <h4 class="label" id="interlock-head">INTERLOCK AND PULSE TIMERS</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="interlock-head">
+                                            @if (tasmota.HasInterlock)
+                                            {
+                                                <label class="check">
+                                                    <input type="checkbox" checked="@tasmota.InterlockEnabled" disabled="@poweredOff" @onchange="e => tasmota.SetInterlockEnabled(e.Value is true)" />
+                                                    Interlock on (Interlock 1): one relay on at a time
+                                                </label>
+                                            }
+                                            @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
+                                            {
+                                                var pulseRelay = relay;
+                                                <label class="check" @key="pulseRelay">
+                                                    <input type="checkbox" checked="@(tasmota.PulseTime(pulseRelay) > 0)" disabled="@poweredOff" @onchange="e => tasmota.SetPulseTimeOn(pulseRelay, e.Value is true)" />
+                                                    Relay @pulseRelay turns off 60 s after it goes on (PulseTime@(pulseRelay.ToString(CultureInfo.InvariantCulture)) @TasmotaControls.ExamplePulseTime.ToString(CultureInfo.InvariantCulture))
+                                                </label>
+                                            }
+                                        </div>
                                         <h4 class="label" id="timers-refused-head">WHEN THE APP READS OR TURNS THEM OFF</h4>
                                         <div class="schedule-list" role="group" aria-labelledby="timers-refused-head">
                                             <label class="check">
                                                 <input type="checkbox" checked="@(!hasTimers)" @onchange="e => tasmota.SetHasTimers(e.Value is not true)" />
                                                 No timers (a firmware built without USE_TIMERS)
                                             </label>
+                                            <label class="check">
+                                                <input type="checkbox" checked="@(!hasRules)" @onchange="e => tasmota.SetHasRules(e.Value is not true)" />
+                                                No rules (a firmware built without USE_RULES)
+                                            </label>
                                         </div>
-                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, which keeps the rest of it. Rules, Interlock, PulseTime, buttons and switches aren't simulated.</span>
+                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, a rule set with Rule&lt;x&gt; 0, the interlock with Interlock 0 and a pulse timer with PulseTime&lt;x&gt; 0, each keeping the rest of it. A pulse timer ends with Run now; with PowerOnState 5 it turns its relay on instead. The rule sets' rules don't run. Buttons and switches aren't simulated (Issue #667).</span>
                                     }
                                     @if (current.Switches.RestartRelays is { } restartRelays)
                                     {
@@ -1073,7 +1107,25 @@
 
             var armed = tasmota.Timers.Count(t => t.Enable);
             var armedText = armed == 1 ? "1 timer armed" : $"{armed.ToString(CultureInfo.InvariantCulture)} timers armed";
-            return tasmota.TimersEnabled ? armedText : $"{armedText} · Timers off";
+            List<string> parts = [tasmota.TimersEnabled ? armedText : $"{armedText} · Timers off"];
+            var sets = tasmota.HasRules ? tasmota.RuleSets.Count(r => r.Enabled) : 0;
+            if (sets > 0)
+            {
+                parts.Add(sets == 1 ? "1 rule set on" : $"{sets.ToString(CultureInfo.InvariantCulture)} rule sets on");
+            }
+
+            if (tasmota.InterlockEnabled)
+            {
+                parts.Add("interlock on");
+            }
+
+            var pulses = Enumerable.Range(1, capabilities.RelayCount).Count(r => tasmota.PulseTime(r) > 0);
+            if (pulses > 0)
+            {
+                parts.Add(pulses == 1 ? "1 pulse timer" : $"{pulses.ToString(CultureInfo.InvariantCulture)} pulse timers");
+            }
+
+            return string.Join(" · ", parts);
         }
 
         if (board.Switches.RestartRelays is { } restart)

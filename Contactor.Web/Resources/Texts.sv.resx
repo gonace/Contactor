@@ -1871,6 +1871,9 @@
   <data name="OwnRules.Card.MayHaveUnseen" xml:space="preserve">
     <value>Kortet kan också ha regler som Contactor inte ser. Kontrollera kortets egen webbsida.</value>
   </data>
+  <data name="OwnRules.Card.Title.AutoOff" xml:space="preserve">
+    <value>Reläer som kortet stänger av igen</value>
+  </data>
   <data name="OwnRules.Card.Title.AutoOn" xml:space="preserve">
     <value>Reläer som kortet slår på igen</value>
   </data>
@@ -1879,6 +1882,9 @@
   </data>
   <data name="OwnRules.Card.Title.Input" xml:space="preserve">
     <value>Kortets ingångsregler</value>
+  </data>
+  <data name="OwnRules.Card.Title.Interlock" xml:space="preserve">
+    <value>Reläer som kortet håller på ett i taget</value>
   </data>
   <data name="OwnRules.Card.Title.Linkage" xml:space="preserve">
     <value>Reläer som kortet styr självt</value>
@@ -1895,6 +1901,9 @@
   <data name="OwnRules.Card.Title.Toggle" xml:space="preserve">
     <value>Kortets ingångsregler</value>
   </data>
+  <data name="OwnRules.CardLine.AutoOff" xml:space="preserve">
+    <value>Kortet stänger av det igen av sig självt när det har slagits på</value>
+  </data>
   <data name="OwnRules.CardLine.AutoOn" xml:space="preserve">
     <value>Kortet slår på det igen av sig självt när det har stängts av</value>
   </data>
@@ -1903,6 +1912,9 @@
   </data>
   <data name="OwnRules.CardLine.Input" xml:space="preserve">
     <value>Kortets ingångsregel kan slå om det</value>
+  </data>
+  <data name="OwnRules.CardLine.Interlock" xml:space="preserve">
+    <value>Kortet stänger av det självt när ett annat relä slås på</value>
   </data>
   <data name="OwnRules.CardLine.Linkage" xml:space="preserve">
     <value>Kortet styr det självt</value>

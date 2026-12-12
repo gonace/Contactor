@@ -45,7 +45,9 @@ public static class TasmotaTraceText
 
     /// <summary>
     /// What a command asks for: "Ask for status", "Turn on relay 3", "Ask what the relays do after a power cut", "Set
-    /// every relay to off after a power cut", "Ask for the timers", "Turn off timer 3"; "Send …" for any other.
+    /// every relay to off after a power cut", "Ask for the timers", "Turn off timer 3", "Ask for rule set 1", "Turn off
+    /// rule set 1", "Ask for the interlock", "Turn off the interlock", "Ask for the pulse timers", "Turn off pulse timer
+    /// 2"; "Send …" for any other.
     /// </summary>
     public static string Request(string command)
     {
@@ -78,6 +80,44 @@ public static class TasmotaTraceText
             && command == TasmotaApi.TimerOff(timer))
         {
             return string.Create(CultureInfo.InvariantCulture, $"Turn off timer {timer}");
+        }
+
+        if (name.StartsWith(TasmotaApi.RuleCommand, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(TasmotaApi.RuleCommand.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var set)
+            && set is >= 1 and <= TasmotaApi.MaxRuleSets)
+        {
+            if (value.Length == 0)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Ask for rule set {set}");
+            }
+
+            if (command == TasmotaApi.RuleSetOff(set))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Turn off rule set {set}");
+            }
+        }
+
+        if (name.Equals(TasmotaApi.InterlockCommand, StringComparison.OrdinalIgnoreCase) && value.Length == 0)
+        {
+            return "Ask for the interlock";
+        }
+
+        if (command == TasmotaApi.InterlockOff)
+        {
+            return "Turn off the interlock";
+        }
+
+        if (name.Equals(TasmotaApi.PulseTimeCommand, StringComparison.OrdinalIgnoreCase) && value.Length == 0)
+        {
+            return "Ask for the pulse timers";
+        }
+
+        if (name.StartsWith(TasmotaApi.PulseTimeCommand, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(TasmotaApi.PulseTimeCommand.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var pulse)
+            && pulse >= 1
+            && command == TasmotaApi.PulseTimeOff(pulse))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"Turn off pulse timer {pulse}");
         }
 
         if (name.StartsWith("Power", StringComparison.OrdinalIgnoreCase)
@@ -150,6 +190,90 @@ public static class TasmotaTraceText
     public static string TimerOff(int timer)
     {
         return string.Create(CultureInfo.InvariantCulture, $"Timer {timer} off");
+    }
+
+    /// <summary>"Rules: none in this firmware": <c>Rule1</c> is an unknown command (no <c>USE_RULES</c>).</summary>
+    public const string NoRules = "Rules: none in this firmware";
+
+    /// <summary>
+    /// A rule set read: "Rule set 1: on, 42 characters", "Rule set 1: on, empty", "Rule set 1: off"; "Rule set 1: unknown"
+    /// when it wasn't read. Never its rules' text.
+    /// </summary>
+    public static string RuleSetRead(int number, TasmotaRuleSet? set)
+    {
+        return set switch
+        {
+            null => string.Create(CultureInfo.InvariantCulture, $"Rule set {number}: unknown"),
+            { Enabled: false } => string.Create(CultureInfo.InvariantCulture, $"Rule set {number}: off"),
+            { Length: 0 } => string.Create(CultureInfo.InvariantCulture, $"Rule set {number}: on, empty"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"Rule set {number}: on, {set.Length} characters"),
+        };
+    }
+
+    /// <summary>"Rule set 1 off": the device turned it off.</summary>
+    public static string RuleSetOff(int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"Rule set {number} off");
+    }
+
+    /// <summary>
+    /// The interlock read: "Interlock: on, groups 1,2 3,4", "Interlock: off", "Interlock: not asked, fewer than two
+    /// relays"; "Interlock: unknown" when it wasn't read.
+    /// </summary>
+    public static string InterlockRead(TasmotaInterlock? interlock)
+    {
+        if (interlock is null)
+        {
+            return "Interlock: unknown";
+        }
+
+        if (ReferenceEquals(interlock, TasmotaInterlock.None))
+        {
+            return "Interlock: not asked, fewer than two relays";
+        }
+
+        var groups = string.Join(' ', interlock.Groups.Select(g => string.Join(',', g.Select(r => r.ToString(CultureInfo.InvariantCulture)))));
+        return interlock.Enabled ? $"Interlock: on, groups {groups}" : "Interlock: off";
+    }
+
+    /// <summary>"Interlock off": the device turned it off.</summary>
+    public const string InterlockOff = "Interlock off";
+
+    /// <summary>
+    /// The pulse timers read, for the relays: "Pulse timers: relay 1 1.5 s, relay 2 60 s", "Pulse timers: none set";
+    /// "Pulse timers: unknown" when they weren't read.
+    /// </summary>
+    public static string PulseTimesRead(IReadOnlyList<int>? times, int relayCount)
+    {
+        if (times is null)
+        {
+            return "Pulse timers: unknown";
+        }
+
+        if (times.Count == 0)
+        {
+            return "Pulse timers: none set";
+        }
+
+        List<string> set = [.. Enumerable.Range(1, relayCount)
+            .Select(r => (Relay: r, Time: times[TasmotaApi.PulseTimer(r, times.Count) - 1]))
+            .Where(p => p.Time > 0)
+            .Select(p => string.Create(CultureInfo.InvariantCulture, $"relay {p.Relay} {Seconds(p.Time)}"))];
+        return set.Count == 0 ? "Pulse timers: none set" : "Pulse timers: " + string.Join(", ", set);
+    }
+
+    /// <summary>"Pulse timer 2 off": the device turned it off.</summary>
+    public static string PulseTimeOff(int timer)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"Pulse timer {timer} off");
+    }
+
+    // A PulseTime setting as time: 1 to 111 in tenths of a second, from 112 in seconds less 100 (docs, PulseTime).
+    private static string Seconds(int time)
+    {
+        return time <= 111
+            ? string.Create(CultureInfo.InvariantCulture, $"{time / 10.0:0.#} s")
+            : string.Create(CultureInfo.InvariantCulture, $"{time - 100} s");
     }
 
     /// <summary>

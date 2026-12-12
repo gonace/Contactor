@@ -4,9 +4,11 @@ using Contactor.Boards.Tasmota;
 namespace Contactor.Simulator;
 
 /// <summary>
-/// The page's controls for a Tasmota device's timers, as on its own Timers page: the switch for all timers, each timer
-/// in use armed or not, a timer to add (a relay on, off or toggled, every day at a time, repeating), and a firmware
-/// without timers. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
+/// The page's controls for a Tasmota device's own rules, as on its own Timers page and console: the switch for all
+/// timers, each timer in use armed or not, a timer to add (a relay on, off or toggled, every day at a time, repeating),
+/// each rule set on or off (one turned on with no rules gets an example that turns relay 1 on at 06:00), the interlock
+/// on or off (only with two relays or more), each relay's pulse timer set to 60 s or none, and a firmware without
+/// timers or without rules. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
 /// </summary>
 public sealed class TasmotaControls
 {
@@ -94,6 +96,75 @@ public sealed class TasmotaControls
 
         _board.HasTimers = has;
         _log(has ? "A firmware with timers here" : "A firmware without timers here: Timers is an unknown command");
+    }
+
+    /// <summary>The example rules a rule set turned on here gets when it has none.</summary>
+    public const string ExampleRules = "ON Time#Minute=360 DO Power1 ON ENDON";
+
+    /// <summary>The pulse time a relay's pulse timer set here gets: 60 seconds (PulseTime 160).</summary>
+    public const int ExamplePulseTime = 160;
+
+    /// <summary>The three rule sets.</summary>
+    public IReadOnlyList<TasmotaSimulatedRuleSet> RuleSets => _board.RuleSets;
+
+    /// <summary>Whether the firmware has rules.</summary>
+    public bool HasRules => _board.HasRules;
+
+    /// <summary>Whether the interlock is on.</summary>
+    public bool InterlockEnabled => _board.InterlockEnabled;
+
+    /// <summary>Whether the device has an interlock to turn on: two relays or more.</summary>
+    public bool HasInterlock => _board.Model.Capabilities.RelayCount > 1;
+
+    /// <summary>A relay's pulse timer setting: 0 for none.</summary>
+    public int PulseTime(int relay)
+    {
+        return _board.PulseTimes[(relay - 1) % _board.PulseTimes.Count];
+    }
+
+    public void SetRuleSetEnabled(int number, bool enabled)
+    {
+        if (_board.IsPoweredOff || !_board.HasRules || _board.RuleSets.FirstOrDefault(r => r.Number == number) is not { } set || set.Enabled == enabled)
+        {
+            return;
+        }
+
+        _board.SetRuleSet(set with { Enabled = enabled, Rules = enabled && set.Rules.Length == 0 ? ExampleRules : set.Rules });
+        _log(string.Create(CultureInfo.InvariantCulture, $"Rule{number} {(enabled ? 1 : 0)} here: rule set {number} {(enabled ? "on" : "off")}"));
+    }
+
+    public void SetHasRules(bool has)
+    {
+        if (_board.HasRules == has)
+        {
+            return;
+        }
+
+        _board.HasRules = has;
+        _log(has ? "A firmware with rules here" : "A firmware without rules here: Rule<x> is an unknown command");
+    }
+
+    public void SetInterlockEnabled(bool enabled)
+    {
+        if (_board.IsPoweredOff || !HasInterlock || _board.InterlockEnabled == enabled)
+        {
+            return;
+        }
+
+        _board.SetInterlock(enabled);
+        _log(enabled ? "Interlock 1 here: one relay of a group on at a time" : "Interlock 0 here");
+    }
+
+    public void SetPulseTimeOn(int relay, bool on)
+    {
+        if (_board.IsPoweredOff || relay < 1 || relay > _board.Model.Capabilities.RelayCount || (PulseTime(relay) > 0) == on)
+        {
+            return;
+        }
+
+        var value = on ? ExamplePulseTime : 0;
+        _board.SetPulseTime(relay, value);
+        _log(string.Create(CultureInfo.InvariantCulture, $"PulseTime{relay} {value} here"));
     }
 
     /// <summary>Adds the timer typed, armed, every day, repeating, in the first free timer; says why not in <see cref="Error"/>.</summary>

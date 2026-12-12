@@ -17,6 +17,9 @@ public sealed class TasmotaClientTests
 {
     private const string Password = "s3cret ö&Pw";
 
+    // The requests that read the own rules of a device with two relays or more, in order.
+    private static readonly string[] RulesRead = [TasmotaApi.TimersCommand, "Rule1", "Rule2", "Rule3", TasmotaApi.InterlockCommand, TasmotaApi.PulseTimeCommand];
+
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -32,11 +35,11 @@ public sealed class TasmotaClientTests
         Assert.True(run.Client.State.IsOn(2));
         Assert.Null(run.Client.State.Problem);
 
-        // State, then PowerOnState and the timers once at connect, then the first poll: never with every poll.
-        Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, TasmotaApi.TimersCommand, TasmotaApi.State], simulator.Received);
+        // State, then PowerOnState and the own rules once at connect, then the first poll: never with every poll.
+        Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, TasmotaApi.State], simulator.Received);
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
         await run.PollAsync();
-        Assert.Equal(5, simulator.Received.Count);
+        Assert.Equal(10, simulator.Received.Count);
         Assert.Contains(run.Traces, t => t.Text == "Status: relay 2 on" && t.Direction == BoardTraceDirection.Received);
         Assert.Contains(run.Traces, t => t.Text == "Every relay after a power cut: as before (PowerOnState 3)");
     }
@@ -138,7 +141,7 @@ public sealed class TasmotaClientTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SetPowerOnAsync(3, PowerOnState.Off, Cancel));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer)], Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(3, OwnRuleKind.Timer)], Cancel));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.AutoOn)], Cancel));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.InputToggle)], Cancel));
         Assert.Same(OwnRulesTurnOff.None, await client.TurnOffOwnRulesAsync([], Cancel));
     }
 
@@ -314,7 +317,7 @@ public sealed class TasmotaClientTests
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
 
         // Timer 3's output 4 is relay 1 on a 3-relay device (ExecuteCommandPower).
-        Assert.Equal(new OwnRules([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer)]), run.Client.State.OwnRules);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer)], run.Client.State.OwnRules!.ToList());
         Assert.Equal(run.Client.State.OwnRules, TasmotaBoard.ToBoardState(run.Client.State).OwnRules);
 
         // Armed at the device: seen at the first poll a minute or more after the last read, as OwnRulesChanged alone.
@@ -357,8 +360,7 @@ public sealed class TasmotaClientTests
 
         Assert.Null(run.Client.State.OwnRules);
         Assert.Equal(0b1, run.Client.State.Relays);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Couldn't read the timers: ", StringComparison.Ordinal) && t.IsError);
-        Assert.Contains(run.Traces, t => t.Text == "Timers: unknown");
+        Assert.Contains(run.Traces, t => t.Text.StartsWith("Couldn't read the device's own rules: ", StringComparison.Ordinal) && t.IsError);
     }
 
     // A press turns off the timers behind the relays asked, as the device has them now, each with Timer<x> {"Enable":0},
@@ -380,11 +382,11 @@ public sealed class TasmotaClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.Taken);
         Assert.Empty(result.AlsoOff);
         Assert.Empty(result.PartlyOff);
-        Assert.Equal([TasmotaApi.TimersCommand, "Timer1 {\"Enable\":0}", "Timer5 {\"Enable\":0}", TasmotaApi.State, TasmotaApi.TimersCommand], simulator.Received.Skip(before));
+        Assert.Equal([.. RulesRead, "Timer1 {\"Enable\":0}", "Timer5 {\"Enable\":0}", TasmotaApi.State, .. RulesRead], simulator.Received.Skip(before));
         Assert.Equal(new TasmotaSimulatedTimer(1, Enable: false, Time: 390, Days: TasmotaSimulatedTimer.EveryDay, Repeat: true, Output: 1, Action: 1), simulator.Timers[0]);
         Assert.False(simulator.Timers[4].Enable);
         Assert.True(simulator.Timers[1].Enable);
-        Assert.Equal(new OwnRules([new OwnRule(2, OwnRuleKind.Timer)]), run.Client.State.OwnRules);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], run.Client.State.OwnRules!.ToList());
         Assert.Contains(run.Traces, t => t.Text == "Turn off timer 5" && t.Direction == BoardTraceDirection.Sent);
         Assert.Contains(run.Traces, t => t.Text == "Timer 5 off" && t.Direction == BoardTraceDirection.Received);
 
@@ -395,9 +397,106 @@ public sealed class TasmotaClientTests
         var moved = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.Timer)], Cancel);
 
         Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], moved.Taken);
-        Assert.Equal([TasmotaApi.TimersCommand, TasmotaApi.State, TasmotaApi.TimersCommand], simulator.Received.Skip(before));
+        Assert.Equal([.. RulesRead, TasmotaApi.State, .. RulesRead], simulator.Received.Skip(before));
         Assert.True(simulator.Timers[1].Enable);
-        Assert.Equal(new OwnRules([new OwnRule(1, OwnRuleKind.Timer)]), run.Client.State.OwnRules);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], run.Client.State.OwnRules!.ToList());
+    }
+
+    // The rule sets, the interlock and the pulse timers are read with the timers, and a press turns off what is behind
+    // the rules asked, each with its one command, then reads them back; nothing else is sent to them.
+    [Fact]
+    public async Task Should_ReadRuleSetsInterlockAndPulseTimers_AndTurnThemOff_OnAPress()
+    {
+        await using var simulator = Start(TasmotaModels.ThreeRelays);
+        simulator.SetRuleSet(new TasmotaSimulatedRuleSet(1, Enabled: true));
+        simulator.SetRuleSet(new TasmotaSimulatedRuleSet(2, Enabled: true, Rules: "ON Power1#State=1 DO Power2 1 ENDON"));
+        simulator.SetRuleSet(new TasmotaSimulatedRuleSet(3, Enabled: true, Rules: "ON Time#Minute=360 DO Power3 1 ENDON"));
+        simulator.SetInterlock(true, [[1, 2]]);
+        simulator.SetPulseTime(3, 160);
+        await using var run = ClientRun.Start(simulator, TasmotaModels.ThreeRelays, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        Assert.Equal(
+            [
+                new OwnRule(1, OwnRuleKind.Rule), new OwnRule(1, OwnRuleKind.Interlock),
+                new OwnRule(2, OwnRuleKind.Rule), new OwnRule(2, OwnRuleKind.Interlock),
+                new OwnRule(3, OwnRuleKind.Rule), new OwnRule(3, OwnRuleKind.AutoOff),
+            ],
+            run.Client.State.OwnRules!.ToList());
+        Assert.Contains(run.Traces, t => t.Text == "Rule set 2: on, 35 characters");
+        Assert.Contains(run.Traces, t => t.Text == "Interlock: on, groups 1,2");
+        Assert.Contains(run.Traces, t => t.Text == "Pulse timers: relay 3 60 s");
+
+        // Relay 1's rule: both rule sets with rules go off, the empty one isn't sent; the rules stay on the device.
+        var before = simulator.Received.Count;
+        var rule = await run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Rule)], Cancel);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Rule)], rule.Taken);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.Rule), new OwnRule(3, OwnRuleKind.Rule)], rule.AlsoOff);
+        Assert.Equal([.. RulesRead, "Rule2 0", "Rule3 0", TasmotaApi.State, .. RulesRead], simulator.Received.Skip(before));
+        Assert.Equal([true, false, false], simulator.RuleSets.Select(r => r.Enabled));
+        Assert.Equal("ON Power1#State=1 DO Power2 1 ENDON", simulator.RuleSets[1].Rules);
+
+        // Relay 2's interlock: Interlock 0, which takes relay 1's with it and keeps the groups.
+        before = simulator.Received.Count;
+        var interlock = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.Interlock)], Cancel);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Interlock)], interlock.AlsoOff);
+        Assert.Equal(TasmotaApi.InterlockOff, simulator.Received.Skip(before).Except(RulesRead).Except([TasmotaApi.State]).Single());
+        Assert.False(simulator.InterlockEnabled);
+        Assert.Equal([[1, 2]], simulator.InterlockGroups);
+
+        // Relay 3's pulse timer: PulseTime3 0. Then the device has none of its own rules left.
+        var pulse = await run.Client.TurnOffOwnRulesAsync([new OwnRule(3, OwnRuleKind.AutoOff)], Cancel);
+        Assert.Equal([new OwnRule(3, OwnRuleKind.AutoOff)], pulse.Taken);
+        Assert.Equal(0, simulator.PulseTimes[2]);
+        Assert.Contains(run.Traces, t => t.Text == "Pulse timer 3 off" && t.Direction == BoardTraceDirection.Received);
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+
+        // Polls read them again at most once a minute, and send nothing to them without a press.
+        before = simulator.Received.Count;
+        await run.PollAsync();
+        await run.PollAsync();
+        Assert.All(simulator.Received.Skip(before), r => Assert.True(r == TasmotaApi.State || r == TasmotaApi.PowerOnStateCommand || RulesRead.Contains(r), r));
+        Assert.Equal(["Rule2 0", "Rule3 0", TasmotaApi.InterlockOff, "PulseTime3 0"], simulator.Received.Where(r => r.Contains(' ', StringComparison.Ordinal)));
+    }
+
+    // CmndInterlock resets the interlock on a device whose firmware counts fewer than two relays, a read too: the app
+    // never sends it there, also when a light is one of two POWER keys (ResponseLightState).
+    [Fact]
+    public async Task Should_NeverAskForTheInterlock_WhereTheFirmwareCountsOneRelay()
+    {
+        await using (var simulator = Start(TasmotaModels.OneRelay))
+        {
+            await using var run = ClientRun.Start(simulator, TasmotaModels.OneRelay);
+            await Wait.UntilAsync(() => run.Client.State.IsConnected);
+            await run.PollAsync();
+
+            Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+            Assert.DoesNotContain(TasmotaApi.InterlockCommand, simulator.Received);
+            Assert.Contains(run.Traces, t => t.Text == "Interlock: not asked, fewer than two relays");
+        }
+
+        List<string> asked = [];
+        await using var server = CannedDevice.Start(request =>
+        {
+            lock (asked)
+            {
+                asked.Add(request);
+            }
+
+            return request.Contains("cmnd=State", StringComparison.Ordinal) ? "{\"UptimeSec\":1,\"POWER1\":\"ON\",\"POWER2\":\"OFF\",\"Dimmer\":40,\"Fade\":\"OFF\"}"u8.ToArray()
+                : request.Contains("cmnd=PowerOnState", StringComparison.Ordinal) ? "{\"PowerOnState\":3}"u8.ToArray()
+                : request.Contains("cmnd=Timers", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"TIMERS\"}"u8.ToArray()
+                : request.Contains("cmnd=Rule1", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"RULE\"}"u8.ToArray()
+                : "{\"PulseTime\":{\"Set\":[0,0],\"Remaining\":[0,0]}}"u8.ToArray();
+        });
+        await using var lit = ClientRun.Start(server.Port, TasmotaModels.TwoRelays);
+        await Wait.UntilAsync(() => lit.Client.State.IsConnected);
+
+        Assert.Equal(OwnRules.Empty, lit.Client.State.OwnRules);
+        lock (asked)
+        {
+            Assert.DoesNotContain(asked, r => r.Contains("Interlock", StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     [Theory]
