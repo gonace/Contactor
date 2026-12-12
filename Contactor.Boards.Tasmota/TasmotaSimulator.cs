@@ -39,6 +39,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private readonly BoardModel _model;
     private string _password;
     private int _allowAnyReferer;
+    private string _appAddress = "";
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<TcpClient, byte> _connections = new();
@@ -122,10 +123,24 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         set => Volatile.Write(ref _useIndexes, value ? 1 : 0);
     }
 
+    /// <summary>The device's own host name, as <c>State</c> reports it.</summary>
+    public const string HostName = "tasmota-5A1B2C-6956";
+
+    /// <summary>
+    /// The name or address the app reaches the simulator by when it isn't 127.0.0.1, e.g. <c>host.docker.internal</c>:
+    /// a real device is reached by its own name or address, which its <c>Referer</c> check takes.
+    /// </summary>
+    public string AppAddress
+    {
+        get => Volatile.Read(ref _appAddress);
+        set => Volatile.Write(ref _appAddress, (value ?? "").Trim());
+    }
+
     /// <summary>
     /// <c>SetOption128</c>: when true, a command is carried out whatever its <c>Referer</c>. False, as by default, a
     /// command whose <c>Referer</c> doesn't start with "http://" and the device's own name or address (here
-    /// <c>localhost</c> or <c>127.0.0.1</c>) is closed without an answer (<c>HttpCheckPriviledgedAccess</c>).
+    /// <see cref="HostName"/>, <c>127.0.0.1</c> or <see cref="AppAddress"/>) is closed without an answer
+    /// (<c>HttpCheckPriviledgedAccess</c>).
     /// </summary>
     public bool AllowAnyReferer
     {
@@ -617,7 +632,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
 
         json.Append(",\"Wifi\":{\"AP\":1,\"SSId\":\"Workshop\",\"BSSId\":\"30:B5:C2:00:00:01\",\"Channel\":6,\"Mode\":\"11n\",\"RSSI\":100,\"Signal\":-48,\"LinkCount\":1,\"Downtime\":\"0T00:00:03\"}");
-        json.Append(",\"Hostname\":\"tasmota-5A1B2C-6956\",\"IPAddress\":\"127.0.0.1\"}");
+        json.Append(",\"Hostname\":\"" + HostName + "\",\"IPAddress\":\"127.0.0.1\"}");
         return json.ToString();
     }
 
@@ -805,10 +820,14 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     }
 
     // As the firmware compares: in capitals, the name or address found first at index 7, right after "http://".
-    private static bool NamesThisDevice(string referer)
+    private bool NamesThisDevice(string referer)
     {
         var upper = referer.ToUpperInvariant();
-        return upper.Length > 0 && (upper.IndexOf("LOCALHOST", StringComparison.Ordinal) == 7 || upper.IndexOf("127.0.0.1", StringComparison.Ordinal) == 7);
+        var appAddress = AppAddress.ToUpperInvariant();
+        return upper.Length > 0
+            && (upper.IndexOf(HostName.ToUpperInvariant(), StringComparison.Ordinal) == 7
+                || upper.IndexOf("127.0.0.1", StringComparison.Ordinal) == 7
+                || (appAddress.Length > 0 && upper.IndexOf(appAddress, StringComparison.Ordinal) == 7));
     }
 
     private sealed record HttpRequest(string Method, string Target, string Referer);

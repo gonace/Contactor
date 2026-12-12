@@ -81,7 +81,12 @@ public sealed class TasmotaSimulatedBoardTests
         Assert.Equal("", await GetAsync(device.Port, target, "https://127.0.0.1/"));
         Assert.Equal(ChannelMask.None, device.State.Relays);
 
-        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, target, "HTTP://LOCALHOST:8190/")));
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, target, "HTTP://TASMOTA-5A1B2C-6956:8190/")));
+
+        // Reached by another name, as host.docker.internal from the app's container.
+        device.AppAddress = "host.docker.internal";
+        Assert.Equal("{\"POWER1\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=Power1%20Off", "http://host.docker.internal:8190/")));
+        Assert.Equal("{\"POWER1\":\"ON\"}", Body(await GetAsync(device.Port, target, $"http://127.0.0.1:{device.Port}/")));
 
         device.AllowAnyReferer = true;
         Assert.Equal("{\"POWER1\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?user=admin&password=joker&cmnd=Power1%20Off", null)));

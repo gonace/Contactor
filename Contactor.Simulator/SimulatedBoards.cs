@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Sockets;
 using Contactor.Boards;
+using Contactor.Boards.Tasmota;
 using Microsoft.Extensions.Options;
 
 namespace Contactor.Simulator;
@@ -20,6 +21,7 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
     private readonly List<RunningBoard> _boards = [];
     private int _nextId = 1;
     private bool _stopped;
+    private readonly string _appAddress;
 
     public SimulatedBoards(ILoggerFactory loggers, TimeProvider time, IOptions<SimulatorOptions> options)
     {
@@ -29,6 +31,7 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
         _logger = loggers.CreateLogger<SimulatedBoards>();
         _time = time;
         _maxBoards = options.Value.MaxBoards;
+        _appAddress = options.Value.AppAddress?.Trim() ?? "";
         // Validated at start; should it be read without that, a range that can't be read allows no port.
         var ports = options.Value.Ports ?? "";
         _ports = ports.Length == 0 ? null : PortRange.TryParse(ports, out var range) ? range : new PortRange(0, -1);
@@ -121,6 +124,12 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
             }
 
             var board = model.Create(username, password, _loggers.CreateLogger(model.Model.Id), _time);
+            if (board is TasmotaSimulator tasmota)
+            {
+                // The app sends the address it reaches the device by as the Referer, which the device must take.
+                tasmota.AppAddress = _appAddress;
+            }
+
             try
             {
                 board.Start(port);
