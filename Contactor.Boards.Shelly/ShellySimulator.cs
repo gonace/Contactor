@@ -192,6 +192,12 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     public byte UnreadableConfigRelays { get; set; }
 
     /// <summary>
+    /// For tests: <c>Switch.GetConfig</c> leaves <c>auto_on</c> and <c>auto_off</c> (and their delays) out for these relays
+    /// (bit 0 = relay 1), which the docs don't say a device does. The app then can't tell its own rules.
+    /// </summary>
+    public byte ConfigWithoutAutoRelays { get; set; }
+
+    /// <summary>
     /// The relays whose <c>Switch.GetConfig</c> the device never answers, holding the connection until the simulator
     /// stops. Bit 0 = relay 1.
     /// </summary>
@@ -717,8 +723,9 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     }
 
     /// <summary>
-    /// Each schedule that is on, with the relays its <c>Switch.Set</c> calls switch, and each relay with auto-on that is
-    /// off, which it turns on again, as the device does at their times. A schedule without a <c>Switch.Set</c> the simulator can
+    /// Each schedule that is on, with the relays its <c>Switch.Set</c> calls switch, each relay with auto-on that is off,
+    /// which it turns on again, and each relay with auto-off that is on, which it turns off again, as the device does at
+    /// their times. A schedule without a <c>Switch.Set</c> the simulator can
     /// read isn't among them, and no schedule is while it has none (<see cref="HasSchedules"/>).
     /// </summary>
     public IReadOnlyList<SimulatedRule> RunnableRules
@@ -1382,10 +1389,14 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
                 writer.WriteString(ShellyApi.InputMode, inputMode);
                 writer.WriteBoolean(ShellyApi.InputLocked, inputLocked);
                 writer.WriteString(ShellyApi.InitialState, initialState);
-                writer.WriteBoolean(ShellyApi.AutoOn, autoOn);
-                writer.WriteNumber("auto_on_delay", 60);
-                writer.WriteBoolean(ShellyApi.AutoOff, autoOff);
-                writer.WriteNumber("auto_off_delay", 60);
+                if ((ConfigWithoutAutoRelays & bit) == 0)
+                {
+                    writer.WriteBoolean(ShellyApi.AutoOn, autoOn);
+                    writer.WriteNumber("auto_on_delay", 60);
+                    writer.WriteBoolean(ShellyApi.AutoOff, autoOff);
+                    writer.WriteNumber("auto_off_delay", 60);
+                }
+
                 writer.WriteBoolean("power_restore_delay_enable", false);
                 writer.WriteNumber("power_restore_delay", 60);
             },
