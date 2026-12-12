@@ -17,8 +17,8 @@ public sealed class TasmotaClientTests
 {
     private const string Password = "s3cret ö&Pw";
 
-    // The requests that read the own rules of a device with two relays or more, in order.
-    private static readonly string[] RulesRead = [TasmotaApi.TimersCommand, "Rule1", "Rule2", "Rule3", TasmotaApi.InterlockCommand, TasmotaApi.PulseTimeCommand];
+    // The requests that read the own rules of a device with two relays or more and no buttons or switches, in order.
+    private static readonly string[] RulesRead = [TasmotaApi.TimersCommand, "Rule1", "Rule2", "Rule3", TasmotaApi.InterlockCommand, TasmotaApi.PulseTimeCommand, TasmotaApi.GpioCommand];
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -39,7 +39,7 @@ public sealed class TasmotaClientTests
         Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, TasmotaApi.State], simulator.Received);
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
         await run.PollAsync();
-        Assert.Equal(10, simulator.Received.Count);
+        Assert.Equal(11, simulator.Received.Count);
         Assert.Contains(run.Traces, t => t.Text == "Status: relay 2 on" && t.Direction == BoardTraceDirection.Received);
         Assert.Contains(run.Traces, t => t.Text == "Every relay after a power cut: as before (PowerOnState 3)");
     }
@@ -141,7 +141,7 @@ public sealed class TasmotaClientTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SetPowerOnAsync(3, PowerOnState.Off, Cancel));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer)], Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(3, OwnRuleKind.Timer)], Cancel));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.InputToggle)], Cancel));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.InputLinkage)], Cancel));
         Assert.Same(OwnRulesTurnOff.None, await client.TurnOffOwnRulesAsync([], Cancel));
     }
 
@@ -456,7 +456,92 @@ public sealed class TasmotaClientTests
         await run.PollAsync();
         await run.PollAsync();
         Assert.All(simulator.Received.Skip(before), r => Assert.True(r == TasmotaApi.State || r == TasmotaApi.PowerOnStateCommand || RulesRead.Contains(r), r));
-        Assert.Equal(["Rule2 0", "Rule3 0", TasmotaApi.InterlockOff, "PulseTime3 0"], simulator.Received.Where(r => r.Contains(' ', StringComparison.Ordinal)));
+        Assert.Equal(["Rule2 0", "Rule3 0", TasmotaApi.InterlockOff, "PulseTime3 0"], simulator.Received.Where(r => r.Contains(' ', StringComparison.Ordinal) && r != TasmotaApi.GpioCommand));
+    }
+
+    // The buttons and switches on the pins are read with the other rules, at connect and then at most once a minute:
+    // every button is one unit and every switch another, as the device detaches only all at once. A press sends exactly
+    // SetOption73 1 or SetOption114 1, after reading them again, then reads them back; nothing else is ever sent to them.
+    [Fact]
+    public async Task Should_ReadTheButtonsAndSwitches_AndDetachThemAllAtOnce_OnAPress()
+    {
+        await using var simulator = Start(TasmotaModels.ThreeRelays);
+        simulator.SetButton(3, onPin: true);
+        simulator.SetSwitch(1, onPin: true);
+        simulator.SetSwitchMode(1, 1);
+        simulator.SetSwitch(2, onPin: true);
+        simulator.SetSwitchMode(2, 3);
+        simulator.SetSwitch(4, onPin: true);
+        simulator.SetSwitchMode(4, 15);
+        await using var run = ClientRun.Start(simulator, TasmotaModels.ThreeRelays, pollSeconds: 30);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        // Button 3 toggles relay 3, and relay 1 at a double press with SetOption11 (no relay 4); switch 1 follows into
+        // relay 1, switch 2 toggles relay 2 at a press; switch 4 (relay 1) in SwitchMode 15 switches nothing.
+        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.SwitchModesCommand];
+        Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, .. inputsRead.Skip(1), TasmotaApi.State], simulator.Received);
+        Assert.Equal(
+            [new OwnRule(1, OwnRuleKind.InputToggle), new OwnRule(1, OwnRuleKind.InputEdge), new OwnRule(2, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle)],
+            run.Client.State.OwnRules!.ToList());
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputToggle)], run.Client.State.OwnRules!.GoesWith(new OwnRule(3, OwnRuleKind.InputToggle)));
+        Assert.Contains(run.Traces, t => t.Text == "Buttons and switches: button 3, switch 1, 2 and 4");
+        Assert.Contains(run.Traces, t => t.Text == "Switch modes: switch 1 SwitchMode 1, switch 2 SwitchMode 3, switch 4 SwitchMode 15");
+
+        // Relay 3's button rule: SetOption73 1 alone; the switches stay.
+        var before = simulator.Received.Count;
+        var buttons = await run.Client.TurnOffOwnRulesAsync([new OwnRule(3, OwnRuleKind.InputToggle)], Cancel);
+        Assert.Equal([new OwnRule(3, OwnRuleKind.InputToggle)], buttons.Taken);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputToggle)], buttons.AlsoOff);
+        Assert.Equal([.. RulesRead, .. inputsRead.Skip(1), TasmotaApi.ButtonsOff, TasmotaApi.State, .. RulesRead, .. inputsRead.Skip(1)], simulator.Received.Skip(before));
+        Assert.True(simulator.ButtonsDetached);
+        Assert.False(simulator.SwitchesDetached);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge), new OwnRule(2, OwnRuleKind.InputToggle)], run.Client.State.OwnRules!.ToList());
+        Assert.Contains(run.Traces, t => t.Text == "Buttons detached" && t.Direction == BoardTraceDirection.Received);
+
+        // Relay 2's switch rule: SetOption114 1, which takes relay 1's with it. Detached, the modes aren't asked.
+        var switches = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.InputToggle)], Cancel);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], switches.AlsoOff);
+        Assert.True(simulator.SwitchesDetached);
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+        Assert.Equal([TasmotaApi.GpioCommand, "SetOption73", "SetOption114"], simulator.Received.TakeLast(3));
+
+        // Put back at the device: seen at the first poll a minute or more after the last read, never with every poll.
+        simulator.SetButtonsDetached(false);
+        before = simulator.Received.Count;
+        await run.PollAsync();
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+        await run.PollAsync();
+        Assert.Equal([1, 3], run.Client.State.OwnRules!.Select(r => r.Relay));
+        Assert.Single(simulator.Received.Skip(before), r => r == TasmotaApi.GpioCommand);
+        Assert.Equal([TasmotaApi.ButtonsOff, TasmotaApi.SwitchesOff], simulator.Received.Where(r => r.StartsWith("SetOption", StringComparison.Ordinal) && r.Contains(' ', StringComparison.Ordinal)));
+    }
+
+    // The buttons and switches are rules the app can't read, and the device stays connected, when the answer about them
+    // can't be read: a pin it can't read, a detach option that isn't ON or OFF, or a switch with a mode the firmware
+    // doesn't have.
+    [Theory]
+    [InlineData("cmnd=Gpio", "{\"GPIO1\":{\"Switch1\":\"x\"}}")]
+    [InlineData("cmnd=Gpio", "{\"Command\":\"Error\",\"Input\":\"GPIO 255\"}")]
+    [InlineData("cmnd=SetOption114", "{\"SetOption114\":1}")]
+    [InlineData("cmnd=SwitchMode0", "{\"SwitchMode\":[17,0]}")]
+    [InlineData("cmnd=SwitchMode0", "{\"SwitchMode\":[]}")]
+    public async Task Should_StayConnected_WithTheRulesUnknown_WhenTheInputsCantBeRead(string command, string answer)
+    {
+        await using var server = CannedDevice.Start(request => request.Contains(command, StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(answer)
+            : request.Contains("cmnd=PowerOnState", StringComparison.Ordinal) ? "{\"PowerOnState\":3}"u8.ToArray()
+            : request.Contains("cmnd=Timers", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"TIMERS\"}"u8.ToArray()
+            : request.Contains("cmnd=Rule1", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"RULE\"}"u8.ToArray()
+            : request.Contains("cmnd=PulseTime", StringComparison.Ordinal) ? "{\"PulseTime\":{\"Set\":[0],\"Remaining\":[0]}}"u8.ToArray()
+            : request.Contains("cmnd=Gpio", StringComparison.Ordinal) ? "{\"GPIO1\":{\"Switch1\":160}}"u8.ToArray()
+            : request.Contains("cmnd=SetOption114", StringComparison.Ordinal) ? "{\"SetOption114\":\"OFF\"}"u8.ToArray()
+            : request.Contains("cmnd=SwitchMode0", StringComparison.Ordinal) ? "{\"SwitchMode\":[1,0]}"u8.ToArray()
+            : "{\"UptimeSec\":1,\"POWER\":\"ON\"}"u8.ToArray());
+        await using var run = ClientRun.Start(server.Port, TasmotaModels.OneRelay);
+
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        Assert.Null(run.Client.State.OwnRules);
+        Assert.Contains(run.Traces, t => t.Text.StartsWith("Couldn't read the device's own rules: ", StringComparison.Ordinal) && t.IsError);
     }
 
     // CmndInterlock resets the interlock on a device whose firmware counts fewer than two relays, a read too: the app
@@ -487,6 +572,7 @@ public sealed class TasmotaClientTests
                 : request.Contains("cmnd=PowerOnState", StringComparison.Ordinal) ? "{\"PowerOnState\":3}"u8.ToArray()
                 : request.Contains("cmnd=Timers", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"TIMERS\"}"u8.ToArray()
                 : request.Contains("cmnd=Rule1", StringComparison.Ordinal) ? "{\"Command\":\"Unknown\",\"Input\":\"RULE\"}"u8.ToArray()
+                : request.Contains("cmnd=Gpio", StringComparison.Ordinal) ? "{\"GPIO0\":{\"None\":0}}"u8.ToArray()
                 : "{\"PulseTime\":{\"Set\":[0,0],\"Remaining\":[0,0]}}"u8.ToArray();
         });
         await using var lit = ClientRun.Start(server.Port, TasmotaModels.TwoRelays);

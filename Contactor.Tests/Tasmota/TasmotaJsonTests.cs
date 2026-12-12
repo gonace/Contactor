@@ -268,6 +268,77 @@ public sealed class TasmotaJsonTests
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadPulseTimes("{\"PulseTime\":{\"Set\":[]}}"u8));
     }
 
+    [Fact]
+    public void Should_WriteTheButtonAndSwitchCommands_AsTheDocsShowThem()
+    {
+        // Gpio 255: every pin, also the template's (CmndGpio). SetOption73 and SetOption114 without a value show them,
+        // with 1 detach every button and every switch (CmndSetoptionBase); SwitchMode0 shows every switch's mode.
+        Assert.Equal("/cm?cmnd=Gpio%20255", TasmotaApi.Target(TasmotaApi.GpioCommand, ""));
+        Assert.Equal("/cm?cmnd=SetOption73", TasmotaApi.Target(TasmotaApi.SetOption(TasmotaApi.ButtonsDetachedOption), ""));
+        Assert.Equal("/cm?cmnd=SetOption114", TasmotaApi.Target(TasmotaApi.SetOption(TasmotaApi.SwitchesDetachedOption), ""));
+        Assert.Equal("/cm?cmnd=SetOption73%201", TasmotaApi.Target(TasmotaApi.ButtonsOff, ""));
+        Assert.Equal("/cm?cmnd=SetOption114%201", TasmotaApi.Target(TasmotaApi.SwitchesOff, ""));
+        Assert.Equal("/cm?cmnd=SwitchMode0", TasmotaApi.Target(TasmotaApi.SwitchModesCommand, ""));
+    }
+
+    [Fact]
+    public void Should_ReadTheButtonsAndSwitches_AsCmndGpioAnswers()
+    {
+        // CmndGpio's own example, {"GPIO0":{"None":0},"GPIO1":{"None":0},"GPIO2":{"Relay1":224},…}: no button or switch.
+        Assert.Empty(TasmotaJson.ReadGpio("{\"GPIO0\":{\"None\":0},\"GPIO1\":{\"None\":0},\"GPIO2\":{\"Relay1\":224}}"u8)!);
+
+        // An ESP8266: Button1 (32), Button_n2 (KEY1_NP, 65), a translated Button3 (34), ADC Button1 (150 << 5), Switch2
+        // (161), Switch_n1 (SWT1_NP, 192); each once. 7680 is another function there, not a button.
+        Assert.Equal(
+            [
+                new TasmotaInput(TasmotaInputKind.Button, 1), new TasmotaInput(TasmotaInputKind.Button, 2), new TasmotaInput(TasmotaInputKind.Button, 3),
+                new TasmotaInput(TasmotaInputKind.Switch, 1), new TasmotaInput(TasmotaInputKind.Switch, 2),
+            ],
+            TasmotaJson.ReadGpio(
+                "{\"GPIO0\":{\"Button1\":32},\"GPIO1\":{\"Switch2\":161},\"GPIO2\":{\"Relay1\":224},\"GPIO3\":{\"Button_n2\":65},"u8.ToArray()
+                .Concat("\"GPIO4\":{\"Knopf3\":34},\"GPIO5\":{\"Switch_n1\":192},\"GPIO14\":{\"Button1\":32},\"GPIO15\":{\"Other\":7680},\"GPIO17\":{\"ADC Button1\":4800}}"u8.ToArray())
+                .ToArray()));
+
+        // An ESP32 names a pin from 18 up: there 7680 is Button_d1 (KEY1_PD), 7744 Switch_d1 (SWT1_PD), 5408 Button_tc1.
+        Assert.Equal(
+            [new TasmotaInput(TasmotaInputKind.Button, 1), new TasmotaInput(TasmotaInputKind.Button, 2), new TasmotaInput(TasmotaInputKind.Switch, 1)],
+            TasmotaJson.ReadGpio("{\"GPIO0\":{\"Button_d1\":7680},\"GPIO4\":{\"Button_tc2\":5409},\"GPIO5\":{\"Switch_d1\":7744},\"GPIO21\":{\"None\":0}}"u8));
+
+        // An answer that names no pin, e.g. a refusal or ResponseCmndChar's "Not supported".
+        Assert.Null(TasmotaJson.ReadGpio("{\"Command\":\"Error\",\"Input\":\"GPIO 255\"}"u8));
+        Assert.Null(TasmotaJson.ReadGpio("{\"GPIO\":\"Not supported\"}"u8));
+
+        // A pin without exactly one function with a number the app can read, or more pins than a chip has.
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO0\":32}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO0\":{}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO0\":{\"Button1\":32,\"Switch1\":160}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO0\":{\"Button1\":\"32\"}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO0\":{\"Button1\":65536}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio("{\"GPIO65\":{\"None\":0}}"u8));
+        var many = "{" + string.Join(",", Enumerable.Range(0, 65).Select(i => $"\"GPIO{i % 10}\":{{\"None\":0}}")) + "}";
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGpio(Encoding.UTF8.GetBytes(many)));
+    }
+
+    [Fact]
+    public void Should_ReadTheDetachOptionsAndSwitchModes_AsTheFirmwareAnswers()
+    {
+        // ResponseCmndIdxChar with GetStateText.
+        Assert.False(TasmotaJson.ReadOption("{\"SetOption73\":\"OFF\"}"u8, 73));
+        Assert.True(TasmotaJson.ReadOption("{\"SetOption114\":\"ON\"}"u8, 114));
+        Assert.Null(TasmotaJson.ReadOption("{\"SetOption114\":\"ON\"}"u8, 73));
+        Assert.Null(TasmotaJson.ReadOption("{\"Command\":\"Error\",\"Input\":\"SETOPTION73\"}"u8, 73));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadOption("{\"SetOption73\":1}"u8, 73));
+
+        // CmndSwitchMode's own example: one mode for each of MAX_SWITCHES_SET switches.
+        Assert.Equal(
+            [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            TasmotaJson.ReadSwitchModes("{\"SwitchMode\":[2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"u8));
+        Assert.Null(TasmotaJson.ReadSwitchModes("{\"Command\":\"Error\",\"Input\":\"SWITCHMODE0\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadSwitchModes("{\"SwitchMode\":[]}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadSwitchModes("{\"SwitchMode\":[256]}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadSwitchModes("{\"SwitchMode\":3}"u8));
+    }
+
     // A light is one of the POWER keys (ResponseLightState), so the firmware counts one relay less for the interlock
     // (CmndInterlock): the app never asks a device that counts fewer than two.
     [Fact]

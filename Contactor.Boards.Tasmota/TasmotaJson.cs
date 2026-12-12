@@ -31,6 +31,10 @@ public static class TasmotaJson
     // isn't one the app reads.
     private const int MaxPowerKeys = 64;
 
+    // More pins than any chip Tasmota runs on has (MAX_GPIO_PIN is at most 62, tasmota_template.h), and more switch modes
+    // than MAX_SWITCHES_SET (32, tasmota.h): an answer with more isn't one the app reads.
+    private const int MaxPins = 64;
+
     /// <summary>
     /// The relays in a <c>State</c> answer (<c>MqttShowState</c>): its <c>POWER</c> keys, at the top level. Throws
     /// <see cref="TasmotaProtocolException"/> for an answer that isn't a <c>State</c> answer (no
@@ -302,6 +306,105 @@ public static class TasmotaJson
         return Single(pulse, TasmotaApi.PulseTimeSetKey) is { } value
             ? PulseTime(value)
             : throw new TasmotaProtocolException(string.Create(CultureInfo.InvariantCulture, $"The device's pulse timer {number} has no Set."));
+    }
+
+    /// <summary>
+    /// The buttons and switches on the pins in the answer to <c>Gpio 255</c>, <c>{"GPIO0":{"Button1":32},"GPIO1":
+    /// {"None":0},…}</c> (<c>CmndGpio</c>): each pin's one function, by its number (<see cref="TasmotaApi.GpioInput"/>),
+    /// on an ESP32 when a pin from <see cref="TasmotaApi.FirstEsp32Pin"/> up is named. Each button and switch once, in
+    /// order. Null when the answer names no pin, e.g. <c>{"Command":"Error",…}</c>. Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, a pin whose value isn't an object
+    /// with one function and a whole number from 0 to 65535, or more pins than a chip has.
+    /// </summary>
+    public static IReadOnlyList<TasmotaInput>? ReadGpio(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        List<(int Pin, int Code)> pins = [];
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            if (!property.Name.StartsWith(TasmotaApi.GpioKey, StringComparison.Ordinal)
+                || property.Name.Length == TasmotaApi.GpioKey.Length
+                || !int.TryParse(property.Name.AsSpan(TasmotaApi.GpioKey.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var pin))
+            {
+                continue;
+            }
+
+            if (pin > MaxPins || pins.Count >= MaxPins)
+            {
+                throw new TasmotaProtocolException("The device's answer to Gpio names more pins than a chip has.");
+            }
+
+            if (property.Value.ValueKind != JsonValueKind.Object)
+            {
+                throw new TasmotaProtocolException($"The device names a pin's function in a way the app can't read: {TasmotaTraceText.Shown(property.Value.GetRawText())}.");
+            }
+
+            int? code = null;
+            foreach (var function in property.Value.EnumerateObject())
+            {
+                code = code is null && function.Value.ValueKind == JsonValueKind.Number && function.Value.TryGetInt32(out var number) && number is >= 0 and <= ushort.MaxValue
+                    ? number
+                    : throw new TasmotaProtocolException($"The device names a pin's function in a way the app can't read: {TasmotaTraceText.Shown(property.Value.GetRawText())}.");
+            }
+
+            pins.Add((pin, code ?? throw new TasmotaProtocolException($"The device names pin {pin.ToString(CultureInfo.InvariantCulture)} without a function.")));
+        }
+
+        if (pins.Count == 0)
+        {
+            return null;
+        }
+
+        var esp32 = pins.Exists(p => p.Pin >= TasmotaApi.FirstEsp32Pin);
+        return [.. pins
+            .Select(p => TasmotaApi.GpioInput(p.Code, esp32))
+            .OfType<TasmotaInput>()
+            .Distinct()
+            .OrderBy(i => i.Kind)
+            .ThenBy(i => i.Number)];
+    }
+
+    /// <summary>
+    /// Whether <c>SetOption&lt;x&gt;</c> <paramref name="option"/> is on in its answer, <c>{"SetOption73":"OFF"}</c>
+    /// (<c>CmndSetoptionBase</c>, <c>GetStateText</c>); null when the answer doesn't name it, e.g.
+    /// <c>{"Command":"Error",…}</c>. Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON
+    /// object, or a value other than <c>"ON"</c> or <c>"OFF"</c>.
+    /// </summary>
+    public static bool? ReadOption(ReadOnlySpan<byte> body, int option)
+    {
+        using var document = Parse(body);
+        var key = TasmotaApi.SetOption(option);
+        return Single(document.RootElement, key) is { } value ? OnOff(value, key) : null;
+    }
+
+    /// <summary>
+    /// Every switch's <c>SwitchMode</c> in the answer to <c>SwitchMode0</c>, <c>{"SwitchMode":[0,0,…]}</c>
+    /// (<c>CmndSwitchMode</c>), by number. Null when the answer doesn't name them, e.g. <c>{"Command":"Error",…}</c>.
+    /// Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, or a list that isn't 1 to
+    /// 64 whole numbers from 0 to 255 (<c>Settings-&gt;switchmode</c> is one byte each).
+    /// </summary>
+    public static IReadOnlyList<int>? ReadSwitchModes(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        if (Single(document.RootElement, TasmotaApi.SwitchModeKey) is not { } modes)
+        {
+            return null;
+        }
+
+        if (modes.ValueKind != JsonValueKind.Array || modes.GetArrayLength() is < 1 or > MaxPins)
+        {
+            throw new TasmotaProtocolException("The device's answer to SwitchMode0 has no list of modes the app can read.");
+        }
+
+        List<int> list = [];
+        foreach (var value in modes.EnumerateArray())
+        {
+            list.Add(value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var mode) && mode is >= 0 and <= byte.MaxValue
+                ? mode
+                : throw new TasmotaProtocolException("The device names a switch mode the app can't read."));
+        }
+
+        return list;
     }
 
     /// <summary>

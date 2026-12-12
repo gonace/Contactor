@@ -611,6 +611,42 @@
                                                 </label>
                                             }
                                         </div>
+                                        <h4 class="label" id="inputs-head">BUTTONS AND SWITCHES</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="inputs-head">
+                                            @foreach (var number in TasmotaControls.InputNumbers)
+                                            {
+                                                var input = number;
+                                                <label class="check" @key="input">
+                                                    <input type="checkbox" checked="@tasmota.HasButton(input)" disabled="@poweredOff" @onchange="e => tasmota.SetButton(input, e.Value is true)" />
+                                                    Button @input on its pin (Button@(input.ToString(CultureInfo.InvariantCulture)))
+                                                </label>
+                                            }
+                                            @foreach (var number in TasmotaControls.InputNumbers)
+                                            {
+                                                var input = number;
+                                                <div class="check" @key="input + 100">
+                                                    <label class="check">
+                                                        <input type="checkbox" checked="@tasmota.HasSwitch(input)" disabled="@poweredOff" @onchange="e => tasmota.SetSwitch(input, e.Value is true)" />
+                                                        Switch @input on its pin (Switch@(input.ToString(CultureInfo.InvariantCulture)))
+                                                    </label>
+                                                    <label class="visually-hidden" for="@($"switch-mode-{input}")">Switch @input's SwitchMode</label>
+                                                    <select id="@($"switch-mode-{input}")" disabled="@poweredOff" @onchange="e => tasmota.SetSwitchMode(input, e.Value as string)">
+                                                        @foreach (var mode in TasmotaControls.SwitchModes)
+                                                        {
+                                                            <option value="@mode.ToString(CultureInfo.InvariantCulture)" selected="@(tasmota.SwitchMode(input) == mode)">SwitchMode @mode</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                            }
+                                            <label class="check">
+                                                <input type="checkbox" checked="@tasmota.ButtonsDetached" disabled="@poweredOff" @onchange="e => tasmota.SetButtonsDetached(e.Value is true)" />
+                                                Buttons detached (SetOption73 1): no button switches a relay
+                                            </label>
+                                            <label class="check">
+                                                <input type="checkbox" checked="@tasmota.SwitchesDetached" disabled="@poweredOff" @onchange="e => tasmota.SetSwitchesDetached(e.Value is true)" />
+                                                Switches detached (SetOption114 1): no switch switches a relay
+                                            </label>
+                                        </div>
                                         <h4 class="label" id="timers-refused-head">WHEN THE APP READS OR TURNS THEM OFF</h4>
                                         <div class="schedule-list" role="group" aria-labelledby="timers-refused-head">
                                             <label class="check">
@@ -622,7 +658,7 @@
                                                 No rules (a firmware built without USE_RULES)
                                             </label>
                                         </div>
-                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, a rule set with Rule&lt;x&gt; 0, the interlock with Interlock 0 and a pulse timer with PulseTime&lt;x&gt; 0, each keeping the rest of it. A pulse timer ends with Run now; with PowerOnState 5 it turns its relay on instead. The rule sets' rules don't run. Buttons and switches aren't simulated (Issue #667).</span>
+                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, a rule set with Rule&lt;x&gt; 0, the interlock with Interlock 0 and a pulse timer with PulseTime&lt;x&gt; 0, each keeping the rest of it. A pulse timer ends with Run now; with PowerOnState 5 it turns its relay on instead. The rule sets' rules don't run. A button's press and a switch's press or change are under Run now; the app detaches every button with SetOption73 1 and every switch with SetOption114 1. Multi-presses, holds and ButtonTopic or SwitchTopic aren't simulated.</span>
                                     }
                                     @if (current.Switches.RestartRelays is { } restartRelays)
                                     {
@@ -1134,6 +1170,18 @@
             if (pulses > 0)
             {
                 parts.Add(pulses == 1 ? "1 pulse timer" : $"{pulses.ToString(CultureInfo.InvariantCulture)} pulse timers");
+            }
+
+            var buttons = TasmotaControls.InputNumbers.Count(tasmota.HasButton);
+            if (buttons > 0)
+            {
+                parts.Add($"{(buttons == 1 ? "1 button" : $"{buttons.ToString(CultureInfo.InvariantCulture)} buttons")}{(tasmota.ButtonsDetached ? " detached" : "")}");
+            }
+
+            var switches = TasmotaControls.InputNumbers.Count(tasmota.HasSwitch);
+            if (switches > 0)
+            {
+                parts.Add($"{(switches == 1 ? "1 switch" : $"{switches.ToString(CultureInfo.InvariantCulture)} switches")}{(tasmota.SwitchesDetached ? " detached" : "")}");
             }
 
             return string.Join(" · ", parts);

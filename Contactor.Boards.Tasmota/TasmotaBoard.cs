@@ -60,7 +60,7 @@ public sealed class TasmotaBoard : IRelayBoard
     }
 
     /// <summary>
-    /// Turns off the timers, rule sets, interlock and pulse timers behind the rules, one command each
+    /// Turns off the timers, rule sets, interlock, pulse timers, buttons and switches behind the rules, one command each
     /// (<see cref="TasmotaClient.TurnOffOwnRulesAsync"/>), and reads them back.
     /// </summary>
     public Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)

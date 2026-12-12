@@ -48,6 +48,18 @@ public sealed class TasmotaTraceTextTests
         Assert.Equal("Turn off pulse timer 3", TasmotaTraceText.Request(TasmotaApi.PulseTimeOff(3)));
         Assert.Equal("Pulse timers: relay 1 1.5 s, relay 3 60 s", TasmotaTraceText.PulseTimesRead([15, 0, 160, 999], relayCount: 3));
         Assert.Equal("Pulse timers: none set", TasmotaTraceText.PulseTimesRead([0, 0, 0, 7], relayCount: 3));
+
+        // The buttons and switches: SetOption73 0 and any other SetOption are sent as they are.
+        Assert.Equal("Ask which pins are buttons and switches", TasmotaTraceText.Request(TasmotaApi.GpioCommand));
+        Assert.Equal("Ask whether the buttons are detached", TasmotaTraceText.Request("SetOption73"));
+        Assert.Equal("Detach every button", TasmotaTraceText.Request(TasmotaApi.ButtonsOff));
+        Assert.Equal("Ask whether the switches are detached", TasmotaTraceText.Request("SetOption114"));
+        Assert.Equal("Detach every switch", TasmotaTraceText.Request(TasmotaApi.SwitchesOff));
+        Assert.Equal("Ask for the switch modes", TasmotaTraceText.Request(TasmotaApi.SwitchModesCommand));
+        Assert.Equal("Send SetOption73 0", TasmotaTraceText.Request("SetOption73 0"));
+        Assert.Equal("Buttons and switches: button 1 and 2, switch 3", TasmotaTraceText.InputsRead([new(TasmotaInputKind.Button, 1), new(TasmotaInputKind.Button, 2), new(TasmotaInputKind.Switch, 3)]));
+        Assert.Equal("Buttons and switches: none on the pins", TasmotaTraceText.InputsRead([]));
+        Assert.Equal("Switch modes: switch 1 SwitchMode 15, switch 3 not named", TasmotaTraceText.SwitchModesRead([15, 0], [1, 3]));
     }
 
     [Fact]

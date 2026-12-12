@@ -7,11 +7,11 @@ namespace Contactor.Boards.Tasmota;
 /// and none of its answers names a model the app could list. Each relay is one of the device's <c>Power</c> outputs
 /// (<c>Power1</c> is relay 1). The login is the password of Tasmota's web server (<c>WebPassword</c>); the user is
 /// always "admin", so the screens ask for the password only. The app reads the device's timers, rule sets,
-/// <c>Interlock</c> and <c>PulseTime</c> as its own rules and turns them off on a person's press
-/// (<see cref="TasmotaApi.OwnRules"/>); it can't see its buttons and switches (Issue #667), so the person checks the
-/// device's own page for those. What the
-/// relays do after a power cut is one setting for the whole device, <c>PowerOnState</c>, which the app reads and sets
-/// (<see cref="TasmotaApi.PowerOn"/>). No inputs and no pulse.
+/// <c>Interlock</c>, <c>PulseTime</c> and the buttons and switches on its pins as its own rules and turns them off on a
+/// person's press (<see cref="TasmotaApi.OwnRules"/>); it can't see buttons and switches a driver adds without a pin, or
+/// Berry scripts, so the person checks the device's own page for those. What the relays do after a power cut is one
+/// setting for the whole device, <c>PowerOnState</c>, which the app reads and sets (<see cref="TasmotaApi.PowerOn"/>).
+/// No inputs and no pulse.
 /// </summary>
 public static class TasmotaModels
 {

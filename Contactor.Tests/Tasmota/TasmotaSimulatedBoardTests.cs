@@ -380,6 +380,50 @@ public sealed class TasmotaSimulatedBoardTests
     }
 
     [Fact]
+    public async Task Should_HaveButtonsAndSwitches_AsCmndGpioSetoptionAndSwitchModeAnswer()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.SetButton(1, onPin: true);
+        device.SetSwitch(2, onPin: true);
+        device.Start();
+
+        // Gpio 255: every ESP8266 pin but the flash pins (FlashPin), each with its function's name and number.
+        Assert.Equal(
+            "{\"GPIO0\":{\"Button1\":32},\"GPIO1\":{\"None\":0},\"GPIO2\":{\"Switch2\":161},\"GPIO3\":{\"None\":0},\"GPIO4\":{\"None\":0},"
+            + "\"GPIO5\":{\"Relay2\":225},\"GPIO9\":{\"None\":0},\"GPIO10\":{\"None\":0},\"GPIO12\":{\"Relay1\":224},\"GPIO13\":{\"None\":0},"
+            + "\"GPIO14\":{\"None\":0},\"GPIO15\":{\"None\":0},\"GPIO16\":{\"None\":0},\"GPIO17\":{\"None\":0}}",
+            Body(await GetAsync(device.Port, "/cm?cmnd=Gpio%20255")));
+
+        // SetOption73 and SetOption114: shown without a value, set with 0 or 1, any other value an error (CmndSetoptionBase).
+        Assert.Equal("{\"SetOption73\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=SetOption73")));
+        Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=SetOption114%202")), StringComparison.Ordinal);
+        Assert.Equal("{\"SetOption114\":\"ON\"}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.SwitchesOff, ""))));
+        Assert.True(device.SwitchesDetached);
+        Assert.False(device.ButtonsDetached);
+
+        // SwitchMode0 shows every switch's mode (MAX_SWITCHES_SET), SwitchMode<x> one, each set with 0 to 16 (CmndSwitchMode).
+        Assert.Equal($"{{\"SwitchMode\":[{string.Join(",", Enumerable.Repeat(0, 32))}]}}", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchMode0")));
+        Assert.Equal("{\"SwitchMode2\":1}", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchMode2%201")));
+        Assert.Equal("{\"SwitchMode2\":1}", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchMode2%2017")));
+        Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchMode33")), StringComparison.Ordinal);
+
+        // A button press toggles its relay; a switch detached switches nothing, attached in SwitchMode 1 it follows.
+        Assert.Equal(["Button 1: a press toggles relay 1"], device.RunnableRules.Select(r => r.Name));
+        await device.RunRuleAsync("button-1");
+        Assert.Equal(ChannelMask.Of(1), device.State.Relays);
+        device.SetSwitchesDetached(false);
+        Assert.Equal("Switch 2 (SwitchMode 1): closing turns relay 2 on", device.RunnableRules.Single(r => r.Id == "switch-2").Name);
+        await device.RunRuleAsync("switch-2");
+        Assert.Equal("Switch 2 (SwitchMode 1): opening turns relay 2 off", device.RunnableRules.Single(r => r.Id == "switch-2").Name);
+        Assert.Equal(ChannelMask.Of([1, 2]), device.State.Relays);
+
+        // Detached, the buttons switch nothing.
+        Assert.Equal("{\"SetOption73\":\"ON\"}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.ButtonsOff, ""))));
+        Assert.Null(await device.RunRuleAsync("button-1"));
+        Assert.Equal(ChannelMask.Of([1, 2]), device.State.Relays);
+    }
+
+    [Fact]
     public async Task Should_SurviveMalformedRequests_AndAnswerAfterwards()
     {
         await using var device = new TasmotaSimulator(TasmotaModels.OneRelay);
@@ -390,6 +434,9 @@ public sealed class TasmotaSimulatedBoardTests
         Assert.Equal("", await RawAsync(device.Port, "GET /cm?cmnd=State HTTP/1.1\r\nHost: x"));
         Assert.StartsWith("HTTP/1.1 404", await GetAsync(device.Port, "/cm%ZZ?cmnd=%ZZ&password=%"), StringComparison.Ordinal);
         Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=Power99999999999%20On")), StringComparison.Ordinal);
+        Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchMode99999999999%201")), StringComparison.Ordinal);
+        Assert.Equal("{\"SetOption73\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=SetOption73%20-5")));
+        Assert.StartsWith("{\"GPIO0\":", Body(await GetAsync(device.Port, "/cm?cmnd=Gpio%20%7B%22GPIO%22")), StringComparison.Ordinal);
 
         Assert.Equal("{\"POWER\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Power1%20On")));
     }

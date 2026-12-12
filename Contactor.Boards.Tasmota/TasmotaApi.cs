@@ -159,11 +159,173 @@ public static class TasmotaApi
     public const int MaxPulseTime = 65535;
 
     /// <summary>
+    /// "Show all GPIOs available in template configuration" (<c>CmndGpio</c>, <c>support_command.ino</c>): every pin but
+    /// the flash pins, each with the function it has, <c>{"GPIO0":{"Button1":32},"GPIO1":{"None":0},…}</c>; the
+    /// template's function for a pin the template fixes, the one set for a pin it leaves to the user (as
+    /// <c>GpioInit</c> uses them). Without an index nothing is set (<c>XdrvMailbox.usridx</c>). Plain <c>Gpio</c> would
+    /// leave out the pins the template fixes, such as a Sonoff Basic's button.
+    /// </summary>
+    public const string GpioCommand = "Gpio 255";
+
+    /// <summary>A pin's key in the answer to <see cref="GpioCommand"/>, with its number: <c>GPIO0</c> (<c>D_CMND_GPIO</c>, <c>i18n.h</c>).</summary>
+    public const string GpioKey = "GPIO";
+
+    /// <summary>
+    /// The first pin only an ESP32 has: an ESP8266 has <c>GPIO0</c> to <c>GPIO17</c> (<c>MAX_GPIO_PIN</c> 18, the ADC
+    /// as 17), every ESP32 at least <c>GPIO0</c> to <c>GPIO20</c> (<c>tasmota_template.h</c>), and
+    /// <see cref="GpioCommand"/> lists every pin but the flash pins (<c>FlashPin</c>: on every ESP32 one of
+    /// <c>GPIO18</c> to <c>GPIO20</c> isn't one). Some pins' functions have other numbers on an ESP32 (the enum
+    /// <c>UserSelectablePins</c> has <c>#ifdef ESP32</c> parts), so the app tells the two apart by this.
+    /// </summary>
+    public const int FirstEsp32Pin = 18;
+
+    // The functions of UserSelectablePins (tasmota_template.h, v16.0.0) that are buttons and switches: a pin's number is
+    // its function times 32 (AGPIO) plus its index, 0 for Button1. The same on both chips up to the first #ifdef ESP32;
+    // the others only on an ESP32, where GpioInit makes them buttons and switches.
+    private const int GpioKey1 = 1;
+    private const int GpioKey1InvNp = 4;
+    private const int GpioSwt1 = 5;
+    private const int GpioSwt1Np = 6;
+    private const int GpioAdcButton = 150;
+    private const int GpioAdcButtonInv = 151;
+    private const int Esp32GpioKey1Tc = 169;
+    private const int Esp32GpioKey1Pd = 240;
+    private const int Esp32GpioKey1InvPd = 241;
+    private const int Esp32GpioSwt1Pd = 242;
+
+    /// <summary>The <c>SetOption</c> that detaches every button from the relays: <c>SetOption73</c> (docs, Commands).</summary>
+    public const int ButtonsDetachedOption = 73;
+
+    /// <summary>The <c>SetOption</c> that detaches every switch from the relays: <c>SetOption114</c> (docs, Commands).</summary>
+    public const int SwitchesDetachedOption = 114;
+
+    /// <summary>
+    /// "Detach buttons from relays and send multi-press and hold MQTT messages instead" (docs, <c>SetOption73</c>): every button
+    /// at once (<c>Settings-&gt;flag3.mqtt_buttons</c>, <c>ButtonHandler</c>); a person's press only. The answer is
+    /// <c>{"SetOption73":"ON"}</c> (<c>CmndSetoptionBase</c>).
+    /// </summary>
+    public const string ButtonsOff = "SetOption73 1";
+
+    /// <summary>
+    /// "Detach switches from relays and send MQTT messages instead" (docs, <c>SetOption114</c>):
+    /// every switch at once (<c>Settings-&gt;flag5.mqtt_switches</c>, <c>SwitchHandler</c>); a person's press only. The
+    /// answer is <c>{"SetOption114":"ON"}</c>.
+    /// </summary>
+    public const string SwitchesOff = "SetOption114 1";
+
+    /// <summary>The <c>SetOption</c> command's name, which its answer's key starts with (<c>D_CMND_SETOPTION</c>).</summary>
+    public const string SetOptionCommand = "SetOption";
+
+    /// <summary>
+    /// "Show all SwitchMode" (<c>CmndSwitchMode</c>, <c>SwitchMode0</c> without a value):
+    /// <c>{"SwitchMode":[0,0,…]}</c>, every switch's mode (<c>MAX_SWITCHES_SET</c>, 32).
+    /// </summary>
+    public const string SwitchModesCommand = "SwitchMode0";
+
+    /// <summary>The key of the answer to <see cref="SwitchModesCommand"/> (<c>XdrvMailbox.command</c>, <c>D_CMND_SWITCHMODE</c>).</summary>
+    public const string SwitchModeKey = "SwitchMode";
+
+    /// <summary>The highest <c>SwitchMode</c>: 16, <c>PUSH_IGNORE_INV</c> (<c>SwitchModeOptions</c>, <c>tasmota.h</c>).</summary>
+    public const int MaxSwitchMode = 16;
+
+    /// <summary>
+    /// The most relays Button1 switches by itself: "Button1 can directly control up to five relays" (docs, Buttons and
+    /// Switches; <c>MAX_RELAY_BUTTON1</c>, <c>support_button_v4.ino</c>).
+    /// </summary>
+    public const int Button1MaxRelays = 5;
+
+    /// <summary>
     /// What the app can know and do about the device's own rules: it reads its timers, its rule sets, its
-    /// <c>Interlock</c> and its <c>PulseTime</c>, and turns each off on a person's press. Its buttons and switches
-    /// (Issue #667), and any Berry script, it can't see.
+    /// <c>Interlock</c>, its <c>PulseTime</c> and its buttons and switches on GPIO pins, and turns each off on a person's
+    /// press. Buttons and switches a driver adds without a pin, and any Berry script, it can't see.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
+
+    /// <summary>The command that reads one <c>SetOption</c>: <c>SetOption73</c>, answered <c>{"SetOption73":"OFF"}</c>.</summary>
+    public static string SetOption(int option)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(option);
+        return string.Create(CultureInfo.InvariantCulture, $"{SetOptionCommand}{option}");
+    }
+
+    /// <summary>
+    /// The button or switch a pin's function number <paramref name="code"/> in the answer to <see cref="GpioCommand"/>
+    /// is (<c>GpioInit</c>): a button for <c>Button</c>, <c>Button_n</c>, <c>Button_i</c>, <c>Button_in</c> and the analog <c>ADC Button</c> and
+    /// <c>ADC Button_i</c>, on an ESP32 also <c>Button_tc</c>, <c>Button_d</c> and <c>Button_id</c>; a switch for
+    /// <c>Switch</c> and <c>Switch_n</c>, on an ESP32 also <c>Switch_d</c> (docs, Buttons and Switches, "Choose GPIO
+    /// configuration"). Its number is the function's index plus one. Null for any other function. By the number, not
+    /// the name, which the firmware's language translates (<c>D_SENSOR_BUTTON</c>).
+    /// </summary>
+    public static TasmotaInput? GpioInput(int code, bool esp32)
+    {
+        if (code < 0)
+        {
+            return null;
+        }
+
+        var number = (code & 31) + 1;
+        return (code >> 5) switch
+        {
+            >= GpioKey1 and <= GpioKey1InvNp or GpioAdcButton or GpioAdcButtonInv => new TasmotaInput(TasmotaInputKind.Button, number),
+            GpioSwt1 or GpioSwt1Np => new TasmotaInput(TasmotaInputKind.Switch, number),
+            Esp32GpioKey1Tc or Esp32GpioKey1Pd or Esp32GpioKey1InvPd when esp32 => new TasmotaInput(TasmotaInputKind.Button, number),
+            Esp32GpioSwt1Pd when esp32 => new TasmotaInput(TasmotaInputKind.Switch, number),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The relay a button or switch with this number switches on a device with <paramref name="relayCount"/> relays:
+    /// its own number, and relay 1 when there is no relay with it ("If you define a button with a number higher than
+    /// available power outputs it will default to controlling Power1", docs, Buttons and Switches;
+    /// <c>ExecuteCommandPower</c>).
+    /// </summary>
+    public static int InputRelay(int number, int relayCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(relayCount, 1);
+        return number <= relayCount ? number : 1;
+    }
+
+    /// <summary>
+    /// The relays a button can switch by itself on a device with <paramref name="relayCount"/> relays
+    /// (<c>ButtonHandler</c>), over rather than under: its own relay (<see cref="InputRelay"/>) at a single press; for
+    /// Button1 also relays 2 to 5 at 2 to 5 presses ("Button1 can directly control up to five relays", docs), unless
+    /// <c>SetOption13</c> takes single presses only; and with <c>SetOption11</c> and a <c>ButtonTopic</c> that is the
+    /// device's own topic, the next relay at a double press (<c>SendKey</c> with <c>button_index + press_counter</c>,
+    /// relay 1 when there is none).
+    /// </summary>
+    public static ChannelMask ButtonRelays(int button, int relayCount)
+    {
+        var relays = new List<int> { InputRelay(button, relayCount), InputRelay(button + 1, relayCount) };
+        if (button == 1)
+        {
+            relays.AddRange(Enumerable.Range(1, Math.Min(relayCount, Button1MaxRelays)));
+        }
+
+        return ChannelMask.Of(relays);
+    }
+
+    /// <summary>
+    /// The rule a switch in <c>SwitchMode</c> <paramref name="mode"/> makes on its relay (<c>SwitchHandler</c>; docs,
+    /// Buttons and Switches, <c>SwitchMode</c>), as the Shelly's inputs do: <see cref="OwnRuleKind.InputEdge"/> for the
+    /// modes where each change of the switch switches the relay (0 toggle, 1 and 2 follow, 7 "same as SwitchMode 0", 8
+    /// to 10 the same with a second change within 0.5 s sending <c>HOLD</c> instead), as Shelly's <c>flip</c> and
+    /// <c>follow</c>; <see cref="OwnRuleKind.InputToggle"/> for the push-button modes, where a press toggles the relay
+    /// (3 to 6, 11 and 12) or turns it on (13 and 14), as Shelly's <c>momentary</c> and <c>activate</c>; none for 15 and
+    /// 16, which "stop the switch from controlling power outputs". False for any other mode, which the firmware doesn't
+    /// have.
+    /// </summary>
+    public static bool TrySwitchModeRule(int mode, out OwnRuleKind? kind)
+    {
+        kind = mode switch
+        {
+            0 or 1 or 2 or 7 or 8 or 9 or 10 => OwnRuleKind.InputEdge,
+            3 or 4 or 5 or 6 or 11 or 12 or 13 or 14 => OwnRuleKind.InputToggle,
+            _ => null,
+        };
+        return mode is >= 0 and <= MaxSwitchMode;
+    }
 
     /// <summary>
     /// Whether the app may send <c>Interlock</c>, also without a value, to a device whose <c>State</c> answer named

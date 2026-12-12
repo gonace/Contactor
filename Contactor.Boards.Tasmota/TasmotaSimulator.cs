@@ -12,13 +12,14 @@ namespace Contactor.Boards.Tasmota;
 /// <summary>
 /// A fake device that runs Tasmota, on a local TCP port: a small HTTP/1.1 server with <c>GET /cm?cmnd=…</c> as Tasmota's
 /// firmware v16.0.0 answers it (<c>HandleHttpCommand</c>): <c>State</c>, <c>Power&lt;x&gt;</c>, <c>PowerOnState</c>,
-/// <c>Timers</c>, <c>Timer&lt;x&gt;</c>, <c>Rule&lt;x&gt;</c>, <c>Interlock</c> and <c>PulseTime&lt;x&gt;</c>, with 1 to 4
-/// relays, one request per connection, each answer chunked as the device sends it. With a password it answers 401 to a
-/// request without the right <c>user</c> and <c>password</c>. Its <c>SetOption26</c>, its <c>PowerOnState</c>, its
-/// timers, rule sets, interlock and pulse timers and relays locked as with <c>PowerLock</c> can be set "at the device",
-/// and an armed timer or a pulse timer can run now (<see cref="ISimulatedBoardRules"/>); the interlock turns the other
-/// relays of a group off when one goes on. After a power cut each relay
-/// comes back as its <c>PowerOnState</c> says (<c>SetPowerOnState</c>), the last state taken as saved
+/// <c>Timers</c>, <c>Timer&lt;x&gt;</c>, <c>Rule&lt;x&gt;</c>, <c>Interlock</c>, <c>PulseTime&lt;x&gt;</c>, <c>Gpio</c>,
+/// <c>SetOption73</c>, <c>SetOption114</c> and <c>SwitchMode&lt;x&gt;</c>, with 1 to 4 relays, one request per
+/// connection, each answer chunked as the device sends it. With a password it answers 401 to a request without the
+/// right <c>user</c> and <c>password</c>. Its <c>SetOption26</c>, its <c>PowerOnState</c>, its timers, rule sets,
+/// interlock and pulse timers, its buttons and switches (on an ESP8266's pins) and relays locked as with
+/// <c>PowerLock</c> can be set "at the device", and an armed timer, a pulse timer, a button or a switch can run now
+/// (<see cref="ISimulatedBoardRules"/>); the interlock turns the other relays of a group off when one goes on. After a
+/// power cut each relay comes back as its <c>PowerOnState</c> says (<c>SetPowerOnState</c>), the last state taken as saved
 /// (<c>SetOption0</c> 1, the default). It never tells the app anything by itself. Used by the tests and, in development,
 /// by Contactor.Simulator. It listens on the loopback interface only.
 /// </summary>
@@ -79,6 +80,30 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
     // MAX_PULSETIMERS (tasmota.h).
     private const int MaxPulseTimers = 32;
+
+    // MAX_SWITCHES_SET (tasmota.h): SwitchMode0 lists this many.
+    private const int MaxSwitches = 32;
+
+    /// <summary>The most buttons, and the most switches, that can be put on the simulated device's pins.</summary>
+    public const int MaxInputs = 4;
+
+    // An ESP8266's pins but the flash pins (FlashPin: 6 to 8 and 11), as Gpio 255 lists them; 17 is the ADC.
+    private static readonly int[] Pins = [0, 1, 2, 3, 4, 5, 9, 10, 12, 13, 14, 15, 16, 17];
+
+    // The pins of relays 1 to 4, buttons 1 to 4 and switches 1 to 4, as on a Sonoff 4CH (its relays and buttons); the
+    // switches on pins left free.
+    private static readonly int[] RelayPins = [12, 5, 4, 15];
+    private static readonly int[] ButtonPins = [0, 9, 10, 14];
+    private static readonly int[] SwitchPins = [1, 2, 3, 16];
+
+    // Under _lock: the buttons and switches on the pins, bit 0 = Button1 or Switch1; SetOption73 and SetOption114, 0 by
+    // default; every switch's mode (Settings->switchmode, SWITCH_MODE TOGGLE by default); whether each switch is closed.
+    private uint _buttons;
+    private uint _switches;
+    private bool _buttonsDetached;
+    private bool _switchesDetached;
+    private readonly int[] _switchModes = new int[MaxSwitches];
+    private uint _switchesClosed;
 
     /// <summary>A device with this entry's relays and no password.</summary>
     public TasmotaSimulator(BoardModel model)
@@ -278,12 +303,73 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
     }
 
+    /// <summary>The buttons on the pins, by number.</summary>
+    public IReadOnlyList<int> Buttons
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return Numbers(_buttons);
+            }
+        }
+    }
+
+    /// <summary>The switches on the pins, by number.</summary>
+    public IReadOnlyList<int> Switches
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return Numbers(_switches);
+            }
+        }
+    }
+
+    /// <summary>Every switch's <c>SwitchMode</c>, by number: 0 (toggle) for each by default (<c>SWITCH_MODE</c>).</summary>
+    public IReadOnlyList<int> SwitchModes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _switchModes];
+            }
+        }
+    }
+
+    /// <summary><c>SetOption73</c>: every button detached from the relays. Off by default.</summary>
+    public bool ButtonsDetached
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _buttonsDetached;
+            }
+        }
+    }
+
+    /// <summary><c>SetOption114</c>: every switch detached from the relays. Off by default.</summary>
+    public bool SwitchesDetached
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _switchesDetached;
+            }
+        }
+    }
+
     /// <summary>
     /// The armed timers that switch a relay, while the switch for all timers is on (<c>TimerEverySecond</c>), and the
     /// pulse timers that would end now (<c>ExecuteCommandPower</c>, <c>SRC_PULSETIMER</c>): a relay that is on with its
     /// pulse timer set turns off, or with <c>PowerOnState</c> 5 one that is off turns on; as rules the page can run now.
     /// A timer whose action is 3 (a rule, or a blink without rules) isn't: neither is simulated, nor are the rule sets'
-    /// rules.
+    /// rules. Also each button on a pin, a single press, and each switch on a pin, one press for a push-button mode or
+    /// one change for the others, while they aren't detached (see <see cref="SwitchRuleLocked"/>).
     /// </summary>
     public IReadOnlyList<SimulatedRule> RunnableRules
     {
@@ -296,6 +382,21 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                 List<SimulatedRule> pulses = [.. Enumerable.Range(1, count)
                     .Where(r => _pulseTimes[(r - 1) % MaxPulseTimers] > 0 && ((_relays & (1 << (r - 1))) != 0) != pulseOn)
                     .Select(r => new SimulatedRule(PulseRuleId(r), string.Create(CultureInfo.InvariantCulture, $"PulseTime {r}: relay {r} {(pulseOn ? "on" : "off")}"), [new SimulatedRuleSwitch(r, pulseOn)]))];
+                if (!_buttonsDetached)
+                {
+                    pulses.AddRange(Numbers(_buttons).Select(b =>
+                    {
+                        var relay = TasmotaApi.InputRelay(b, count);
+                        var on = (_relays & (1 << (relay - 1))) == 0;
+                        return new SimulatedRule(ButtonRuleId(b), string.Create(CultureInfo.InvariantCulture, $"Button {b}: a press toggles relay {relay}"), [new SimulatedRuleSwitch(relay, on)]);
+                    }));
+                }
+
+                if (!_switchesDetached)
+                {
+                    pulses.AddRange(Numbers(_switches).Select(SwitchRuleLocked).OfType<SimulatedRule>());
+                }
+
                 if (!HasTimers || !_timersEnabled)
                 {
                     return pulses;
@@ -478,9 +579,57 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     }
 
     /// <summary>
+    /// Puts a button on its pin, or takes it off, "at the device", as on its Configure Module page: button 1 to
+    /// <see cref="MaxInputs"/>, each on its own pin (<c>Gpio 255</c> lists it as <c>Button&lt;x&gt;</c>).
+    /// </summary>
+    public void SetButton(int number, bool onPin)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(number, MaxInputs);
+        ChangeSettings(() => _buttons = onPin ? _buttons | (1u << (number - 1)) : _buttons & ~(1u << (number - 1)));
+    }
+
+    /// <summary>
+    /// Puts a switch on its pin, or takes it off, "at the device": switch 1 to <see cref="MaxInputs"/>, open at first.
+    /// </summary>
+    public void SetSwitch(int number, bool onPin)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(number, MaxInputs);
+        ChangeSettings(() =>
+        {
+            _switches = onPin ? _switches | (1u << (number - 1)) : _switches & ~(1u << (number - 1));
+            _switchesClosed &= ~(1u << (number - 1));
+        });
+    }
+
+    /// <summary>Sets a switch's <c>SwitchMode</c> "at the device", as <c>SwitchMode&lt;x&gt; &lt;mode&gt;</c> in its console: 0 to 16.</summary>
+    public void SetSwitchMode(int number, int mode)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(number, MaxSwitches);
+        ArgumentOutOfRangeException.ThrowIfNegative(mode);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(mode, TasmotaApi.MaxSwitchMode);
+        ChangeSettings(() => _switchModes[number - 1] = mode);
+    }
+
+    /// <summary>Sets <c>SetOption73</c> "at the device": every button detached from the relays, or not.</summary>
+    public void SetButtonsDetached(bool detached)
+    {
+        ChangeSettings(() => _buttonsDetached = detached);
+    }
+
+    /// <summary>Sets <c>SetOption114</c> "at the device": every switch detached from the relays, or not.</summary>
+    public void SetSwitchesDetached(bool detached)
+    {
+        ChangeSettings(() => _switchesDetached = detached);
+    }
+
+    /// <summary>
     /// Runs a rule now: an armed timer as when its time comes (<c>TimerEverySecond</c>), which disarms itself unless it
-    /// repeats, or a pulse timer as when it ends; each switches its relay as <c>ExecuteCommandPower</c> would, which
-    /// leaves a relay locked with <c>PowerLock</c> and, with the interlock on, turns the others of its group off.
+    /// repeats, a pulse timer as when it ends, a button's press or a switch's press or change; each switches its relay as
+    /// <c>ExecuteCommandPower</c> would, which leaves a relay locked with <c>PowerLock</c> and, with the interlock on,
+    /// turns the others of its group off.
     /// </summary>
     public Task<SimulatedRule?> RunRuleAsync(string id)
     {
@@ -498,6 +647,16 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                 var number = int.Parse(id.AsSpan("timer-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
                 var timer = _timers[number - 1];
                 _timers[number - 1] = timer with { Enable = timer.Repeat };
+            }
+
+            if (id.StartsWith("switch-", StringComparison.Ordinal))
+            {
+                // A change of the switch's input: it stays as it is now, closed or open, until the next.
+                var number = int.Parse(id.AsSpan("switch-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
+                if (IsFlip(_switchModes[number - 1]))
+                {
+                    _switchesClosed ^= 1u << (number - 1);
+                }
             }
 
             SwitchLocked(relay, on ? 1 : 0);
@@ -867,6 +1026,15 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             case "POWER":
                 // CmndPower leaves an index the device hasn't alone: nothing answered, so "Error" (Power0 isn't simulated).
                 return (CommandAnswer("Error", input), "Command error", true);
+            case "GPIO":
+                return GpioAnswer();
+            case "SETOPTION" when hasIndex && index is TasmotaApi.ButtonsDetachedOption or TasmotaApi.SwitchesDetachedOption:
+                return SetOptionAnswer(index, input, payload);
+            case "SWITCHMODE" when index >= 0 && index <= MaxSwitches:
+                return SwitchModeAnswer(index, payload);
+            case "SWITCHMODE":
+                // CmndSwitchMode answers nothing for an index above MAX_SWITCHES_SET: so "Error".
+                return (CommandAnswer("Error", input), "Command error", true);
             default:
                 return (CommandAnswer("Unknown", input), "Unknown command", true);
         }
@@ -1131,6 +1299,149 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
         var text = time == 0 ? TasmotaTraceText.PulseTimeOff(index) : string.Create(CultureInfo.InvariantCulture, $"Pulse timer {index}: {time}");
         return (string.Create(CultureInfo.InvariantCulture, $"{{\"{TasmotaApi.PulseTimeCommand}{index}\":{{\"Set\":{time},\"Remaining\":0}}}}"), text, false);
+    }
+
+    // CmndGpio as Gpio 255 answers it, whatever its value: every pin but the flash pins, each with its function's name
+    // and number, {"GPIO0":{"Button1":32},"GPIO1":{"None":0},…}; relay x is Relay<x> (224 + x - 1), button x Button<x>
+    // (32 + x - 1), switch x Switch<x> (160 + x - 1), as AGPIO and kSensorNames give them. Setting a pin isn't simulated.
+    private (string Answer, string Text, bool IsError) GpioAnswer()
+    {
+        List<TasmotaInput> inputs = [];
+        var json = new StringBuilder("{");
+        lock (_lock)
+        {
+            foreach (var pin in Pins)
+            {
+                var (name, code) = (Array.IndexOf(RelayPins, pin) + 1, Array.IndexOf(ButtonPins, pin) + 1, Array.IndexOf(SwitchPins, pin) + 1) switch
+                {
+                    ( > 0 and var relay, _, _) when relay <= _model.Capabilities.RelayCount => ($"Relay{relay}", 224 + relay - 1),
+                    (_, > 0 and var button, _) when (_buttons & (1u << (button - 1))) != 0 => ($"Button{button}", 32 + button - 1),
+                    (_, _, > 0 and var number) when (_switches & (1u << (number - 1))) != 0 => ($"Switch{number}", 160 + number - 1),
+                    _ => ("None", 0),
+                };
+                if (TasmotaApi.GpioInput(code, esp32: false) is { } input)
+                {
+                    inputs.Add(input);
+                }
+
+                json.Append(json.Length > 1 ? "," : "").Append(CultureInfo.InvariantCulture, $"\"{TasmotaApi.GpioKey}{pin}\":{{\"{name}\":{code}}}");
+            }
+        }
+
+        return (json.Append('}').ToString(), TasmotaTraceText.InputsRead(inputs), false);
+    }
+
+    // CmndSetoptionBase for SetOption73 and SetOption114: 0 or 1 sets it, a number above 1 is "Error" (ptype 99), none
+    // or a negative one shows it; then {"SetOption73":"ON"} (ResponseCmndIdxChar, GetStateText). The other SetOptions
+    // aren't simulated.
+    private (string Answer, string Text, bool IsError) SetOptionAnswer(int option, string input, int? payload)
+    {
+        if (payload is > 1)
+        {
+            return (CommandAnswer("Error", input), "Command error", true);
+        }
+
+        var buttons = option == TasmotaApi.ButtonsDetachedOption;
+        if (payload is (0 or 1) and var value)
+        {
+            ChangeSettings(() =>
+            {
+                if (buttons)
+                {
+                    _buttonsDetached = value == 1;
+                }
+                else
+                {
+                    _switchesDetached = value == 1;
+                }
+            });
+        }
+
+        var detached = buttons ? ButtonsDetached : SwitchesDetached;
+        var text = buttons ? TasmotaTraceText.ButtonsRead(detached) : TasmotaTraceText.SwitchesRead(detached);
+        return ($"{{\"{TasmotaApi.SetOption(option)}\":\"{(detached ? TasmotaApi.On : TasmotaApi.Off)}\"}}", text, false);
+    }
+
+    // CmndSwitchMode: SwitchMode0 answers every switch's mode, {"SwitchMode":[0,…]}, a value 0 to 16 setting them all
+    // first; SwitchMode<x> answers one, {"SwitchMode1":0}, a value 0 to 16 setting it first.
+    private (string Answer, string Text, bool IsError) SwitchModeAnswer(int index, int? payload)
+    {
+        if (payload is >= 0 and <= TasmotaApi.MaxSwitchMode)
+        {
+            ChangeSettings(() =>
+            {
+                if (index == 0)
+                {
+                    Array.Fill(_switchModes, payload.Value);
+                }
+                else
+                {
+                    _switchModes[index - 1] = payload.Value;
+                }
+            });
+        }
+
+        int[] modes;
+        IReadOnlyList<int> switches;
+        lock (_lock)
+        {
+            modes = [.. _switchModes];
+            switches = Numbers(_switches);
+        }
+
+        return index == 0
+            ? ($"{{\"{TasmotaApi.SwitchModeKey}\":[{string.Join(",", modes)}]}}", TasmotaTraceText.SwitchModesRead(modes, switches), false)
+            : (string.Create(CultureInfo.InvariantCulture, $"{{\"{TasmotaApi.SwitchModeKey}{index}\":{modes[index - 1]}}}"), string.Create(CultureInfo.InvariantCulture, $"Switch {index}: SwitchMode {modes[index - 1]}"), false);
+    }
+
+    // Under _lock: what one press (a push-button mode) or one change of the input (the others) of a switch does now
+    // (SwitchHandler; docs, SwitchMode): 0, 7 and 8 toggle the relay; 1 and 9 turn it on as the switch closes and off as
+    // it opens, 2 and 10 the other way round; 3 to 6, 11 and 12 toggle it at a press; 13 and 14 turn it on. 15 and 16
+    // switch nothing. A second change within 0.5 s (8 to 10) and a hold aren't simulated.
+    private SimulatedRule? SwitchRuleLocked(int number)
+    {
+        var mode = _switchModes[number - 1];
+        var relay = TasmotaApi.InputRelay(number, _model.Capabilities.RelayCount);
+        var isOn = (_relays & (1 << (relay - 1))) != 0;
+        var closing = (_switchesClosed & (1u << (number - 1))) == 0;
+        bool? on = mode switch
+        {
+            0 or 7 or 8 or 3 or 4 or 5 or 6 or 11 or 12 => !isOn,
+            1 or 9 => closing,
+            2 or 10 => !closing,
+            13 or 14 => true,
+            _ => null,
+        };
+        if (on is not { } turnOn)
+        {
+            return null;
+        }
+
+        var what = IsFlip(mode) ? (closing ? "closing" : "opening") : "a press";
+        var does = mode is 1 or 2 or 9 or 10 or 13 or 14 ? $"turns relay {relay} {(turnOn ? "on" : "off")}" : $"toggles relay {relay}";
+        return new SimulatedRule(SwitchRuleId(number), string.Create(CultureInfo.InvariantCulture, $"Switch {number} (SwitchMode {mode}): {what} {does}"), [new SimulatedRuleSwitch(relay, turnOn)]);
+    }
+
+    // Whether a SwitchMode is one where the switch stays closed or open (a toggle or follow mode), not a push-button.
+    private static bool IsFlip(int mode)
+    {
+        return mode is 0 or 1 or 2 or 7 or 8 or 9 or 10;
+    }
+
+    // The numbers of the bits set, bit 0 = 1.
+    private static List<int> Numbers(uint bits)
+    {
+        return [.. Enumerable.Range(1, 32).Where(n => (bits & (1u << (n - 1))) != 0)];
+    }
+
+    private static string ButtonRuleId(int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"button-{number}");
+    }
+
+    private static string SwitchRuleId(int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"switch-{number}");
     }
 
     // CmndTimers: 0 or 1 sets the switch for all timers, 2 toggles it; then the switch and every timer.
