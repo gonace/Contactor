@@ -42,7 +42,10 @@ public static class Vm204Api
     /// </summary>
     public const string RelayPulsePath = "/api/relay/pulse";
 
-    /// <summary>The shortest pulse in seconds: the board's settings page takes 1 and more (<c>resources/www/settings.shtml</c>), and 0 is a timer period FreeRTOS doesn't take.</summary>
+    /// <summary>
+    /// The shortest pulse in seconds: the board's settings page takes 1 and more (<c>resources/www/settings.shtml</c>),
+    /// and 0 is a timer period FreeRTOS doesn't take.
+    /// </summary>
     public const int PulseShortestSeconds = 1;
 
     /// <summary>
@@ -56,8 +59,9 @@ public static class Vm204Api
     /// (<c>resources/www/index.shtml</c> and <c>js/vm204.js</c> <c>sendPulse</c>, then <c>/relayN/pulse</c>,
     /// <c>Main/main.c</c> lines 1151–1169: the index page's ACTIVATE button, for the pulse time set on the settings page,
     /// 1–4,000,000 s, default 60 s) runs in the board's memory and turns its relay off when it ends. The app sees it in
-    /// the status's <c>pulse</c> flags, but can't turn it off: the firmware has no route that stops a pulse. The status can miss a short one between two polls, so a person should still check the
-    /// board's own page. The board has no schedules of its own.
+    /// the status's <c>pulse</c> flags, but can't turn it off: the firmware has no route that stops a pulse. The status
+    /// can miss a short one between two polls, so a person should still check the board's own page. The board has no
+    /// schedules of its own.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: false, MayHaveUnseen: true);
 
