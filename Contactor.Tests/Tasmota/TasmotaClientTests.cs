@@ -451,6 +451,10 @@ public sealed class TasmotaClientTests
         Assert.Contains(run.Traces, t => t.Text == "Pulse timer 3 off" && t.Direction == BoardTraceDirection.Received);
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
 
+        // A rule set's text is never in a trace or a log: only whether it is on, and its length.
+        Assert.All(run.Traces, t => Assert.DoesNotContain("ENDON", $"{t.Text} {t.Bytes}", StringComparison.Ordinal));
+        Assert.All(run.Logs, l => Assert.DoesNotContain("ENDON", l, StringComparison.Ordinal));
+
         // Polls read them again at most once a minute, and send nothing to them without a press.
         before = simulator.Received.Count;
         await run.PollAsync();
