@@ -1746,7 +1746,7 @@
     <value>Stad</value>
   </data>
   <data name="Location.CityMissing" xml:space="preserve">
-    <value>Den staden finns inte längre i listan. Välj den igen.</value>
+    <value>Den staden finns inte längre i listan. Välj en annan stad eller ange koordinater.</value>
   </data>
   <data name="Location.Coordinates.Hint" xml:space="preserve">
     <value>I grader, t.ex. 59,33 och 18,07. Söder och väster är negativa.</value>

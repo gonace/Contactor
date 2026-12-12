@@ -1,6 +1,7 @@
 // Makes the app's list of cities for the location of sunrise and sunset (Issue #652): the cities with more than 15,000
-// people and the capitals, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its region and
-// country, its coordinates and its time zone. Needs Node 20 or later and `unzip`. Run from the repository root:
+// people and the capitals, from GeoNames (https://www.geonames.org, CC BY 4.0), with its English and Swedish names, its names in
+// its country's own languages (so "København" finds Copenhagen), its region and country, its coordinates and its time zone.
+// Parts of a city (GeoNames' PPLX, such as "Zürich (Kreis 11)") are left out: the city itself is on the list. Needs Node 20 or later and `unzip`. Run from the repository root:
 //
 //   node scripts/cities/make.mjs
 //
@@ -45,7 +46,8 @@ try {
         }
 
         const c = line.split('\t');
-        countries.set(c[0], { id: c[16], en: c[4] });
+        // Languages: "da-DK,en,fo,de-DE" → da, en, fo, de.
+        countries.set(c[0], { id: c[16], en: c[4], languages: new Set((c[15] ?? '').split(',').map(l => l.split('-')[0]).filter(l => l !== '')) });
     }
 
     // Regions: "SE.26" → name.
@@ -60,7 +62,7 @@ try {
     const cities = new Map();
     for await (const line of lines('cities15000.zip', 'cities15000.txt')) {
         const c = line.split('\t');
-        if (c.length < 19) {
+        if (c.length < 19 || c[7] === 'PPLX') {
             continue;
         }
 
@@ -70,17 +72,28 @@ try {
         });
     }
 
-    // Names in the app's languages, for the cities and the countries. A preferred name wins; historic and colloquial
-    // names are left out.
+    // Names in the app's languages, for the cities and the countries, and a city's names in its country's own languages,
+    // to search by. A preferred name wins; historic and colloquial names are left out.
     const wanted = new Set([...cities.keys(), ...[...countries.values()].map(c => c.id)]);
     const names = new Map();
     for await (const line of lines('alternateNamesV2.zip', 'alternateNamesV2.txt')) {
         const a = line.split('\t');
-        if (!languages.includes(a[2]) || !wanted.has(a[1]) || a[6] === '1' || a[7] === '1') {
+        if (!wanted.has(a[1]) || a[6] === '1' || a[7] === '1') {
             continue;
         }
 
-        const entry = names.get(a[1]) ?? { en: [], sv: [], preferred: {} };
+        const own = !languages.includes(a[2]);
+        if (own && !(cities.has(a[1]) && countries.get(cities.get(a[1]).country)?.languages.has(a[2]))) {
+            continue;
+        }
+
+        const entry = names.get(a[1]) ?? { en: [], sv: [], local: [], preferred: {} };
+        if (own) {
+            entry.local.push(a[3]);
+            names.set(a[1], entry);
+            continue;
+        }
+
         entry[a[2]].push(a[3]);
         if (a[4] === '1' && entry.preferred[a[2]] === undefined) {
             entry.preferred[a[2]] = a[3];
@@ -106,7 +119,7 @@ try {
         const en = nameIn(id, 'en', city.name);
         const sv = nameIn(id, 'sv', en);
         const entry = names.get(id);
-        const others = [...new Set([city.name, city.ascii, ...(entry?.en ?? []), ...(entry?.sv ?? [])])]
+        const others = [...new Set([city.name, city.ascii, ...(entry?.en ?? []), ...(entry?.sv ?? []), ...(entry?.local ?? [])])]
             .filter(n => n !== en && n !== sv && n !== '' && !n.includes('|') && !n.includes('\t'))
             .sort();
         rows.push(['P', id, en, sv === en ? '' : sv, others.join('|'), city.region, city.country, city.lat, city.lon, city.zone, city.population].join('\t'));

@@ -1921,7 +1921,7 @@
     <value>City</value>
   </data>
   <data name="Location.CityMissing" xml:space="preserve">
-    <value>That city isn't in the list any more. Choose it again.</value>
+    <value>That city isn't in the list any more. Choose another city or enter coordinates.</value>
   </data>
   <data name="Location.Coordinates.Hint" xml:space="preserve">
     <value>In degrees, e.g. 59.33 and 18.07. South and west are negative.</value>
