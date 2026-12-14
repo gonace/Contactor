@@ -1,0 +1,288 @@
+/* "Find devices on the network": the big button, the search's progress, the devices found with their boxes, and the
+   finder's own buttons at the bottom. */
+.intro {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+h1:focus {
+    outline: none;
+}
+
+.intro p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.hint {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.error,
+.row-error {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--danger-ink);
+}
+
+.field {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.field > label,
+.password > label {
+    font-size: 16px;
+    font-weight: 700;
+}
+
+input[type="text"],
+input[type="password"] {
+    width: 100%;
+    min-height: 52px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    font-size: 17px;
+}
+
+/* "Find devices on the network": big, the first thing on the step. */
+.find {
+    min-height: 60px;
+    padding: 0 16px;
+    border-radius: 12px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: 18px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+/* How far the search is. */
+.meter {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
+}
+
+.devices {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.device {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.device.ticked {
+    border-color: var(--accent-border);
+    background: var(--accent-tint);
+}
+
+/* Already in Contactor, or just added: shown, never ticked. */
+.device.off {
+    border-color: var(--inactive-border);
+    background: var(--inactive-bg);
+    color: var(--muted);
+}
+
+.device label {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.device.off label {
+    cursor: default;
+}
+
+.device input[type="checkbox"] {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+}
+
+.info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.name {
+    font-size: 17px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.line,
+.status {
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.status {
+    font-weight: 600;
+}
+
+.mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.password {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* After adding: each board with its status, opening its page. */
+.board {
+    min-height: 64px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+}
+
+.board.lost {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+}
+
+.board-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+}
+
+.board.lost .board-status {
+    color: var(--danger-ink);
+}
+
+.board.lost .dot {
+    background: var(--danger-ink);
+}
+
+/* The finder's buttons, at the bottom of the screen as the guide's. */
+.actions {
+    position: sticky;
+    bottom: 0;
+    margin: auto -16px 0;
+    padding: 12px 16px max(22px, env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.actions > button,
+.actions > a.finish {
+    height: 56px;
+    border-radius: 12px;
+    border: none;
+    background: var(--ink);
+    color: var(--on-ink);
+    font: inherit;
+    font-size: 18px;
+    font-weight: 700;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.actions > .finish {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.actions > .secondary {
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+}
+
+.actions > .link {
+    height: auto;
+    min-height: 44px;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: underline;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}

@@ -4,6 +4,7 @@ using Contactor.Web.Features.Access;
 using Contactor.Web.Features.Backup;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Cloudflare;
+using Contactor.Web.Features.Discovery;
 using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Groups;
 using Contactor.Web.Features.Health;
@@ -70,6 +71,7 @@ public sealed partial class Program
         builder.Services.AddBackup(builder.Configuration);
         builder.Services.AddUpdates(builder.Configuration);
         builder.Services.AddSetup(builder.Configuration);
+        builder.Services.AddDiscovery(builder.Configuration);
         builder.Services.AddAccess(builder.Configuration);
         builder.Services.AddLanguages(builder.Configuration);
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();

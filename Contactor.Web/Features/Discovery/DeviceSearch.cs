@@ -1,0 +1,158 @@
+using System.Net;
+using Contactor.Boards;
+using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
+
+namespace Contactor.Web.Features.Discovery;
+
+/// <summary>The makes a search finds.</summary>
+public enum DeviceMake
+{
+    Tasmota,
+    Shelly,
+}
+
+/// <summary>One address a search asks, and where its device's web server is: the address itself, on port 80.</summary>
+public sealed record SearchAddress(IPAddress Address, BoardEndpoint Endpoint)
+{
+    /// <summary>The device's web server, port 80 for both makes (<c>WEB_PORT</c>; Shelly's "RPC Channels").</summary>
+    public const int Port = 80;
+
+    public static SearchAddress At(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return new SearchAddress(address, new BoardEndpoint(address.ToString(), Port));
+    }
+}
+
+/// <summary>A device a search found: where, which make, and what its probe read.</summary>
+public sealed record FoundDevice(SearchAddress Where, DeviceMake Make, DeviceProbe Probe)
+{
+    /// <summary>Whether the device asks for a password, which the person types when adding it.</summary>
+    public bool NeedsPassword => Probe.Outcome is DeviceProbeOutcome.PasswordNeeded or DeviceProbeOutcome.PasswordRefused;
+}
+
+/// <summary>Where a search is: how many addresses are asked so far, of how many, and the device just found, if any.</summary>
+public sealed record SearchUpdate(int Asked, int Total, FoundDevice? Found);
+
+/// <summary>
+/// "Find devices on the network": asks each address of one /24 whether a Tasmota or a Shelly Gen2+ device answers
+/// (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time, each
+/// request timing out after <see cref="RequestTimeout"/> on the app's <see cref="TimeProvider"/>. Only reads, never a
+/// password, never anything that switches a relay or changes a setting. Asks Tasmota first; Shelly only when something
+/// answered that isn't Tasmota, as an address where nothing answers has no web server at all.
+/// </summary>
+public sealed partial class DeviceSearch
+{
+    /// <summary>How many addresses are asked at the same time.</summary>
+    public const int MaxAtOnce = 32;
+
+    /// <summary>How long one request may take: a device on the local network answers well within it.</summary>
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(3);
+
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<DeviceSearch> _logger;
+
+    public DeviceSearch(TimeProvider timeProvider, ILogger<DeviceSearch> logger)
+    {
+        _timeProvider = timeProvider;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The addresses to ask on <paramref name="network"/>: .1 to .254, without <paramref name="skip"/> (the boards
+    /// already saved, and the machine's own addresses).
+    /// </summary>
+    public static IReadOnlyList<SearchAddress> Addresses(SearchNetwork network, IEnumerable<IPAddress> skip)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(skip);
+        var skipped = skip.Select(SearchNetwork.ToIPv4).OfType<IPAddress>().ToHashSet();
+        return [.. Enumerable.Range(SearchNetwork.FirstHost, SearchNetwork.LastHost)
+            .Select(network.Address)
+            .Where(a => !skipped.Contains(a))
+            .Select(SearchAddress.At)];
+    }
+
+    /// <summary>
+    /// Asks every address, <see cref="MaxAtOnce"/> at a time, and reports each address asked and each device found to
+    /// <paramref name="report"/>, one report at a time. Ends when every address is asked, or at once when
+    /// <paramref name="cancellationToken"/> is cancelled ("Stop", or the page closed): then throws
+    /// <see cref="OperationCanceledException"/>, and nothing more is reported.
+    /// </summary>
+    public async Task SearchAsync(IReadOnlyList<SearchAddress> addresses, Action<SearchUpdate> report, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        ArgumentNullException.ThrowIfNull(report);
+        LogStarted(addresses.Count);
+        using var http = DeviceProbe.NewHttpClient();
+        var asked = 0;
+        var found = 0;
+        var reporting = new Lock();
+        await Parallel.ForEachAsync(
+            addresses,
+            new ParallelOptions { MaxDegreeOfParallelism = MaxAtOnce, CancellationToken = cancellationToken },
+            async (address, token) =>
+            {
+                var device = await AskAsync(http, address, "", token).ConfigureAwait(false);
+                lock (reporting)
+                {
+                    token.ThrowIfCancellationRequested();
+                    asked++;
+                    if (device is not null)
+                    {
+                        found++;
+                    }
+
+                    report(new SearchUpdate(asked, addresses.Count, device));
+                }
+            }).ConfigureAwait(false);
+        LogEnded(addresses.Count, found);
+    }
+
+    /// <summary>
+    /// Asks one address for a device of either make; null when there is none. With a <paramref name="password"/>, a
+    /// device that asks for one is read with it (when a person adds it).
+    /// </summary>
+    public async Task<FoundDevice?> AskAsync(HttpClient http, SearchAddress address, string password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        var tasmota = await TasmotaProbe.AskAsync(http, address.Endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
+        if (Device(address, DeviceMake.Tasmota, tasmota) is { } device)
+        {
+            return device;
+        }
+
+        if (tasmota.Outcome == DeviceProbeOutcome.NoAnswer)
+        {
+            return null;
+        }
+
+        var shelly = await ShellyProbe.AskAsync(http, address.Endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
+        return Device(address, DeviceMake.Shelly, shelly);
+    }
+
+    /// <summary>Asks one make again at a device's address, with the password a person typed for it.</summary>
+    public async Task<DeviceProbe> AskAgainAsync(FoundDevice device, string password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        using var http = DeviceProbe.NewHttpClient();
+        var endpoint = device.Where.Endpoint;
+        return device.Make == DeviceMake.Tasmota
+            ? await TasmotaProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false)
+            : await ShellyProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static FoundDevice? Device(SearchAddress address, DeviceMake make, DeviceProbe probe)
+    {
+        return probe.Outcome is DeviceProbeOutcome.Found or DeviceProbeOutcome.PasswordNeeded or DeviceProbeOutcome.PasswordRefused
+            ? new FoundDevice(address, make, probe)
+            : null;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Searching {Count} addresses for devices")]
+    private partial void LogStarted(int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Searched {Count} addresses for devices and found {Found}")]
+    private partial void LogEnded(int count, int found);
+}

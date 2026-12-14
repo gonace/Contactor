@@ -24,11 +24,13 @@
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 <body>
-    @* The board filters' cookies go in as parameters: the live connection has no request to read them from. *@
+    @* The board filters' cookies, and the address the page was opened from (for "Find devices on the network"), go in as
+       parameters: the live connection has no request to read them from. *@
     <Routes @rendermode="PageRenderMode"
             RelaysBoards="@HttpContext.Request.Cookies[BoardFilterScreen.Relays.CookieName]"
             EventsBoards="@HttpContext.Request.Cookies[BoardFilterScreen.Events.CookieName]"
-            DebugBoards="@HttpContext.Request.Cookies[BoardFilterScreen.Debug.CookieName]" />
+            DebugBoards="@HttpContext.Request.Cookies[BoardFilterScreen.Debug.CookieName]"
+            OpenedFrom="@HttpContext.Connection.RemoteIpAddress?.ToString()" />
     @* Blazor shows this when the page's live connection breaks on an error it can't recover from. *@
     <div id="blazor-error-ui" role="alert">
         @Texts["Common.SomethingWrong"] <a href="" class="reload">@Texts["Common.ReloadPage"]</a>

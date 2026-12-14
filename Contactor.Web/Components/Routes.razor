@@ -1,15 +1,19 @@
+@using Contactor.Web.Features.Discovery
 @using Contactor.Web.Features.Relays
 
 @* The board filters of Relays, Events and Debug, as this browser's cookies had them when the page was opened: every
    page of the live connection is made from them, and changing one reloads the page (RelaysEndpoints). *@
 <CascadingValue Value="_boardFilters" IsFixed="true">
-    <Router AppAssembly="typeof(Program).Assembly">
-        <Found Context="routeData">
-            <SetupGate PageType="routeData.PageType">
-                <RouteView RouteData="routeData" />
-            </SetupGate>
-        </Found>
-    </Router>
+    @* The address the page was opened from: "Find devices on the network" guesses the network to search by it. *@
+    <CascadingValue Value="_opener" IsFixed="true">
+        <Router AppAssembly="typeof(Program).Assembly">
+            <Found Context="routeData">
+                <SetupGate PageType="routeData.PageType">
+                    <RouteView RouteData="routeData" />
+                </SetupGate>
+            </Found>
+        </Router>
+    </CascadingValue>
 </CascadingValue>
 @* While an update restarts the app: over every page. *@
 <UpdateSplash />
@@ -31,8 +35,15 @@
     [Parameter]
     public string? DebugBoards { get; set; }
 
+    /// <summary>The connection's own address on the request that opened the page (<see cref="PageOpener"/>).</summary>
+    [Parameter]
+    public string? OpenedFrom { get; set; }
+
+    private PageOpener _opener = new(null);
+
     protected override void OnParametersSet()
     {
+        _opener = new PageOpener(OpenedFrom);
         _boardFilters = new BoardFilters(BoardFilter.Parse(RelaysBoards), BoardFilter.Parse(EventsBoards), BoardFilter.Parse(DebugBoards));
     }
 }
