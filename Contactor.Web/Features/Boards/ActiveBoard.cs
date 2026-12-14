@@ -13,8 +13,8 @@ public sealed class ActiveBoard : IAsyncDisposable
     private readonly BoardAddressLimit _limit;
     private int _disposed;
 
-    // The address and login a person saved while the board ran (BoardAddressHandler), counted, so the saved ones read
-    // before such a save never replace it (UseSavedUnlessChanged).
+    // Counts a person's saves of the address or login (BoardAddressHandler), so a row read before one never replaces it
+    // (UseSavedUnlessChanged).
     private readonly Lock _savedLock = new();
     private int _saves;
 
@@ -138,7 +138,7 @@ public sealed class ActiveBoard : IAsyncDisposable
     /// <summary>
     /// <see cref="UseSaved"/> with the address and login read from the board's row, unless a person saved another since
     /// <paramref name="saves"/> (<see cref="Saves"/> before the row was read): that row was read before the save, and
-    /// would put back the address or login the save replaced. False when it was left as it is.
+    /// would put back the address or login the save replaced. False when it was left as it is: read the row again.
     /// </summary>
     internal bool UseSavedUnlessChanged(int saves, BoardEndpoint? endpoint, BoardLogin? login)
     {

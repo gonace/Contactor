@@ -137,6 +137,35 @@ public sealed class DeviceAddTests
         Assert.Equal(new BoardLogin("john", "secret"), board.Login);
     }
 
+    // A save during the read makes the row be read again, not dropped: what else changed on the row meanwhile (here its
+    // address, as saved through the model the board had before) comes with the login saved, and both are used.
+    [Fact]
+    public async Task Should_ReadTheRowAgain_WhenASaveCameDuringTheRead()
+    {
+        using var reads = new RowReadHeld();
+        await using var app = new TestWebApp(configureServices: services => services.ConfigureDbContext<ContactorDbContext>(o => o.AddInterceptors(reads)));
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var address = app.Services.GetRequiredService<BoardAddressHandler>();
+        var board = Assert.Single(registry.All);
+
+        reads.HoldNext(sql => sql.Contains("FROM \"Board\" AS", StringComparison.Ordinal));
+        var applying = board.ApplySavedAsync(Cancel);
+        await BoardTestRig.WaitUntilAsync(() => reads.Held);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel))
+        {
+            var row = await db.Boards.SingleAsync(b => b.Id == board.BoardId, Cancel);
+            (row.Host, row.Port) = ("127.0.0.1", 9762);
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        Assert.Null(await address.SaveLoginAsync(board.BoardId, "john", "secret", none: false, John, Cancel));
+        reads.Release();
+        await applying;
+
+        Assert.Equal(new BoardLogin("john", "secret"), board.Login);
+        Assert.Equal(new BoardEndpoint("127.0.0.1", 9762), board.Endpoint);
+    }
+
     // A device whose board can't be saved all the way (here its address is refused) leaves nothing: no row, no relays,
     // no live board, and its name is free again.
     [Fact]
