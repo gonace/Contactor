@@ -89,6 +89,30 @@ public sealed class VisitorCopiesTests : IAsyncDisposable
         Assert.DoesNotContain(_starter.Runs, r => blocks.Any(b => b.Contains(r.Start.Port)));
     }
 
+    // Issue #681: each visitor's simulator also runs two Tasmota plugs with one relay, on the two ports after its VM201,
+    // for the app to find on the network: the Kitchen plug without a password, the Hallway plug with the demo's own. The
+    // app is told of neither: the visitor finds and adds them.
+    [Fact]
+    public async Task Should_StartTwoTasmotaPlugs_ForTheVisitorToFind()
+    {
+        await Start(_copies).Started;
+
+        var app = Assert.Single(_starter.RunsOf("app")).Start;
+        var simulator = Assert.Single(_starter.RunsOf("simulator")).Start;
+        Assert.True(Contactor.Boards.PortRange.TryParse(simulator.Environment["Simulator__Ports"], out var block));
+        string Port(int offset) => (block.First + offset).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(
+            [("tasmota-1", Port(1), "Kitchen plug", null), ("tasmota-1", Port(2), "Hallway plug", "demo")],
+            Enumerable.Range(1, 2).Select(i => (
+                simulator.Environment[$"Simulator__Boards__{i}__Type"],
+                simulator.Environment[$"Simulator__Boards__{i}__Port"],
+                simulator.Environment[$"Simulator__Boards__{i}__Name"],
+                simulator.Environment.GetValueOrDefault($"Simulator__Boards__{i}__Password"))));
+        Assert.True(block.Contains(block.First + 2));
+        Assert.DoesNotContain(simulator.Environment.Keys, k => k.StartsWith("Simulator__Boards__3", StringComparison.Ordinal));
+        Assert.DoesNotContain(app.Environment.Values, v => v.Contains("plug", StringComparison.OrdinalIgnoreCase) || v == Port(1) || v == Port(2));
+    }
+
     // With room for one block: a copy that stops gives its board ports back only once its programs have exited, and
     // one whose programs didn't stop cleanly keeps them out of use, so no other copy's boards open where one may listen.
     [Theory]

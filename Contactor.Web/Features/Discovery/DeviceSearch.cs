@@ -2,6 +2,7 @@ using System.Net;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
+using Contactor.Web.Features.Boards;
 
 namespace Contactor.Web.Features.Discovery;
 
@@ -186,6 +187,32 @@ public sealed partial class DeviceSearch : IDisposable
         {
             return Task.FromException<IPAddress[]>(ex);
         }
+    }
+
+    /// <summary>The most ports a search asks where the app may only use one host's ports (the public demo's ~21).</summary>
+    public const int MaxPorts = SearchNetwork.LastHost;
+
+    /// <summary>
+    /// Where the app may only use some board addresses (<see cref="BoardAddressLimit"/>, the public demo: 127.0.0.1 at a
+    /// visitor's own ports), the search asks no network but that host at each of those ports, at most
+    /// <see cref="MaxPorts"/>, without the ones <paramref name="skip"/> names (the boards already saved). Exactly the
+    /// addresses the app may save, so a visitor's search never reaches another visitor's ports or anything else. Empty
+    /// without the limit, or with a limit that allows nothing.
+    /// </summary>
+    public static IReadOnlyList<SearchAddress> LimitedAddresses(BoardAddressLimit limit, IEnumerable<BoardEndpoint> skip)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        ArgumentNullException.ThrowIfNull(skip);
+        if (limit.Host is not { Length: > 0 } host || limit.Ports is not { Count: > 0 } ports || !IPAddress.TryParse(host, out var address))
+        {
+            return [];
+        }
+
+        var skipped = skip.ToHashSet();
+        return [.. Enumerable.Range(ports.First, Math.Min(ports.Count, MaxPorts))
+            .Select(port => new BoardEndpoint(host, port))
+            .Where(endpoint => limit.Allows(endpoint) && !skipped.Contains(endpoint))
+            .Select(endpoint => new SearchAddress(address, endpoint))];
     }
 
     /// <summary>

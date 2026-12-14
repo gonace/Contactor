@@ -43,7 +43,8 @@ public sealed class DemoSetupTests : IDisposable
         options.MaxVisitors = 0;
         options.IdleTimeout = TimeSpan.Zero;
         options.IdleWarning = TimeSpan.FromSeconds(1);
-        options.MaxBoards = 0;
+        // Too few for the VM201 and the two plugs every visitor's simulator starts with.
+        options.MaxBoards = 1;
         options.CopyEnvironment = "Staging";
         options.TunnelAddress = "forwarder";
 
@@ -57,7 +58,7 @@ public sealed class DemoSetupTests : IDisposable
         Assert.Contains(failures, f => f.StartsWith("Demo:MaxVisitors", StringComparison.Ordinal));
         Assert.Contains(failures, f => f.StartsWith("Demo:IdleTimeout", StringComparison.Ordinal));
         Assert.Contains(failures, f => f.StartsWith("Demo:IdleWarning", StringComparison.Ordinal));
-        Assert.Contains(failures, f => f.StartsWith("Demo:MaxBoards", StringComparison.Ordinal));
+        Assert.Contains("Demo:MaxBoards is a number from 2 to 100.", failures);
         Assert.Contains(failures, f => f.StartsWith("Demo:CopyEnvironment", StringComparison.Ordinal));
         Assert.Contains(failures, f => f.StartsWith("Demo:TunnelAddress", StringComparison.Ordinal));
     }

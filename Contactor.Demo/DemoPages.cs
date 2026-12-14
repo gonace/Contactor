@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 
 namespace Contactor.Demo;
@@ -67,6 +68,7 @@ public static class DemoPages
                 <div class="demo-intro">
                     <h1>Contactor demo</h1>
                     <p class="muted">Your own copy of the app, with a simulated relay board, reset when you're done.</p>
+                    <p class="muted">{PlugsHint}</p>
                 </div>
                 <div class="demo-tabs">
                     <label for="tab-simulator">Simulator</label>
@@ -110,6 +112,12 @@ public static class DemoPages
             head: """<noscript><style>.waiting, .demo-frames > iframe { display: none !important; } .demo-frames noscript { display: contents; }</style></noscript>""",
             bodyData: $"""data-idle="{idle}" data-warning="{warning}" data-report="{report}" data-start="{start}" data-activity="{DemoRoutes.ActivityPath}" data-timeout="{DemoRoutes.TimeoutPath}" data-quiet="{DemoRoutes.QuietPath}" data-zone-cookie="{VisitorTimeZone.CookieName}" """);
     }
+
+    // The two plugs in every visitor's simulator, for the app's "Find devices on the network" (Issue #681). The Hallway
+    // plug's password is the demo's own, not a secret.
+    private static readonly string PlugsHint = WebUtility.HtmlEncode(string.Create(
+        CultureInfo.InvariantCulture,
+        $"Two plugs are waiting to be found. {VisitorCopies.HallwayPlugName}'s password: {VisitorCopies.HallwayPlugPassword}"));
 
     public static string Busy()
     {

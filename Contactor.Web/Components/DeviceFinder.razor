@@ -10,6 +10,7 @@
 @inject DeviceSearch Search
 @inject DeviceAdd Adding
 @inject BoardRegistry Registry
+@inject BoardAddressLimit Limit
 @inject BoardProblemText ProblemText
 @inject RelayStatusText RelayStatus
 @inject LocalClock Clock
@@ -44,7 +45,7 @@
 else if (_phase == Phase.Searching)
 {
     <div class="intro">
-        <h1 tabindex="-1">@Texts["Discovery.Searching", _network.Text]</h1>
+        <h1 tabindex="-1">@(Limit.IsSet ? Texts["Discovery.SearchingPorts", Limit.Host!, PortText(Limit.Ports!.First), PortText(Limit.Ports.Last)] : Texts["Discovery.Searching", _network.Text])</h1>
         <p>@Texts["Discovery.NothingSwitched"]</p>
     </div>
     <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="@_total" aria-valuenow="@_asked">
@@ -155,9 +156,12 @@ else if (_phase == Phase.NothingFound)
 {
     <div class="intro">
         <h1 tabindex="-1">@Texts["Discovery.None.Title"]</h1>
-        <p>@Texts["Discovery.None.Text", _network.Text]</p>
+        <p>@(Limit.IsSet ? Texts["Discovery.None.TextPorts", Limit.Host!, PortText(Limit.Ports!.First), PortText(Limit.Ports.Last)] : Texts["Discovery.None.Text", _network.Text])</p>
     </div>
-    @NetworkField
+    @if (!Limit.IsSet)
+    {
+        @NetworkField
+    }
     @if (Already.Count > 0)
     {
         <p class="hint">@Texts.Plural("Discovery.None.Already", Already.Count)</p>
@@ -295,7 +299,7 @@ else
     private List<LiveBoard> Already => [.. Registry.All.Where(b =>
         b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model))
         && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
-        && AddressesOf(b).Any(_network.Contains))];
+        && (Limit.IsSet ? Limit.Allows(b.Endpoint) : AddressesOf(b).Any(_network.Contains)))];
 
     // A board's saved host as the last search resolved it: its address, or what its name resolved to.
     private IReadOnlyList<IPAddress> AddressesOf(LiveBoard board)
@@ -311,8 +315,9 @@ else
         var (network, source) = SearchNetwork.Guess(Opener?.IP, Registry.All.Select(b => b.Endpoint.Host), OwnAddress.Read());
         _network = network;
         _networkText = network.Text;
-        // With nothing to go by, or a network that may be Docker's, the person checks the field before searching.
-        _askNetwork = source is SearchNetworkSource.Default or SearchNetworkSource.PhoneOnOwnNetwork;
+        // With nothing to go by, or a network that may be Docker's, the person checks the field before searching. Where
+        // the app may use only some addresses (the public demo), those are searched, with no field: as for a phone.
+        _askNetwork = !Limit.IsSet && (source is SearchNetworkSource.Default or SearchNetworkSource.PhoneOnOwnNetwork);
         Registry.StateChanged += OnBoardChanged;
     }
 
@@ -354,7 +359,7 @@ else
             return;
         }
 
-        if (_askNetwork || _phase == Phase.NothingFound)
+        if (!Limit.IsSet && (_askNetwork || _phase == Phase.NothingFound))
         {
             if (SearchNetwork.Parse(_networkText) is not { } typed)
             {
@@ -372,14 +377,25 @@ else
         _run = run;
         _rows.Clear();
         _asked = 0;
-        _total = DeviceSearch.Addresses(_network, []).Count;
+        _total = Limit.IsSet ? DeviceSearch.LimitedAddresses(Limit, []).Count : DeviceSearch.Addresses(_network, []).Count;
         await MoveAsync(Phase.Searching);
         try
         {
-            // The boards saved by host name too: each is skipped and shown as already added, by what its name resolves to.
-            _hosts = await Search.ResolveAsync(Registry.All.Select(b => b.Endpoint.Host), run.Cancel.Token);
-            var skip = Registry.All.SelectMany(AddressesOf).Concat(OwnAddress.Read().Select(a => a.Address));
-            var addresses = DeviceSearch.Addresses(_network, skip);
+            IReadOnlyList<SearchAddress> addresses;
+            if (Limit.IsSet)
+            {
+                // The public demo: the visitor's own ports on 127.0.0.1, without the boards saved there; no network.
+                addresses = DeviceSearch.LimitedAddresses(Limit, Registry.All.Select(b => b.Endpoint));
+            }
+            else
+            {
+                // The boards saved by host name too: each is skipped and shown as already added, by what its name
+                // resolves to.
+                _hosts = await Search.ResolveAsync(Registry.All.Select(b => b.Endpoint.Host), run.Cancel.Token);
+                var skip = Registry.All.SelectMany(AddressesOf).Concat(OwnAddress.Read().Select(a => a.Address));
+                addresses = DeviceSearch.Addresses(_network, skip);
+            }
+
             _total = addresses.Count;
             await Search.SearchAsync(addresses, update => OnUpdate(run, update), run.Cancel.Token);
         }
@@ -633,10 +649,16 @@ else
     // "Tasmota · 2 relays · 192.168.1.23", without the relays while it needs its password.
     private string RowLine(Row row)
     {
-        var address = row.Device.Where.Address.ToString();
+        // Where only one host's ports may be used (the public demo), the port tells the devices apart.
+        var address = Limit.IsSet ? row.Device.Where.Endpoint.ToString() : row.Device.Where.Address.ToString();
         return row.Device.Probe.Model is { } model
             ? Texts["Discovery.Line", Brand(row.Device.Make), Texts.Plural("Settings.Relays", model.Capabilities.RelayCount), address]
             : Texts["Discovery.LineNoRelays", Brand(row.Device.Make), address];
+    }
+
+    private static string PortText(int port)
+    {
+        return port.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string Brand(DeviceMake make)
