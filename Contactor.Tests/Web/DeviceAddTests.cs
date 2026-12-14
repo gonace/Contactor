@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
@@ -6,6 +7,7 @@ using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Discovery;
 using Contactor.Web.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Contactor.Tests.Web;
@@ -105,6 +107,36 @@ public sealed class DeviceAddTests
         Assert.All([locked, plain], s => Assert.Equal((byte)0, s.Relays));
     }
 
+    // A board reads its saved address and login from its row as its connection starts (LiveBoard.ApplySavedAsync). A
+    // row read before a person's save, and applied after it, must not put back what the save replaced: a device found
+    // on the network is saved right after it is added, while that first read may still be under way. Here the read is
+    // held after it read the row, the login and address are saved, and the old row comes too late to undo them.
+    [Fact]
+    public async Task Should_KeepASavedLoginAndAddress_WhenARowReadBeforeTheSaveComesLater()
+    {
+        using var reads = new RowReadHeld();
+        await using var app = new TestWebApp(configureServices: services => services.ConfigureDbContext<ContactorDbContext>(o => o.AddInterceptors(reads)));
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var address = app.Services.GetRequiredService<BoardAddressHandler>();
+        var board = Assert.Single(registry.All);
+        Assert.True(board.Login.IsNone);
+
+        reads.HoldNext(sql => sql.Contains("FROM \"Board\" AS", StringComparison.Ordinal));
+        var applying = board.ApplySavedAsync(Cancel);
+        await BoardTestRig.WaitUntilAsync(() => reads.Held);
+        Assert.Null(await address.SaveLoginAsync(board.BoardId, "john", "secret", none: false, John, Cancel));
+        Assert.Null(await address.SaveAsync(board.BoardId, "127.0.0.1", 9761, John, Cancel));
+        reads.Release();
+        await applying;
+
+        Assert.Equal(new BoardLogin("john", "secret"), board.Login);
+        Assert.Equal(new BoardEndpoint("127.0.0.1", 9761), board.Endpoint);
+
+        // With nothing saved meanwhile, the row is used as ever.
+        await board.ApplySavedAsync(Cancel);
+        Assert.Equal(new BoardLogin("john", "secret"), board.Login);
+    }
+
     // A device whose board can't be saved all the way (here its address is refused) leaves nothing: no row, no relays,
     // no live board, and its name is free again.
     [Fact]
@@ -134,5 +166,48 @@ public sealed class DeviceAddTests
     private static SearchAddress At(int host, int port)
     {
         return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port));
+    }
+
+    /// <summary>
+    /// Holds the next query whose SQL matches once it has read its rows, until <see cref="Release"/>: what it read is
+    /// from before anything saved meanwhile. Disposing it releases it.
+    /// </summary>
+    private sealed class RowReadHeld : DbCommandInterceptor, IDisposable
+    {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Func<string, bool>? _match;
+        private int _held;
+
+        public bool Held => Volatile.Read(ref _held) == 1;
+
+        public void HoldNext(Func<string, bool> match)
+        {
+            Volatile.Write(ref _match, match);
+        }
+
+        public void Release()
+        {
+            _released.TrySetResult();
+        }
+
+        public void Dispose()
+        {
+            Release();
+        }
+
+        // Once the query has read its rows (and the board's row is made from them), before its reader closes.
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command,
+            DataReaderClosingEventData eventData,
+            InterceptionResult result)
+        {
+            if (Volatile.Read(ref _match) is { } match && match(command.CommandText) && Interlocked.CompareExchange(ref _match, null, match) == match)
+            {
+                Volatile.Write(ref _held, 1);
+                await _released.Task;
+            }
+
+            return result;
+        }
     }
 }
