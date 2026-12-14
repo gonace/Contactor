@@ -14,6 +14,22 @@ public sealed class TasmotaSimulatedBoardTests
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
+    // CommandHandler gives Status and Status1 without a value the same index (1) and payload (-99), so CmndStatus answers
+    // both with the Status object alone; Status 0 and the others aren't simulated and answer Command Error.
+    [Fact]
+    public async Task Should_AnswerStatus1_AsStatus()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.OneRelay) { DeviceName = "Shed" };
+        device.Start();
+
+        var status = Body(await GetAsync(device.Port, "/cm?cmnd=Status"));
+        Assert.StartsWith("{\"Status\":{\"Module\":0,\"DeviceName\":\"Shed\",", status, StringComparison.Ordinal);
+        Assert.Equal(status, Body(await GetAsync(device.Port, "/cm?cmnd=Status1")));
+        Assert.Equal(status, Body(await GetAsync(device.Port, "/cm?cmnd=status1")));
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"STATUS0\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Status0")));
+        Assert.Equal("{\"Command\":\"Error\",\"Input\":\"STATUS 1\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Status%201")));
+    }
+
     [Fact]
     public async Task Should_AnswerAsTheFirmwareDoes()
     {

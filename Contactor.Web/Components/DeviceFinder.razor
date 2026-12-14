@@ -311,7 +311,8 @@ else
         var (network, source) = SearchNetwork.Guess(Opener?.IP, Registry.All.Select(b => b.Endpoint.Host), OwnAddress.Read());
         _network = network;
         _networkText = network.Text;
-        _askNetwork = source == SearchNetworkSource.Default;
+        // With nothing to go by, or a network that may be Docker's, the person checks the field before searching.
+        _askNetwork = source is SearchNetworkSource.Default or SearchNetworkSource.PhoneOnOwnNetwork;
         Registry.StateChanged += OnBoardChanged;
     }
 

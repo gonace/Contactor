@@ -1006,10 +1006,12 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         {
             case "STATE":
                 return (StateJson(), StatusText(), false);
-            case "STATUS" when !hasIndex && data.Length == 0:
+            // CommandHandler gives Status index 1 and payload -99 without a value, Status1 too; CmndStatus answers both
+            // with the Status object alone.
+            case "STATUS" when index == 1 && data.Length == 0:
                 return (StatusJson(), "Status: the device's name", false);
             case "STATUS":
-                // Status 0 to 13 (all, or one part) aren't simulated, only Status without a value.
+                // Status 0 to 13 (all, or one part) aren't simulated, only Status and Status1 without a value.
                 return (CommandAnswer("Error", input), "Command error", true);
 
             case "POWER" when index >= 1 && index <= _model.Capabilities.RelayCount:

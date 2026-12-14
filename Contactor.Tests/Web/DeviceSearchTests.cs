@@ -30,7 +30,7 @@ public sealed class DeviceSearchTests
         tasmota.Start();
         await using var shelly = new ShellySimulator(ShellyModels.OneRelay) { DeviceName = " Garage\u202E heater " };
         shelly.Start();
-        var search = NewSearch(out _);
+        using var search = NewSearch(out _);
 
         var (found, updates) = await SearchAsync(search, [At(10, tasmota.Port), At(11, shelly.Port)]);
 
@@ -59,7 +59,7 @@ public sealed class DeviceSearchTests
         tasmota.Start();
         await using var shelly = new ShellySimulator(ShellyModels.TwoRelays, "secret", NullLogger.Instance);
         shelly.Start();
-        var search = NewSearch(out _);
+        using var search = NewSearch(out _);
 
         var (found, _) = await SearchAsync(search, [At(10, tasmota.Port), At(11, shelly.Port)]);
 
@@ -209,7 +209,7 @@ public sealed class DeviceSearchTests
         await using var notJson = FakeServer.Start(HttpStatusCode.OK, "<html>Router</html>"u8.ToArray());
         await using var otherLogin = FakeServer.Start(HttpStatusCode.Unauthorized, "{\"error\":\"login\"}"u8.ToArray());
         await using var huge = FakeServer.Start(HttpStatusCode.OK, Encoding.ASCII.GetBytes("{\"Status\":{\"DeviceName\":\"" + new string('x', ShellyApi.MaxResponseBytes) + "\"}}"));
-        var search = NewSearch(out _);
+        using var search = NewSearch(out _);
 
         var (found, updates) = await SearchAsync(search, [At(10, notFound.Port), At(11, notJson.Port), At(12, otherLogin.Port), At(13, huge.Port)]);
 
@@ -228,7 +228,7 @@ public sealed class DeviceSearchTests
     {
         await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay) { NoAnswer = true };
         tasmota.Start();
-        var search = NewSearch(out var time);
+        using var search = NewSearch(out var time);
 
         var searching = SearchAsync(search, [At(10, tasmota.Port)]);
         await BoardTestRig.WaitUntilAsync(() => time.Waits(DeviceSearch.RequestTimeout));
@@ -247,7 +247,7 @@ public sealed class DeviceSearchTests
     {
         await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay) { NoAnswer = true };
         tasmota.Start();
-        var search = NewSearch(out var time);
+        using var search = NewSearch(out var time);
         using var stop = new CancellationTokenSource();
         List<SearchUpdate> updates = [];
 
@@ -277,7 +277,7 @@ public sealed class DeviceSearchTests
     [Fact]
     public void Should_GuessTheNetwork_FromThePhone_ThenTheBoards_ThenTheDefault()
     {
-        OwnAddress[] docker = [new(IPAddress.Parse("172.17.0.2"), 16)];
+        OwnAddress[] docker = [new(IPAddress.Parse("172.17.0.2"), 16, IPAddress.Parse("172.17.0.1"))];
         string[] boards = ["192.168.50.20", "garage.local", "10.1.2.3", "192.168.50.21", "8.8.8.8"];
 
         Assert.Equal((new SearchNetwork(192, 168, 0), SearchNetworkSource.Phone), SearchNetwork.Guess(IPAddress.Parse("::ffff:192.168.0.34"), boards, docker));
@@ -296,6 +296,31 @@ public sealed class DeviceSearchTests
             text => Assert.Null(SearchNetwork.Parse(text)));
     }
 
+    // The phone's network: searched at once from a phone off the machine's own networks (on Docker's bridge network, a
+    // phone on the home network); only prefilled, for the person to check, from a phone on one of the machine's own
+    // networks (with host networking the home network; behind a proxy container, Docker's); never the machine itself or
+    // a gateway of its networks, as a request Docker passed on looks.
+    [Fact]
+    public void Should_GuessThePhonesNetwork_AtOnce_OrToCheck_OrNotAtAll()
+    {
+        string[] boards = ["10.1.2.3"];
+        var boardsGuess = (new SearchNetwork(10, 1, 2), SearchNetworkSource.Boards);
+
+        // In Docker, on the bridge network.
+        OwnAddress[] bridge = [new(IPAddress.Parse("172.18.0.2"), 16, IPAddress.Parse("172.18.0.1"))];
+        Assert.Equal((new SearchNetwork(192, 168, 1), SearchNetworkSource.Phone), SearchNetwork.Guess(IPAddress.Parse("192.168.1.34"), boards, bridge));
+        Assert.Equal((new SearchNetwork(172, 18, 0), SearchNetworkSource.PhoneOnOwnNetwork), SearchNetwork.Guess(IPAddress.Parse("172.18.0.5"), boards, bridge));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("172.18.0.1"), boards, bridge));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("::ffff:172.18.0.2"), boards, bridge));
+
+        // With host networking: the home network with its router, and docker0 (172.17.0.1/16, no gateway).
+        OwnAddress[] host = [new(IPAddress.Parse("192.168.1.10"), 24, IPAddress.Parse("192.168.1.1")), new(IPAddress.Parse("172.17.0.1"), 16)];
+        Assert.Equal((new SearchNetwork(192, 168, 1), SearchNetworkSource.PhoneOnOwnNetwork), SearchNetwork.Guess(IPAddress.Parse("192.168.1.34"), boards, host));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("192.168.1.1"), boards, host));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("192.168.1.10"), boards, host));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("172.17.0.1"), boards, host));
+    }
+
     // The boards saved by host name are skipped and shown as already added by what their names resolve to: an address
     // as it is, a name as it resolves (IPv4 only), a name that never resolves only until the time is up, then nothing,
     // and one that fails nothing.
@@ -304,7 +329,7 @@ public sealed class DeviceSearchTests
     {
         var time = new ManualTimeProvider();
         var never = new TaskCompletionSource<IPAddress[]>();
-        var search = new DeviceSearch(time, NullLogger<DeviceSearch>.Instance, (name, _) => name switch
+        using var search = new DeviceSearch(time, NullLogger<DeviceSearch>.Instance, (name, _) => name switch
         {
             "plug-garage.lan" => Task.FromResult(new[] { IPAddress.Parse("192.168.1.23"), IPAddress.Parse("fe80::1") }),
             "never.lan" => never.Task,
@@ -324,6 +349,52 @@ public sealed class DeviceSearchTests
         var addresses = DeviceSearch.Addresses(new SearchNetwork(192, 168, 1), hosts.Values.SelectMany(a => a));
         Assert.DoesNotContain(addresses, a => a.Address.ToString() is "192.168.1.23" or "192.168.1.50");
         Assert.Equal(252, addresses.Count);
+    }
+
+    // A lookup that throws at once, instead of failing its task, is a name that didn't resolve: the others keep theirs.
+    [Fact]
+    public async Task Should_SkipAName_WhoseLookupThrowsAtOnce()
+    {
+        using var search = new DeviceSearch(new ManualTimeProvider(), NullLogger<DeviceSearch>.Instance, (name, _) => name == "plug.lan"
+            ? Task.FromResult(new[] { IPAddress.Parse("192.168.1.23") })
+            : throw new ArgumentException("Not a name."));
+
+        var hosts = await search.ResolveAsync(["bad name", "plug.lan"], Cancel);
+
+        Assert.Empty(hosts["bad name"]);
+        Assert.Equal([IPAddress.Parse("192.168.1.23")], hosts["plug.lan"]);
+    }
+
+    // The limit of 32 addresses at a time is one for every search together: with 32 being asked by one search, another
+    // search's address waits for a turn (and one stopped while it waits takes none), and goes once a turn is free.
+    [Fact]
+    public async Task Should_ShareTheLimit_AmongSearchesAtOnce()
+    {
+        await using var silent = new TasmotaSimulator(TasmotaModels.OneRelay) { NoAnswer = true };
+        silent.Start();
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay);
+        tasmota.Start();
+        using var search = NewSearch(out var time);
+        List<SearchAddress> many = [.. Enumerable.Range(1, DeviceSearch.MaxAtOnce).Select(host => At(host, silent.Port))];
+
+        var first = SearchAsync(search, many);
+        await BoardTestRig.WaitUntilAsync(() => search.Asking == DeviceSearch.MaxAtOnce && time.PendingTimers == DeviceSearch.MaxAtOnce);
+        var second = SearchAsync(search, [At(100, tasmota.Port)]);
+        using var stop = new CancellationTokenSource();
+        var third = search.SearchAsync([At(101, tasmota.Port)], _ => { }, stop.Token);
+        await BoardTestRig.WaitUntilAsync(() => search.Waiting == 2);
+        Assert.Equal(0, tasmota.RequestCount);
+        Assert.Equal(DeviceSearch.MaxAtOnce, time.PendingTimers);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => third);
+        Assert.Equal(1, search.Waiting);
+        time.Advance(DeviceSearch.RequestTimeout);
+        var (found, _) = await second;
+        await first;
+
+        Assert.Equal(TasmotaModels.OneRelay, Assert.Single(found).Probe.Model);
+        Assert.Equal((0, 0), (search.Asking, search.Waiting));
     }
 
     // A device's name as the app keeps it: no control or format characters (U+202E turns the text around), trimmed,

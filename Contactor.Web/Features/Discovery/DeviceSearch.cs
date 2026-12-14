@@ -37,14 +37,15 @@ public sealed record SearchUpdate(int Asked, int Total, FoundDevice? Found);
 
 /// <summary>
 /// "Find devices on the network": asks each address of one /24 whether a Tasmota or a Shelly Gen2+ device answers
-/// (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time, each
-/// request timing out after <see cref="RequestTimeout"/> on the app's <see cref="TimeProvider"/>. Only reads, never a
-/// password, never anything that switches a relay or changes a setting. Asks Tasmota first; Shelly only when something
+/// (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for
+/// every search together (it is one for the app), each request timing out after <see cref="RequestTimeout"/> on the
+/// app's <see cref="TimeProvider"/>. Only reads, never a password, never anything that switches a relay or changes a
+/// setting. Asks Tasmota first; Shelly only when something
 /// answered that isn't Tasmota, as an address where nothing answers has no web server at all.
 /// </summary>
-public sealed partial class DeviceSearch
+public sealed partial class DeviceSearch : IDisposable
 {
-    /// <summary>How many addresses are asked at the same time.</summary>
+    /// <summary>How many addresses are asked at the same time, by every search together.</summary>
     public const int MaxAtOnce = 32;
 
     /// <summary>How long one request may take: a device on the local network answers well within it.</summary>
@@ -60,6 +61,10 @@ public sealed partial class DeviceSearch
     private readonly ILogger<DeviceSearch> _logger;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolve;
 
+    // The one limit for every search at once: two phones searching together still ask MaxAtOnce addresses at a time.
+    private readonly SemaphoreSlim _slots = new(MaxAtOnce, MaxAtOnce);
+    private int _waiting;
+
     public DeviceSearch(TimeProvider timeProvider, ILogger<DeviceSearch> logger)
         : this(timeProvider, logger, (host, token) => Dns.GetHostAddressesAsync(host, System.Net.Sockets.AddressFamily.InterNetwork, token))
     {
@@ -73,6 +78,12 @@ public sealed partial class DeviceSearch
         _logger = logger;
         _resolve = resolve;
     }
+
+    /// <summary>How many addresses are being asked now, by every search together; at most <see cref="MaxAtOnce"/>.</summary>
+    public int Asking => MaxAtOnce - _slots.CurrentCount;
+
+    /// <summary>How many addresses wait for their turn, while <see cref="MaxAtOnce"/> others are being asked.</summary>
+    public int Waiting => Volatile.Read(ref _waiting);
 
     /// <summary>
     /// The IPv4 addresses of each of <paramref name="hosts"/> (the boards' saved hosts): an address as it is, a host name
@@ -103,7 +114,7 @@ public sealed partial class DeviceSearch
 
         using var timer = new CancellationTokenSource(ResolveTimeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
-        var lookups = names.Select(name => (Name: name, Task: _resolve(name, linked.Token))).ToList();
+        var lookups = names.Select(name => (Name: name, Task: Lookup(name, linked.Token))).ToList();
         try
         {
             await Task.WhenAll(lookups.Select(l => l.Task)).WaitAsync(linked.Token).ConfigureAwait(false);
@@ -147,10 +158,40 @@ public sealed partial class DeviceSearch
             .Select(SearchAddress.At)];
     }
 
+    public void Dispose()
+    {
+        _slots.Dispose();
+    }
+
+    // A turn given back; when the app stops, the limit may be gone before a search's last request ends.
+    private void ReleaseSlot()
+    {
+        try
+        {
+            _slots.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    // One name's lookup; one that throws at once, instead of failing its task, is a name that didn't resolve.
+    private Task<IPAddress[]> Lookup(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return _resolve(name, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException<IPAddress[]>(ex);
+        }
+    }
+
     /// <summary>
-    /// Asks every address, <see cref="MaxAtOnce"/> at a time, and reports each address asked and each device found to
-    /// <paramref name="report"/>, one report at a time. Ends when every address is asked, or at once when
-    /// <paramref name="cancellationToken"/> is cancelled ("Stop", or the page closed): then throws
+    /// Asks every address, at most <see cref="MaxAtOnce"/> at a time together with every other search running, and
+    /// reports each address asked and each device found to <paramref name="report"/>, one report at a time. Ends when
+    /// every address is asked, or at once when <paramref name="cancellationToken"/> is cancelled ("Stop", or the page closed): then throws
     /// <see cref="OperationCanceledException"/>, and nothing more is reported.
     /// </summary>
     public async Task SearchAsync(IReadOnlyList<SearchAddress> addresses, Action<SearchUpdate> report, CancellationToken cancellationToken)
@@ -167,7 +208,27 @@ public sealed partial class DeviceSearch
             new ParallelOptions { MaxDegreeOfParallelism = MaxAtOnce, CancellationToken = cancellationToken },
             async (address, token) =>
             {
-                var device = await AskAsync(http, address, "", token).ConfigureAwait(false);
+                // A turn among every search's addresses; a search cancelled while it waits takes none.
+                Interlocked.Increment(ref _waiting);
+                try
+                {
+                    await _slots.WaitAsync(token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _waiting);
+                }
+
+                FoundDevice? device;
+                try
+                {
+                    device = await AskAsync(http, address, "", token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ReleaseSlot();
+                }
+
                 lock (reporting)
                 {
                     token.ThrowIfCancellationRequested();

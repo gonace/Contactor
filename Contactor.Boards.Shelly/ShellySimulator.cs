@@ -1559,7 +1559,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             methods.AddRange([ShellyApi.ScheduleList, ShellyApi.ScheduleUpdate]);
         }
 
-        methods.AddRange([ShellyApi.ListMethods, ShellyApi.GetStatus, ShellyApi.GetDeviceInfo]);
+        methods.AddRange([ShellyApi.SysGetConfig, ShellyApi.ListMethods, ShellyApi.GetStatus, ShellyApi.GetDeviceInfo]);
         return Result(
             rpc,
             writer =>

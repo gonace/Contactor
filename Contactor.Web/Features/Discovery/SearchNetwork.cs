@@ -9,8 +9,14 @@ namespace Contactor.Web.Features.Discovery;
 /// <summary>Where the network to search was taken from.</summary>
 public enum SearchNetworkSource
 {
-    /// <summary>The address of the phone or computer that opened the page.</summary>
+    /// <summary>The address of the phone or computer that opened the page: searched at once.</summary>
     Phone,
+
+    /// <summary>
+    /// The same, but on one of the machine's own networks: with host networking that is the home network, behind a
+    /// proxy container it is Docker's. Not searched at once: the person checks the field, prefilled with it.
+    /// </summary>
+    PhoneOnOwnNetwork,
 
     /// <summary>The addresses of the boards already saved.</summary>
     Boards,
@@ -19,9 +25,24 @@ public enum SearchNetworkSource
     Default,
 }
 
-/// <summary>A network address of the machine the app runs on, with its prefix length (e.g. Docker's 172.17.0.2/16).</summary>
-public sealed record OwnAddress(IPAddress Address, int PrefixLength)
+/// <summary>
+/// A network address of the machine the app runs on, with its prefix length and its network's gateway, when it has one
+/// (e.g. Docker's 172.17.0.2/16, gateway 172.17.0.1).
+/// </summary>
+public sealed record OwnAddress(IPAddress Address, int PrefixLength, IPAddress? Gateway = null)
 {
+    /// <summary>
+    /// Whether <paramref name="address"/> is this address itself or its network's gateway: what a request looks like that
+    /// the machine itself, or Docker for it, passed on (through the host's port, Docker's proxy sends it from the
+    /// gateway).
+    /// </summary>
+    public bool IsSelfOrGateway(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return SearchNetwork.ToIPv4(address) is { } ipv4
+            && (ipv4.Equals(Address) || (Gateway is not null && ipv4.Equals(SearchNetwork.ToIPv4(Gateway))));
+    }
+
     /// <summary>Whether <paramref name="address"/> is on this address's network.</summary>
     public bool Contains(IPAddress address)
     {
@@ -38,9 +59,10 @@ public sealed record OwnAddress(IPAddress Address, int PrefixLength)
     }
 
     /// <summary>
-    /// The IPv4 addresses of this machine's network interfaces that are up, loopback left out. In the image, the app runs
-    /// in Docker on the bridge network: these are Docker's (e.g. 172.17.0.2/16) and say nothing about the home network.
-    /// Empty when they can't be read.
+    /// The IPv4 addresses of this machine's network interfaces that are up, loopback left out, each with its interface's
+    /// IPv4 gateway on its network, if any. In the image, the app runs in Docker on the bridge network: these are
+    /// Docker's (e.g. 172.17.0.2/16, gateway 172.17.0.1) and say nothing about the home network. Empty when they can't be
+    /// read.
     /// </summary>
     public static IReadOnlyList<OwnAddress> Read()
     {
@@ -48,9 +70,21 @@ public sealed record OwnAddress(IPAddress Address, int PrefixLength)
         {
             return [.. NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-                .Select(a => new OwnAddress(a.Address, a.PrefixLength))];
+                .SelectMany(n =>
+                {
+                    var properties = n.GetIPProperties();
+                    var gateways = properties.GatewayAddresses
+                        .Select(g => g.Address)
+                        .Where(g => g.AddressFamily == AddressFamily.InterNetwork && !g.Equals(IPAddress.Any))
+                        .ToList();
+                    return properties.UnicastAddresses
+                        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+                        .Select(a =>
+                        {
+                            var own = new OwnAddress(a.Address, a.PrefixLength);
+                            return own with { Gateway = gateways.FirstOrDefault(own.Contains) };
+                        });
+                })];
         }
         catch (NetworkInformationException)
         {
@@ -145,18 +179,21 @@ public sealed record SearchNetwork(byte First, byte Second, byte Third)
 
     /// <summary>
     /// The network to search, in this order: (1) the phone's: the address the page was opened from, when it may be
-    /// searched and isn't on one of the machine's own networks (in Docker, a request through the host's port comes from
-    /// Docker's own network, and through a tunnel from loopback); (2) the one most of the saved boards are on, by their
-    /// IP addresses (the first board's on a tie); (3) none: the person checks the field, prefilled with
+    /// searched and isn't one of the machine's own addresses or the gateway of one of its networks (in Docker, a request
+    /// through the host's port comes from Docker's gateway, and through a tunnel from loopback). When that address is on
+    /// one of the machine's own networks, it is <see cref="SearchNetworkSource.PhoneOnOwnNetwork"/>, for the person to
+    /// check first: with host networking, or in development, that is the phone's network, but behind a proxy container
+    /// (nginx on the same compose network) it is Docker's. (2) The one most of the saved boards are on, by their IP
+    /// addresses (the first board's on a tie). (3) None: the person checks the field, prefilled with
     /// <see cref="Default"/>.
     /// </summary>
     public static (SearchNetwork Network, SearchNetworkSource Source) Guess(IPAddress? phone, IEnumerable<string?> boardHosts, IReadOnlyList<OwnAddress> own)
     {
         ArgumentNullException.ThrowIfNull(boardHosts);
         ArgumentNullException.ThrowIfNull(own);
-        if (phone is not null && Of(phone) is { } fromPhone && !own.Any(a => a.Contains(phone)))
+        if (phone is not null && Of(phone) is { } fromPhone && !own.Any(a => a.IsSelfOrGateway(phone)))
         {
-            return (fromPhone, SearchNetworkSource.Phone);
+            return (fromPhone, own.Any(a => a.Contains(phone)) ? SearchNetworkSource.PhoneOnOwnNetwork : SearchNetworkSource.Phone);
         }
 
         var fromBoards = boardHosts
