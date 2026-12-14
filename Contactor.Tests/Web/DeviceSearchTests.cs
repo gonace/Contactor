@@ -296,23 +296,29 @@ public sealed class DeviceSearchTests
             text => Assert.Null(SearchNetwork.Parse(text)));
     }
 
-    // The phone's address is left out only when it is the machine's own or a gateway of its networks, as a request
-    // Docker passed on looks; with host networking (or in development) the phone is on the machine's own network, and
-    // its network is the one searched.
+    // The phone's network: searched at once from a phone off the machine's own networks (on Docker's bridge network, a
+    // phone on the home network); only prefilled, for the person to check, from a phone on one of the machine's own
+    // networks (with host networking the home network; behind a proxy container, Docker's); never the machine itself or
+    // a gateway of its networks, as a request Docker passed on looks.
     [Fact]
-    public void Should_LeaveOutThePhone_OnlyWhenItIsTheMachineOrItsGateway()
+    public void Should_GuessThePhonesNetwork_AtOnce_OrToCheck_OrNotAtAll()
     {
         string[] boards = ["10.1.2.3"];
-        OwnAddress[] docker = [new(IPAddress.Parse("172.17.0.2"), 16, IPAddress.Parse("172.17.0.1"))];
-        OwnAddress[] host = [new(IPAddress.Parse("192.168.1.10"), 24, IPAddress.Parse("192.168.1.1")), .. docker];
         var boardsGuess = (new SearchNetwork(10, 1, 2), SearchNetworkSource.Boards);
 
-        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("172.17.0.1"), boards, docker));
-        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("::ffff:172.17.0.2"), boards, docker));
-        Assert.Equal((new SearchNetwork(172, 17, 0), SearchNetworkSource.Phone), SearchNetwork.Guess(IPAddress.Parse("172.17.0.5"), boards, docker));
-        Assert.Equal((new SearchNetwork(192, 168, 1), SearchNetworkSource.Phone), SearchNetwork.Guess(IPAddress.Parse("192.168.1.34"), boards, host));
+        // In Docker, on the bridge network.
+        OwnAddress[] bridge = [new(IPAddress.Parse("172.18.0.2"), 16, IPAddress.Parse("172.18.0.1"))];
+        Assert.Equal((new SearchNetwork(192, 168, 1), SearchNetworkSource.Phone), SearchNetwork.Guess(IPAddress.Parse("192.168.1.34"), boards, bridge));
+        Assert.Equal((new SearchNetwork(172, 18, 0), SearchNetworkSource.PhoneOnOwnNetwork), SearchNetwork.Guess(IPAddress.Parse("172.18.0.5"), boards, bridge));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("172.18.0.1"), boards, bridge));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("::ffff:172.18.0.2"), boards, bridge));
+
+        // With host networking: the home network with its router, and docker0 (172.17.0.1/16, no gateway).
+        OwnAddress[] host = [new(IPAddress.Parse("192.168.1.10"), 24, IPAddress.Parse("192.168.1.1")), new(IPAddress.Parse("172.17.0.1"), 16)];
+        Assert.Equal((new SearchNetwork(192, 168, 1), SearchNetworkSource.PhoneOnOwnNetwork), SearchNetwork.Guess(IPAddress.Parse("192.168.1.34"), boards, host));
         Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("192.168.1.1"), boards, host));
         Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("192.168.1.10"), boards, host));
+        Assert.Equal(boardsGuess, SearchNetwork.Guess(IPAddress.Parse("172.17.0.1"), boards, host));
     }
 
     // The boards saved by host name are skipped and shown as already added by what their names resolve to: an address

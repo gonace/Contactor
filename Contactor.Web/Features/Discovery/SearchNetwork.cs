@@ -9,8 +9,14 @@ namespace Contactor.Web.Features.Discovery;
 /// <summary>Where the network to search was taken from.</summary>
 public enum SearchNetworkSource
 {
-    /// <summary>The address of the phone or computer that opened the page.</summary>
+    /// <summary>The address of the phone or computer that opened the page: searched at once.</summary>
     Phone,
+
+    /// <summary>
+    /// The same, but on one of the machine's own networks: with host networking that is the home network, behind a
+    /// proxy container it is Docker's. Not searched at once: the person checks the field, prefilled with it.
+    /// </summary>
+    PhoneOnOwnNetwork,
 
     /// <summary>The addresses of the boards already saved.</summary>
     Boards,
@@ -174,10 +180,12 @@ public sealed record SearchNetwork(byte First, byte Second, byte Third)
     /// <summary>
     /// The network to search, in this order: (1) the phone's: the address the page was opened from, when it may be
     /// searched and isn't one of the machine's own addresses or the gateway of one of its networks (in Docker, a request
-    /// through the host's port comes from Docker's gateway, and through a tunnel from loopback; with host networking, or
-    /// in development, the phone's own address comes through, also on the machine's own network); (2) the one most of
-    /// the saved boards are on, by their IP addresses (the first board's on a tie); (3) none: the person checks the
-    /// field, prefilled with <see cref="Default"/>.
+    /// through the host's port comes from Docker's gateway, and through a tunnel from loopback). When that address is on
+    /// one of the machine's own networks, it is <see cref="SearchNetworkSource.PhoneOnOwnNetwork"/>, for the person to
+    /// check first: with host networking, or in development, that is the phone's network, but behind a proxy container
+    /// (nginx on the same compose network) it is Docker's. (2) The one most of the saved boards are on, by their IP
+    /// addresses (the first board's on a tie). (3) None: the person checks the field, prefilled with
+    /// <see cref="Default"/>.
     /// </summary>
     public static (SearchNetwork Network, SearchNetworkSource Source) Guess(IPAddress? phone, IEnumerable<string?> boardHosts, IReadOnlyList<OwnAddress> own)
     {
@@ -185,7 +193,7 @@ public sealed record SearchNetwork(byte First, byte Second, byte Third)
         ArgumentNullException.ThrowIfNull(own);
         if (phone is not null && Of(phone) is { } fromPhone && !own.Any(a => a.IsSelfOrGateway(phone)))
         {
-            return (fromPhone, SearchNetworkSource.Phone);
+            return (fromPhone, own.Any(a => a.Contains(phone)) ? SearchNetworkSource.PhoneOnOwnNetwork : SearchNetworkSource.Phone);
         }
 
         var fromBoards = boardHosts
