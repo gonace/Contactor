@@ -13,6 +13,11 @@ public sealed class ActiveBoard : IAsyncDisposable
     private readonly BoardAddressLimit _limit;
     private int _disposed;
 
+    // Counts a person's saves of the address or login (BoardAddressHandler), so a row read before one never replaces it
+    // (UseSavedUnlessChanged).
+    private readonly Lock _savedLock = new();
+    private int _saves;
+
     private ActiveBoard(
         BoardModel model,
         int boardId,
@@ -115,6 +120,58 @@ public sealed class ActiveBoard : IAsyncDisposable
     {
         SetEndpoint(endpoint ?? Connection.DefaultEndpoint);
         Connection.SetLogin(LoginFor(login));
+    }
+
+    /// <summary>How many times a person's save changed the address or login (<see cref="SaveEndpoint"/>,
+    /// <see cref="SaveLogin"/>).</summary>
+    internal int Saves
+    {
+        get
+        {
+            lock (_savedLock)
+            {
+                return _saves;
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="UseSaved"/> with the address and login read from the board's row, unless a person saved another since
+    /// <paramref name="saves"/> (<see cref="Saves"/> before the row was read): that row was read before the save, and
+    /// would put back the address or login the save replaced. False when it was left as it is: read the row again.
+    /// </summary>
+    internal bool UseSavedUnlessChanged(int saves, BoardEndpoint? endpoint, BoardLogin? login)
+    {
+        lock (_savedLock)
+        {
+            if (_saves != saves)
+            {
+                return false;
+            }
+
+            UseSaved(endpoint, login);
+            return true;
+        }
+    }
+
+    /// <summary>The address a person saved on the board's row, used at once.</summary>
+    internal void SaveEndpoint(BoardEndpoint endpoint)
+    {
+        lock (_savedLock)
+        {
+            _saves++;
+            SetEndpoint(endpoint);
+        }
+    }
+
+    /// <summary>The login a person saved on the board's row, used at once.</summary>
+    internal void SaveLogin(BoardLogin login)
+    {
+        lock (_savedLock)
+        {
+            _saves++;
+            Connection.SetLogin(login);
+        }
     }
 
     /// <summary>

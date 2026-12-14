@@ -302,7 +302,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         ArgumentNullException.ThrowIfNull(endpoint);
         var active = Active ?? throw new InvalidOperationException(NotChosen);
         var before = active.Connection.Endpoint;
-        active.SetEndpoint(endpoint);
+        active.SaveEndpoint(endpoint);
         var moved = active.Connection.Endpoint != before;
         if (moved)
         {
@@ -314,7 +314,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     /// <summary>Throws <see cref="InvalidOperationException"/> before a model is chosen: it has no login to change.</summary>
     public void SetLogin(BoardLogin login)
     {
-        (Active ?? throw new InvalidOperationException(NotChosen)).Connection.SetLogin(login);
+        (Active ?? throw new InvalidOperationException(NotChosen)).SaveLogin(login);
     }
 
     /// <summary>A person's "Check again". Nothing happens before a model is chosen, or while the board is connected.</summary>
@@ -356,14 +356,31 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     private async Task ApplySavedAsync(ActiveBoard active, CancellationToken cancellationToken)
     {
-        Board? row;
-        await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken))
+        // A person's save while the row is read (e.g. a device found on the network, saved right after it was added)
+        // is newer than what was read, so the row is read again: a save is in the database before it is counted, so the
+        // next read holds it, and whatever else changed on the row (e.g. through the model replaced) comes with it. Saves
+        // come only from a person's presses; the reads are bounded all the same.
+        for (var read = 0; read < MaxSavedReads; read++)
         {
-            row = await db.Boards.AsNoTracking().SingleOrDefaultAsync(b => b.Id == BoardId, cancellationToken);
+            var saves = active.Saves;
+            Board? row;
+            await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken))
+            {
+                row = await db.Boards.AsNoTracking().SingleOrDefaultAsync(b => b.Id == BoardId, cancellationToken);
+            }
+
+            if (active.UseSavedUnlessChanged(saves, BoardSetup.SavedEndpoint(row), BoardSetup.SavedLogin(row)))
+            {
+                return;
+            }
         }
 
-        active.UseSaved(BoardSetup.SavedEndpoint(row), BoardSetup.SavedLogin(row));
+        // Saved again on every read: the connection keeps what those saves set.
+        LogSavedReadsGaveUp(BoardId, MaxSavedReads);
     }
+
+    /// <summary>How many times the saved address and login are read while a person's saves keep coming in between.</summary>
+    internal const int MaxSavedReads = 10;
 
     /// <summary>
     /// Takes a watch of this board (<see cref="IBoardWatcher.Watch"/>), ended when the board is disposed, before its
@@ -717,6 +734,9 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Relay board {BoardId}'s saved address and login changed during each of {Reads} reads; it keeps the ones saved last")]
+    private partial void LogSavedReadsGaveUp(int boardId, int reads);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Relay board {BoardId} is now the {Chosen} (before: {Before})")]
     private partial void LogReplaced(int boardId, string chosen, string before);
