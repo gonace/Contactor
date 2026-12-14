@@ -13,7 +13,7 @@ namespace Contactor.Boards.Shelly;
 /// <summary>
 /// A fake Shelly Gen2+ device on a local TCP port: a small HTTP/1.1 server with <c>POST /rpc</c> as the docs describe
 /// it ("RPC Channels", "RPC Protocol"), answering <c>Shelly.GetDeviceInfo</c>, <c>Shelly.GetStatus</c>,
-/// <c>Switch.Set</c>, and <c>Switch.GetConfig</c> and <c>Switch.SetConfig</c> for each switch's <c>initial_state</c>,
+/// <c>Switch.Set</c>, <c>Sys.GetConfig</c> (the device's name), and <c>Switch.GetConfig</c> and <c>Switch.SetConfig</c> for each switch's <c>initial_state</c>,
 /// with 1 to 4 switches, and one request per connection. Every change of a switch's settings grows <c>sys.cfg_rev</c>,
 /// as "Sys" says; a setting set to what it was doesn't. It holds each switch's <c>auto_on</c>, <c>auto_off</c>, <c>in_mode</c> and
 /// <c>in_locked</c> (its inputs never switch its relays, so <c>in_mode</c> is "detached" at start), and schedule jobs, with
@@ -161,6 +161,12 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
 
     /// <summary>The device profile, e.g. "switch" or "cover"; null (the default) for a device with one profile.</summary>
     public string? Profile { get; set; }
+
+    /// <summary>
+    /// The device's own name, <c>Sys.GetConfig</c>'s <c>device.name</c> ("Name of the device"): null by default, as in
+    /// the docs' example, until it is set "at the device".
+    /// </summary>
+    public string? DeviceName { get; set; }
 
     /// <summary>When true, new connections are closed at once, as if the device were unreachable.</summary>
     public bool RejectConnections { get; set; }
@@ -1058,6 +1064,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         {
             ShellyApi.GetDeviceInfo => Result(rpc, WriteDeviceInfo, ShellyTraceText.DeviceInfo(new ShellyDeviceInfo(_deviceId, Model.Id, Generation, Firmware, Profile))),
             ShellyApi.GetStatus => RespondStatus(rpc),
+            ShellyApi.SysGetConfig => Result(rpc, WriteSysConfig, "Sys.GetConfig: the device's name"),
             ShellyApi.SwitchSet => SetSwitch(rpc, relay, on),
             ShellyApi.SwitchGetConfig => GetConfig(rpc, relay),
             ShellyApi.SwitchSetConfig => SetConfig(rpc, relay, initialState, autoOn, autoOff, inputMode),
@@ -1220,6 +1227,60 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         {
             writer.WriteNull("auth_domain");
         }
+    }
+
+    // "Sys.GetConfig": the members of the docs' example, in its order ("Sys", Sys.GetConfig example), with the device's
+    // own name, mac, firmware and profile, and its cfg_rev.
+    private void WriteSysConfig(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject("device");
+        if (DeviceName is { } name)
+        {
+            writer.WriteString("name", name);
+        }
+        else
+        {
+            writer.WriteNull("name");
+        }
+
+        writer.WriteString("mac", "0A1B2C3D4E5F");
+        writer.WriteString("fw_id", $"20260101-000000/{Firmware}-sim");
+        writer.WriteBoolean("eco_mode", false);
+        if (Profile is not null)
+        {
+            writer.WriteString("profile", Profile);
+        }
+
+        writer.WriteBoolean("discoverable", false);
+        writer.WriteBoolean("tls_check_cert_validity_time", true);
+        writer.WriteBoolean("enhanced_security", false);
+        writer.WriteEndObject();
+        writer.WriteStartObject("location");
+        writer.WriteString("tz", "Europe/Sofia");
+        writer.WriteNumber("lat", 42.6534);
+        writer.WriteNumber("lon", 23.31119);
+        writer.WriteEndObject();
+        writer.WriteStartObject("debug");
+        writer.WriteStartObject("mqtt");
+        writer.WriteBoolean("enable", false);
+        writer.WriteEndObject();
+        writer.WriteStartObject("websocket");
+        writer.WriteBoolean("enable", false);
+        writer.WriteEndObject();
+        writer.WriteStartObject("udp");
+        writer.WriteNull("addr");
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+        writer.WriteStartObject("ui_data");
+        writer.WriteEndObject();
+        writer.WriteStartObject("rpc_udp");
+        writer.WriteNull("dst_addr");
+        writer.WriteNull("listen_port");
+        writer.WriteEndObject();
+        writer.WriteStartObject("sntp");
+        writer.WriteString("server", "time.google.com");
+        writer.WriteEndObject();
+        writer.WriteNumber("cfg_rev", ConfigRevision);
     }
 
     private byte[] RespondStatus(ShellyRequest rpc)

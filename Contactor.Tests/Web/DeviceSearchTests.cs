@@ -19,15 +19,16 @@ public sealed class DeviceSearchTests
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
-    // A Tasmota with its own name and two relays, and a Shelly with one: each found with its model, the Tasmota with its
-    // name, the Shelly with its device id; and only the reads were sent: Status and State, Shelly.GetDeviceInfo and
-    // Shelly.GetStatus (the Shelly also got the Tasmota's GET /cm, which it doesn't have), never a password.
+    // A Tasmota with its own name and two relays, and a Shelly with one: each found with its model and its own name, the
+    // Shelly also with its device id; and only the reads were sent: Status and State, Shelly.GetDeviceInfo,
+    // Shelly.GetStatus and Sys.GetConfig (the Shelly also got the Tasmota's GET /cm, which it doesn't have), never a
+    // password.
     [Fact]
     public async Task Should_FindATasmotaAndAShelly_WithOnlyTheirReads()
     {
         await using var tasmota = new TasmotaSimulator(TasmotaModels.TwoRelays) { DeviceName = "Kitchen plug" };
         tasmota.Start();
-        await using var shelly = new ShellySimulator(ShellyModels.OneRelay);
+        await using var shelly = new ShellySimulator(ShellyModels.OneRelay) { DeviceName = " Garage\u202E heater " };
         shelly.Start();
         var search = NewSearch(out _);
 
@@ -38,13 +39,13 @@ public sealed class DeviceSearchTests
         Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, TasmotaModels.TwoRelays, "Kitchen plug"), plug.Probe);
         Assert.Equal(IPAddress.Parse("192.168.1.10"), plug.Where.Address);
         var switchBox = Assert.Single(found, d => d.Make == DeviceMake.Shelly);
-        Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, ShellyModels.OneRelay, Id: shelly.DeviceId), switchBox.Probe);
+        Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, ShellyModels.OneRelay, "Garage heater", shelly.DeviceId), switchBox.Probe);
         Assert.False(switchBox.NeedsPassword);
         Assert.Equal([1, 2], updates.Select(u => u.Asked).Order());
         Assert.All(updates, u => Assert.Equal(2, u.Total));
 
         Assert.Equal([TasmotaApi.StatusCommand, TasmotaApi.State], tasmota.Received);
-        Assert.Equal(["?", ShellyApi.GetDeviceInfo, ShellyApi.GetStatus], shelly.Received);
+        Assert.Equal(["?", ShellyApi.GetDeviceInfo, ShellyApi.GetStatus, ShellyApi.SysGetConfig], shelly.Received);
         Assert.Equal(0, shelly.ChallengeCount);
         Assert.Equal((byte)0, tasmota.Relays);
     }
@@ -133,6 +134,70 @@ public sealed class DeviceSearchTests
         Assert.Equal("shellypro4pm-f008d1d8b8b8", ShellyJson.ReadDeviceInfo(document.RootElement).Id);
         using var none = System.Text.Json.JsonDocument.Parse("{\"id\":\"x\",\"auth_en\":false}");
         Assert.False(ShellyJson.ReadAuthEnabled(none.RootElement));
+    }
+
+    // The docs' own Sys.GetConfig answer ("Sys", the Sys.GetConfig example), byte for byte: a device without a name of its
+    // own ("name": null), which keeps its model's name. The simulator answers the same members in the same order.
+    [Fact]
+    public async Task Should_ReadAShellysName_FromSysGetConfig_AsTheDocsShowIt()
+    {
+        const string docs = """
+            {
+              "device": {
+                "name": null,
+                "mac": "A8032AB636EC",
+                "fw_id": "20220527-091739/0.10.2-beta4-gecc3a61",
+                "eco_mode": false,
+                "profile": "cover",
+                "discoverable": false,
+                "tls_check_cert_validity_time": true,
+                "enhanced_security": false
+              },
+              "location": {
+                "tz": "Europe/Sofia",
+                "lat": 42.6534,
+                "lon": 23.31119
+              },
+              "debug": {
+                "mqtt": {
+                  "enable": false
+                },
+                "websocket": {
+                  "enable": false
+                },
+                "udp": {
+                  "addr": null
+                }
+              },
+              "ui_data": {},
+              "rpc_udp": {
+                "dst_addr": null,
+                "listen_port": null
+              },
+              "sntp": {
+                "server": "time.google.com"
+              },
+              "cfg_rev": 10
+            }
+            """;
+        using var document = System.Text.Json.JsonDocument.Parse(docs);
+        Assert.Null(ShellyJson.ReadDeviceName(document.RootElement));
+        using var named = System.Text.Json.JsonDocument.Parse(docs.Replace("\"name\": null", "\"name\": \"Workshop fans\"", StringComparison.Ordinal));
+        Assert.Equal("Workshop fans", ShellyJson.ReadDeviceName(named.RootElement));
+        using var odd = System.Text.Json.JsonDocument.Parse("{\"device\":{\"name\":5}}");
+        Assert.Null(ShellyJson.ReadDeviceName(odd.RootElement));
+
+        await using var shelly = new ShellySimulator(ShellyModels.OneRelay) { DeviceName = "Workshop fans" };
+        shelly.Start();
+        using var http = new HttpClient();
+        using var response = await http.PostAsync($"http://127.0.0.1:{shelly.Port}/rpc", new StringContent("{\"id\":1,\"method\":\"Sys.GetConfig\"}"), Cancel);
+        using var answer = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancel));
+        var result = answer.RootElement.GetProperty("result");
+        Assert.Equal(["device", "location", "debug", "ui_data", "rpc_udp", "sntp", "cfg_rev"], result.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(
+            ["name", "mac", "fw_id", "eco_mode", "discoverable", "tls_check_cert_validity_time", "enhanced_security"],
+            result.GetProperty("device").EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Workshop fans", ShellyJson.ReadDeviceName(result));
     }
 
     // An address where something answers that isn't a Tasmota or a Shelly: a web server with no such page (404), an

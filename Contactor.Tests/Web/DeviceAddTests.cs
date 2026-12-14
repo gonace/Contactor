@@ -1,5 +1,6 @@
 using System.Net;
 using Contactor.Boards;
+using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Discovery;
@@ -70,6 +71,38 @@ public sealed class DeviceAddTests
             [TasmotaApi.StatusCommand, TasmotaApi.StatusCommand + " (with password)", TasmotaApi.StatusCommand + " (with password)", TasmotaApi.State + " (with password)"],
             locked.Received.Take(4));
         Assert.All([first, second, locked], s => Assert.Equal((byte)0, s.Relays));
+    }
+
+    // Two Shelly devices: one with a password and a name of its own, which is read only on "Add", signed with the password
+    // typed (the search sent none), and one without a name, which keeps its model's name.
+    [Fact]
+    public async Task Should_NameAShelly_ByItsOwnName_ReadWithThePasswordTyped_OrByItsModel()
+    {
+        await using var locked = new ShellySimulator(ShellyModels.TwoRelays, "secret", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) { DeviceName = "Pump house" };
+        locked.Start();
+        await using var plain = new ShellySimulator(ShellyModels.OneRelay);
+        plain.Start();
+        await using var app = new TestWebApp();
+        var search = app.Services.GetRequiredService<DeviceSearch>();
+        var add = app.Services.GetRequiredService<DeviceAdd>();
+        List<FoundDevice> found = [];
+        await search.SearchAsync([At(10, locked.Port), At(11, plain.Port)], u => { if (u.Found is { } d) { found.Add(d); } }, Cancel);
+        found = [.. found.OrderBy(d => d.Where.Address.GetAddressBytes()[3])];
+        Assert.Equal([true, false], found.Select(d => d.NeedsPassword));
+        Assert.Null(found[0].Probe.Name);
+        Assert.DoesNotContain(locked.Received, r => r.EndsWith("(signed)", StringComparison.Ordinal));
+        Assert.DoesNotContain(ShellyApi.SysGetConfig, locked.Received);
+
+        var first = await add.AddAsync(found[0], "secret", John, Cancel);
+        var second = await add.AddAsync(found[1], null, John, Cancel);
+
+        Assert.Equal(DeviceAddOutcome.Added, first.Outcome);
+        Assert.Equal(("Pump house", ShellyModels.TwoRelays.Id), (first.Board!.Name, first.Board.Model!.Id));
+        Assert.Contains(ShellyApi.SysGetConfig + " (signed)", locked.Received);
+        Assert.Equal(DeviceAddOutcome.Added, second.Outcome);
+        Assert.Equal(ShellyModels.OneRelay.Name, second.Board!.Name);
+        Assert.Contains(ShellyApi.SysGetConfig, plain.Received);
+        Assert.All([locked, plain], s => Assert.Equal((byte)0, s.Relays));
     }
 
     // A device whose board can't be saved all the way (here its address is refused) leaves nothing: no row, no relays,

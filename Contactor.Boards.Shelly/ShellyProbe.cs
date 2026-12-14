@@ -4,11 +4,11 @@ using System.Net.Http.Headers;
 namespace Contactor.Boards.Shelly;
 
 /// <summary>
-/// "Find devices on the network": whether a Shelly Gen2+ device answers at one address, and what it is. Two reads only,
+/// "Find devices on the network": whether a Shelly Gen2+ device answers at one address, and what it is. Three reads only,
 /// each a <c>POST /rpc</c> frame as the client sends it: <c>Shelly.GetDeviceInfo</c>, which answers without a password
 /// ("Authentication"), for the device's id, generation, firmware, profile and whether it asks for a password
 /// (<c>auth_en</c>); then <c>Shelly.GetStatus</c> for its number of relays, its <c>switch:N</c> components, as the client
-/// counts them at every connect. Nothing that switches a relay or changes a setting. The same checks as the client's
+/// counts them at every connect; then <c>Sys.GetConfig</c> for its own name (<c>device.name</c>). Nothing that switches a relay or changes a setting. The same checks as the client's
 /// connect: a Gen1 device, one set up to drive a cover, or one with firmware older than
 /// <see cref="ShellyApi.MinFirmware"/> isn't one the app can use. Every answer is read up to
 /// <see cref="ShellyApi.MaxResponseBytes"/>, as the client reads it.
@@ -17,6 +17,7 @@ public static class ShellyProbe
 {
     private const int DeviceInfoId = 1;
     private const int StatusId = 2;
+    private const int ConfigId = 3;
 
     /// <summary>
     /// Asks <paramref name="target"/>. <paramref name="password"/> empty in the search, which then never sends a
@@ -108,12 +109,46 @@ public static class ShellyProbe
                 return DeviceProbe.NotThisMake;
             }
 
-            // Shelly.GetDeviceInfo has no name in the docs, only the device's id: the board gets its model's name.
-            return new DeviceProbe(DeviceProbeOutcome.Found, model, Id: info.Id);
+            var name = await ReadNameAsync(http, target, password, timeProvider, timeout, cancellationToken).ConfigureAwait(false);
+            return new DeviceProbe(DeviceProbeOutcome.Found, model, DeviceProbe.CleanName(name), info.Id);
         }
         catch (ShellyProtocolException)
         {
             return DeviceProbe.NotThisMake;
+        }
+    }
+
+    // The device's own name, Sys.GetConfig's device.name; null when it has none or it can't be read, and the board then
+    // gets its model's name. Sent without a password first; when the device asks for one and a person typed it, again
+    // with the digest of the device's own new challenge.
+    private static async Task<string?> ReadNameAsync(
+        HttpClient http,
+        BoardEndpoint target,
+        string password,
+        TimeProvider timeProvider,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var frame = ShellyJson.WriteRequest(ConfigId, ShellyApi.SysGetConfig);
+        var answer = await PostAsync(http, target, frame, null, timeProvider, timeout, cancellationToken).ConfigureAwait(false);
+        if (answer is { Status: HttpStatusCode.Unauthorized } && password.Length > 0 && ShellyDigest.ParseChallenge(answer.Challenges) is { } challenge)
+        {
+            var authorization = ShellyDigest.Authorization(challenge, password, 1, ShellyDigest.NewClientNonce());
+            answer = await PostAsync(http, target, frame, authorization, timeProvider, timeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (answer is not { Status: HttpStatusCode.OK, Body: { } body })
+        {
+            return null;
+        }
+
+        try
+        {
+            return ShellyJson.ReadFrame(body, ConfigId).Result is { } result ? ShellyJson.ReadDeviceName(result) : null;
+        }
+        catch (ShellyProtocolException)
+        {
+            return null;
         }
     }
 

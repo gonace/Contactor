@@ -28,6 +28,12 @@ public static class ShellyApi
     /// <summary>"returns the status of all the components of the device" ("Shelly").</summary>
     public const string GetStatus = "Shelly.GetStatus";
 
+    /// <summary>
+    /// "to obtain the component's configuration" ("Sys"): its <c>device.name</c>, "Name of the device". Read only by
+    /// "Find devices on the network"; needs the password when one is set ("Authentication").
+    /// </summary>
+    public const string SysGetConfig = "Sys.GetConfig";
+
     /// <summary>"sets the output of the Switch component to on or off": <c>{"id":n,"on":bool}</c> ("Switch").</summary>
     public const string SwitchSet = "Switch.Set";
 
