@@ -4,13 +4,15 @@ using System.Net.Http.Headers;
 namespace Contactor.Boards.Shelly;
 
 /// <summary>
-/// "Find devices on the network": whether a Shelly Gen2+ device answers at one address, and what it is. Three reads only,
-/// each a <c>POST /rpc</c> frame as the client sends it: <c>Shelly.GetDeviceInfo</c>, which answers without a password
-/// ("Authentication"), for the device's id, generation, firmware, profile and whether it asks for a password
-/// (<c>auth_en</c>); then <c>Shelly.GetStatus</c> for its number of relays, its <c>switch:N</c> components, as the client
-/// counts them at every connect; then <c>Sys.GetConfig</c> for its own name (<c>device.name</c>). Nothing that switches a relay or changes a setting. The same checks as the client's
-/// connect: a Gen1 device, one set up to drive a cover, or one with firmware older than
-/// <see cref="ShellyApi.MinFirmware"/> isn't one the app can use. Every answer is read up to
+/// "Find devices on the network": whether a Shelly Gen2+ device answers at one address, and what it is. Three reads
+/// only, each a <c>POST /rpc</c> frame as the client sends it: <c>Shelly.GetDeviceInfo</c>, which answers without a
+/// password ("Authentication"), for the device's id, generation, firmware, profile and whether it asks for a password
+/// (<c>auth_en</c>); then <c>Shelly.GetStatus</c> for its number of relays, its <c>switch:N</c> components, as the
+/// client counts them at every connect; then <c>Sys.GetConfig</c> for its own name (<c>device.name</c>). When a person
+/// adds a device that asks for a password, <c>Shelly.GetStatus</c> and <c>Sys.GetConfig</c> are each sent once more,
+/// signed with the password typed, after the device's 401: at most five requests then. Nothing that switches a relay or
+/// changes a setting. The same checks as the client's connect: a Gen1 device, one set up to drive a cover, or one with
+/// firmware older than <see cref="ShellyApi.MinFirmware"/> isn't one the app can use. Every answer is read up to
 /// <see cref="ShellyApi.MaxResponseBytes"/>, as the client reads it.
 /// </summary>
 public static class ShellyProbe

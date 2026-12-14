@@ -272,8 +272,9 @@ public sealed class ShellySimulatedBoardTests
         Assert.Equal("", await ReadAllAsync(stream));
     }
 
-    // "Shelly.ListMethods": "methods", the names of the methods allowed; the Schedule methods only on a device with
-    // schedules, whose status alone has schedule_rev ("present if schedules are enabled").
+    // "Shelly.ListMethods": "methods", the names of the methods allowed, Sys.GetConfig among them as on a real device;
+    // the Schedule methods only on a device with schedules, whose status alone has schedule_rev ("present if schedules
+    // are enabled").
     [Fact]
     public async Task Should_ListItsMethods_WithTheSchedulesOnlyWhenItHasThem()
     {
@@ -283,6 +284,7 @@ public sealed class ShellySimulatedBoardTests
         var with = ShellyJson.ReadMethods(Result(await PostAsync(device.Port, "{\"id\":1,\"method\":\"Shelly.ListMethods\"}"), 1));
         Assert.Contains(ShellyApi.ScheduleList, with);
         Assert.Contains(ShellyApi.ScheduleUpdate, with);
+        Assert.Contains(ShellyApi.SysGetConfig, with);
         Assert.Contains("schedule_rev", Body(await PostAsync(device.Port, "{\"id\":2,\"method\":\"Shelly.GetStatus\"}")), StringComparison.Ordinal);
 
         device.HasSchedules = false;
