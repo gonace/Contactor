@@ -80,6 +80,21 @@ public sealed partial class VisitorCopies : IAsyncDisposable
     /// <summary>The address everything of a copy listens on.</summary>
     public const string Host = "127.0.0.1";
 
+    /// <summary>The model of the two plugs every visitor's simulator starts with, for the app to find (Issue #681).</summary>
+    public const string PlugType = "tasmota-1";
+
+    /// <summary>The plug without a password.</summary>
+    public const string KitchenPlugName = "Kitchen plug";
+
+    /// <summary>The plug with a password, which the demo page shows: <see cref="HallwayPlugPassword"/>.</summary>
+    public const string HallwayPlugName = "Hallway plug";
+
+    /// <summary>
+    /// The Hallway plug's password: not a secret, as the demo's own simulated device, and shown on the demo page, but
+    /// still never logged, as any password.
+    /// </summary>
+    public const string HallwayPlugPassword = "demo";
+
     /// <summary>How many ids given to a page and not used yet are kept; the oldest goes first.</summary>
     public const int MaxKept = 1000;
 
@@ -507,9 +522,12 @@ public sealed partial class VisitorCopies : IAsyncDisposable
         var (appPort, simulatorPort) = (ports[0], ports[1]);
 
         // The copy's own board ports, which no other copy's app or simulator may use (Issue #606): its simulator opens
-        // boards only there, and its app saves and connects to no other address. The first is its VM201's.
+        // boards only there, and its app saves and connects to no other address. The first is its VM201's, the next two
+        // its Tasmota plugs', for the app to find on the network (Issue #681); the app never adds those itself.
         var block = _blocks.Take();
         var board = block.First.ToString(CultureInfo.InvariantCulture);
+        var kitchenPlug = (block.First + 1).ToString(CultureInfo.InvariantCulture);
+        var hallwayPlug = (block.First + 2).ToString(CultureInfo.InvariantCulture);
         var blockText = block.ToString();
         var app = new ProgramStart("app", visitor, _options.AppPath, appPort, new Dictionary<string, string>
         {
@@ -532,6 +550,13 @@ public sealed partial class VisitorCopies : IAsyncDisposable
             ["ASPNETCORE_ENVIRONMENT"] = _options.CopyEnvironment,
             ["Simulator__Boards__0__Type"] = "vm201",
             ["Simulator__Boards__0__Port"] = board,
+            ["Simulator__Boards__1__Type"] = PlugType,
+            ["Simulator__Boards__1__Port"] = kitchenPlug,
+            ["Simulator__Boards__1__Name"] = KitchenPlugName,
+            ["Simulator__Boards__2__Type"] = PlugType,
+            ["Simulator__Boards__2__Port"] = hallwayPlug,
+            ["Simulator__Boards__2__Name"] = HallwayPlugName,
+            ["Simulator__Boards__2__Password"] = HallwayPlugPassword,
             ["Simulator__MaxBoards"] = _options.MaxBoards.ToString(CultureInfo.InvariantCulture),
             ["Simulator__Ports"] = blockText,
             ["DOTNET_gcServer"] = "0",

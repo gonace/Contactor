@@ -813,6 +813,9 @@
   <data name="Discovery.None.Text" xml:space="preserve">
     <value>Contactor letade efter Tasmota- och Shelly-enheter på {0}.1 till {0}.254. Kontrollera att de är påslagna och i samma nätverk, eller sök i ett annat nätverk.</value>
   </data>
+  <data name="Discovery.None.TextPorts" xml:space="preserve">
+    <value>Contactor letade efter Tasmota- och Shelly-enheter på {0}, portarna {1} till {2}. Kontrollera att de är påslagna.</value>
+  </data>
   <data name="Discovery.None.Title" xml:space="preserve">
     <value>Inga nya enheter hittades</value>
   </data>
@@ -842,6 +845,9 @@
   </data>
   <data name="Discovery.Searching" xml:space="preserve">
     <value>Söker på {0}.1 till {0}.254</value>
+  </data>
+  <data name="Discovery.SearchingPorts" xml:space="preserve">
+    <value>Söker på {0}, portarna {1} till {2}</value>
   </data>
   <data name="Discovery.SetUp" xml:space="preserve">
     <value>Nästa: ställ in {0}</value>

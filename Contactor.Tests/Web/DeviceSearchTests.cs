@@ -4,8 +4,12 @@ using System.Text;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
+using Contactor.Demo;
+using Contactor.Simulator;
+using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Discovery;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Contactor.Tests.Web;
 
@@ -272,6 +276,51 @@ public sealed class DeviceSearchTests
         Assert.Equal(32, DeviceSearch.MaxAtOnce);
     }
 
+    // Where the app may use only one host's ports (Boards:OnlyHost and Boards:OnlyPorts, the public demo), the search asks
+    // that host at those ports and nothing else: no network, no other host, no port outside, never more than MaxPorts,
+    // and not the boards saved there. Without the limit, nothing.
+    [Fact]
+    public void Should_AskOnlyTheAllowedPorts_WhereTheAppMayUseOnlySome()
+    {
+        var limit = Limit("127.0.0.1", "10000-10020");
+
+        var addresses = DeviceSearch.LimitedAddresses(limit, [new BoardEndpoint("127.0.0.1", 10000), new BoardEndpoint("127.0.0.1", 10005), new BoardEndpoint("localhost", 10006)]);
+
+        Assert.Equal([.. Enumerable.Range(10001, 20).Where(p => p != 10005)], addresses.Select(a => a.Endpoint.Port));
+        Assert.All(addresses, a => Assert.Equal(("127.0.0.1", IPAddress.Loopback), (a.Endpoint.Host, a.Address)));
+        Assert.All(addresses, a => Assert.True(limit.Allows(a.Endpoint)));
+        Assert.Equal(DeviceSearch.MaxPorts, DeviceSearch.LimitedAddresses(Limit("127.0.0.1", "1-65535"), []).Count);
+        Assert.Empty(DeviceSearch.LimitedAddresses(BoardAddressLimit.None, []));
+        Assert.Empty(DeviceSearch.LimitedAddresses(Limit("not-an-address", "10000-10020"), []));
+    }
+
+    // The public demo (Issue #681): a visitor's simulator runs its VM201 and two Tasmota plugs, the Hallway plug with a
+    // password, in the visitor's block of ports. The search finds both plugs there, the Hallway plug as needing its
+    // password, and asks nothing outside the block: not the Tasmotas just before and after it (another visitor's).
+    [Fact]
+    public async Task Should_FindTheDemosPlugs_OnlyInTheVisitorsBlock()
+    {
+        var (first, before, after, simulator) = await DemoBlockAsync();
+        await using var boards = simulator;
+        await using var otherBefore = before;
+        await using var otherAfter = after;
+        var limit = Limit(VisitorCopies.Host, $"{first}-{first + 2}");
+        using var search = NewSearch(out _);
+
+        var (found, _) = await SearchAsync(search, DeviceSearch.LimitedAddresses(limit, [new BoardEndpoint(VisitorCopies.Host, first)]));
+
+        Assert.Equal(
+            [(first + 1, DeviceProbeOutcome.Found, VisitorCopies.KitchenPlugName), (first + 2, DeviceProbeOutcome.PasswordNeeded, null)],
+            found.OrderBy(d => d.Where.Endpoint.Port).Select(d => (d.Where.Endpoint.Port, d.Probe.Outcome, d.Probe.Name)));
+        Assert.Same(TasmotaModels.OneRelay, found.Single(d => d.Where.Endpoint.Port == first + 1).Probe.Model);
+        Assert.True(found.Single(d => d.Where.Endpoint.Port == first + 2).NeedsPassword);
+        Assert.Empty(otherBefore.Received);
+        Assert.Empty(otherAfter.Received);
+        var plugs = boards.Boards.Where(b => b.Board is TasmotaSimulator).Select(b => (TasmotaSimulator)b.Board).OrderBy(b => b.Port).ToList();
+        Assert.Equal([TasmotaApi.StatusCommand, TasmotaApi.State], plugs[0].Received);
+        Assert.Equal([TasmotaApi.StatusCommand], plugs[1].Received);
+    }
+
     // The network to search: the phone's when it is on a private network that isn't the machine's own (Docker's), else
     // the one most saved boards are on, else 192.168.1 for the person to check. Never a public network, loopback or IPv6.
     [Fact]
@@ -406,6 +455,44 @@ public sealed class DeviceSearchTests
         Assert.Null(DeviceProbe.CleanName("\u202E\t "));
         var name = DeviceProbe.CleanName(new string('x', 39) + "\U0001F600");
         Assert.Equal(new string('x', 39), name);
+    }
+
+    private static BoardAddressLimit Limit(string host, string ports)
+    {
+        return new BoardAddressLimit(Options.Create(new BoardAddressOptions { OnlyHost = host, OnlyPorts = ports }));
+    }
+
+    // Five ports in a row on 127.0.0.1, below the ones the system hands out: a Tasmota on the first and the last, and in
+    // between a visitor's simulator as the demo starts it, with its block's three ports: the VM201 and the two plugs.
+    private static async Task<(int First, TasmotaSimulator Before, TasmotaSimulator After, SimulatedBoards Boards)> DemoBlockAsync()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var port = Random.Shared.Next(20000, 32000);
+            var before = new TasmotaSimulator(TasmotaModels.OneRelay);
+            var after = new TasmotaSimulator(TasmotaModels.OneRelay);
+            var boards = new SimulatedBoards(
+                NullLoggerFactory.Instance, new ManualTimeProvider(), Options.Create(new SimulatorOptions { Ports = $"{port + 1}-{port + 3}" }));
+            try
+            {
+                before.Start(port);
+                after.Start(port + 4);
+                if (boards.Add("vm201", port + 1, null, null, fromSettings: true) is null
+                    && boards.Add(VisitorCopies.PlugType, port + 2, null, null, fromSettings: true, VisitorCopies.KitchenPlugName) is null
+                    && boards.Add(VisitorCopies.PlugType, port + 3, null, VisitorCopies.HallwayPlugPassword, fromSettings: true, VisitorCopies.HallwayPlugName) is null)
+                {
+                    return (port + 1, before, after, boards);
+                }
+            }
+            catch (SocketException) when (attempt < 50)
+            {
+            }
+
+            await boards.DisposeAsync();
+            await before.DisposeAsync();
+            await after.DisposeAsync();
+            Assert.True(attempt < 50, "No five free ports in a row.");
+        }
     }
 
     private static DeviceSearch NewSearch(out ManualTimeProvider time)

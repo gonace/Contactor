@@ -49,7 +49,10 @@ public sealed class DemoOptions
     /// <summary>How long a copy lasts at most, used or not, so no script that keeps clicking holds a place.</summary>
     public TimeSpan MaxLifetime { get; set; } = TimeSpan.FromHours(2);
 
-    /// <summary>How many boards a visitor may have in their simulator (<c>Simulator:MaxBoards</c>).</summary>
+    /// <summary>
+    /// How many boards a visitor may have in their simulator (<c>Simulator:MaxBoards</c>), the VM201 and the two Tasmota
+    /// plugs it starts with included. At least 2, so the block of <c>MaxBoards</c> + 1 ports holds those three.
+    /// </summary>
     public int MaxBoards { get; set; } = 20;
 
     /// <summary>How long the app or the simulator may take to start listening before the copy is given up.</summary>
@@ -150,12 +153,13 @@ public sealed class DemoOptionsValidation : IValidateOptions<DemoOptions>
             errors.Add("Demo:MaxLifetime is at least Demo:IdleTimeout and Demo:IdleWarning together, and at most 1.00:00:00.");
         }
 
-        if (options.MaxBoards is < 1 or > 100)
+        // The block of MaxBoards + 1 ports holds the VM201 and the two Tasmota plugs every visitor's simulator starts with.
+        if (options.MaxBoards is < 2 or > 100)
         {
-            errors.Add("Demo:MaxBoards is a number from 1 to 100.");
+            errors.Add("Demo:MaxBoards is a number from 2 to 100.");
         }
 
-        if (options.MaxVisitors is >= 1 and <= 100 && options.MaxBoards is >= 1 and <= 100
+        if (options.MaxVisitors is >= 1 and <= 100 && options.MaxBoards is >= 2 and <= 100
             && options.MaxVisitors > BoardPortBlocks.Room / (options.MaxBoards + 1))
         {
             errors.Add(string.Create(

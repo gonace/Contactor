@@ -891,6 +891,9 @@
     <value>Contactor looked for Tasmota and Shelly devices at {0}.1 to {0}.254. Check that they are switched on and on the same network, or search another network.</value>
     <comment>{0} is the network searched, e.g. 192.168.1.</comment>
   </data>
+  <data name="Discovery.None.TextPorts" xml:space="preserve">
+    <value>Contactor looked for Tasmota and Shelly devices at {0}, ports {1} to {2}. Check that they are switched on.</value>
+  </data>
   <data name="Discovery.None.Title" xml:space="preserve">
     <value>No new devices found</value>
   </data>
@@ -921,6 +924,9 @@
   <data name="Discovery.Searching" xml:space="preserve">
     <value>Searching {0}.1 to {0}.254</value>
     <comment>{0} is the network searched, e.g. 192.168.1.</comment>
+  </data>
+  <data name="Discovery.SearchingPorts" xml:space="preserve">
+    <value>Searching {0}, ports {1} to {2}</value>
   </data>
   <data name="Discovery.SetUp" xml:space="preserve">
     <value>Next: set up {0}</value>
