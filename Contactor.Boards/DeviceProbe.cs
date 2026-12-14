@@ -49,8 +49,8 @@ public sealed record DeviceProbe(DeviceProbeOutcome Outcome, BoardModel? Model =
     }
 
     /// <summary>
-    /// A name as the app keeps it: control characters left out, trimmed, cut at <see cref="MaxNameLength"/>; null when
-    /// nothing is left.
+    /// A name as the app keeps it: control and format characters (e.g. U+202E, which turns the text around) left out,
+    /// trimmed, cut at <see cref="MaxNameLength"/> without splitting a character; null when nothing is left.
     /// </summary>
     public static string? CleanName(string? name)
     {
@@ -59,10 +59,11 @@ public sealed record DeviceProbe(DeviceProbeOutcome Outcome, BoardModel? Model =
             return null;
         }
 
-        var text = new string([.. name.Where(c => !char.IsControl(c))]).Trim();
+        var text = new string([.. name.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format)]).Trim();
         if (text.Length > MaxNameLength)
         {
-            text = text[..MaxNameLength].TrimEnd();
+            var length = char.IsHighSurrogate(text[MaxNameLength - 1]) ? MaxNameLength - 1 : MaxNameLength;
+            text = text[..length].TrimEnd();
         }
 
         return text.Length == 0 ? null : text;

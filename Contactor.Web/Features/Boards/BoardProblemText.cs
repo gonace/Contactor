@@ -69,9 +69,9 @@ public sealed class BoardProblemText
         return problem switch
         {
             { Kind: ConnectionProblemKind.WrongModel, Found: not null, FoundRelayCount: { } count }
-                => _texts["Boards.Problem.WrongRelayCount.AddAgain", _texts.Plural("Boards.Relays", count), _texts["Common.AddBoard"].Value].Value,
+                => _texts["Boards.Problem.WrongRelayCount.AddAgain", _texts.Plural("Boards.Relays", count), _texts["Discovery.AddByAddress"].Value].Value,
             { Kind: ConnectionProblemKind.WrongModel, Found: { } found }
-                => _texts["Boards.Problem.WrongModel.AddAgain", found.ModelName, _texts["Common.AddBoard"].Value].Value,
+                => _texts["Boards.Problem.WrongModel.AddAgain", found.ModelName, _texts["Discovery.AddByAddress"].Value].Value,
             _ => null,
         };
     }

@@ -261,7 +261,11 @@ else
     public PageOpener? Opener { get; set; }
 
     /// <summary>The device the guide sets up: its model, name, address and the password typed for it.</summary>
-    public sealed record GuideDevice(BoardModel Model, string Name, BoardEndpoint Endpoint, string? Password);
+    public sealed record GuideDevice(BoardModel Model, string Name, BoardEndpoint Endpoint, string? Password)
+    {
+        // Never the password: the record's own ToString would print it.
+        public override string ToString() => $"{Model.Id} {Name} at {Endpoint}";
+    }
 
     private Phase _phase = Phase.Start;
     private SearchNetwork _network = SearchNetwork.Default;
@@ -275,6 +279,7 @@ else
     private bool _busy;
     private bool _disposed;
     private string? _error;
+    private IReadOnlyDictionary<string, IReadOnlyList<IPAddress>> _hosts = new Dictionary<string, IReadOnlyList<IPAddress>>();
     private readonly List<Row> _rows = [];
     private readonly List<int> _added = [];
 
@@ -290,19 +295,31 @@ else
     private List<LiveBoard> Already => [.. Registry.All.Where(b =>
         b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model))
         && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
-        && IPAddress.TryParse(b.Endpoint.Host, out var address) && _network.Contains(address))];
+        && AddressesOf(b).Any(_network.Contains))];
+
+    // A board's saved host as the last search resolved it: its address, or what its name resolved to.
+    private IReadOnlyList<IPAddress> AddressesOf(LiveBoard board)
+    {
+        return _hosts.TryGetValue(board.Endpoint.Host.Trim(), out var addresses) ? addresses : [];
+    }
 
     /// <summary>What the finder shows now.</summary>
     public Phase Shown => _phase;
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         var (network, source) = SearchNetwork.Guess(Opener?.IP, Registry.All.Select(b => b.Endpoint.Host), OwnAddress.Read());
         _network = network;
         _networkText = network.Text;
         _askNetwork = source == SearchNetworkSource.Default;
         Registry.StateChanged += OnBoardChanged;
-        if (StartAtOnce && !_askNetwork)
+    }
+
+    // The search starts once the page is live, never while it is prerendered: that answer would wait for the whole
+    // search, and the live page would search again.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && StartAtOnce && !_askNetwork && RendererInfo.IsInteractive)
         {
             await StartAsync();
         }
@@ -354,13 +371,15 @@ else
         _run = run;
         _rows.Clear();
         _asked = 0;
-        var skip = Registry.All.Select(b => IPAddress.TryParse(b.Endpoint.Host, out var address) ? address : null).OfType<IPAddress>()
-            .Concat(OwnAddress.Read().Select(a => a.Address));
-        var addresses = DeviceSearch.Addresses(_network, skip);
-        _total = addresses.Count;
+        _total = DeviceSearch.Addresses(_network, []).Count;
         await MoveAsync(Phase.Searching);
         try
         {
+            // The boards saved by host name too: each is skipped and shown as already added, by what its name resolves to.
+            _hosts = await Search.ResolveAsync(Registry.All.Select(b => b.Endpoint.Host), run.Cancel.Token);
+            var skip = Registry.All.SelectMany(AddressesOf).Concat(OwnAddress.Read().Select(a => a.Address));
+            var addresses = DeviceSearch.Addresses(_network, skip);
+            _total = addresses.Count;
             await Search.SearchAsync(addresses, update => OnUpdate(run, update), run.Cancel.Token);
         }
         catch (OperationCanceledException) when (run.Cancel.IsCancellationRequested)
@@ -574,6 +593,8 @@ else
         {
             await ActiveChanged.InvokeAsync(phase != Phase.Start);
         }
+
+        StateHasChanged();
     }
 
     private void OnBoardChanged(object? sender, BoardStateChange change)

@@ -50,13 +50,86 @@ public sealed partial class DeviceSearch
     /// <summary>How long one request may take: a device on the local network answers well within it.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>How long the host names of the boards saved may take to resolve, all of them together.</summary>
+    public static readonly TimeSpan ResolveTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>How many host names are resolved before a search; the app has far fewer boards.</summary>
+    public const int MaxHostsResolved = 64;
+
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DeviceSearch> _logger;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolve;
 
     public DeviceSearch(TimeProvider timeProvider, ILogger<DeviceSearch> logger)
+        : this(timeProvider, logger, (host, token) => Dns.GetHostAddressesAsync(host, System.Net.Sockets.AddressFamily.InterNetwork, token))
     {
+    }
+
+    /// <summary>With its own way to resolve a host name, for the tests.</summary>
+    public DeviceSearch(TimeProvider timeProvider, ILogger<DeviceSearch> logger, Func<string, CancellationToken, Task<IPAddress[]>> resolve)
+    {
+        ArgumentNullException.ThrowIfNull(resolve);
         _timeProvider = timeProvider;
         _logger = logger;
+        _resolve = resolve;
+    }
+
+    /// <summary>
+    /// The IPv4 addresses of each of <paramref name="hosts"/> (the boards' saved hosts): an address as it is, a host name
+    /// as it resolves, all of them within <see cref="ResolveTimeout"/>, at most <see cref="MaxHostsResolved"/> names. A
+    /// name that doesn't resolve in time, or at all, has none, so it is simply not matched. A board saved by its name is
+    /// then skipped in the search and shown as already in the app, as one saved by its address is.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<IPAddress>>> ResolveAsync(IEnumerable<string?> hosts, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hosts);
+        var result = new Dictionary<string, IReadOnlyList<IPAddress>>(StringComparer.OrdinalIgnoreCase);
+        List<string> names = [];
+        foreach (var host in hosts.OfType<string>().Select(h => h.Trim()).Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (IPAddress.TryParse(host, out var address))
+            {
+                result[host] = SearchNetwork.ToIPv4(address) is { } v4 ? [v4] : [];
+            }
+            else if (names.Count < MaxHostsResolved)
+            {
+                names.Add(host);
+            }
+            else
+            {
+                result[host] = [];
+            }
+        }
+
+        using var timer = new CancellationTokenSource(ResolveTimeout, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
+        var lookups = names.Select(name => (Name: name, Task: _resolve(name, linked.Token))).ToList();
+        try
+        {
+            await Task.WhenAll(lookups.Select(l => l.Task)).WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A name that failed or took too long has no address; the others keep theirs.
+        }
+
+        foreach (var (name, task) in lookups)
+        {
+            result[name] = task.IsCompletedSuccessfully
+                ? [.. task.Result.Select(SearchNetwork.ToIPv4).OfType<IPAddress>().Distinct()]
+                : [];
+            if (!task.IsCompleted)
+            {
+                // Observed when it ends, so a late failure is never unobserved.
+                _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+            else if (task.IsFaulted)
+            {
+                _ = task.Exception;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

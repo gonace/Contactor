@@ -231,6 +231,47 @@ public sealed class DeviceSearchTests
             text => Assert.Null(SearchNetwork.Parse(text)));
     }
 
+    // The boards saved by host name are skipped and shown as already added by what their names resolve to: an address
+    // as it is, a name as it resolves (IPv4 only), a name that never resolves only until the time is up, then nothing,
+    // and one that fails nothing.
+    [Fact]
+    public async Task Should_ResolveTheBoardsHostNames_WithinTheTime()
+    {
+        var time = new ManualTimeProvider();
+        var never = new TaskCompletionSource<IPAddress[]>();
+        var search = new DeviceSearch(time, NullLogger<DeviceSearch>.Instance, (name, _) => name switch
+        {
+            "plug-garage.lan" => Task.FromResult(new[] { IPAddress.Parse("192.168.1.23"), IPAddress.Parse("fe80::1") }),
+            "never.lan" => never.Task,
+            _ => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException()),
+        });
+
+        var resolving = search.ResolveAsync(["192.168.1.50", " plug-garage.lan ", "never.lan", "gone.lan", null, ""], Cancel);
+        await BoardTestRig.WaitUntilAsync(() => time.Waits(DeviceSearch.ResolveTimeout));
+        Assert.False(resolving.IsCompleted);
+        time.Advance(DeviceSearch.ResolveTimeout);
+        var hosts = await resolving;
+
+        Assert.Equal([IPAddress.Parse("192.168.1.50")], hosts["192.168.1.50"]);
+        Assert.Equal([IPAddress.Parse("192.168.1.23")], hosts["plug-garage.lan"]);
+        Assert.Empty(hosts["never.lan"]);
+        Assert.Empty(hosts["gone.lan"]);
+        var addresses = DeviceSearch.Addresses(new SearchNetwork(192, 168, 1), hosts.Values.SelectMany(a => a));
+        Assert.DoesNotContain(addresses, a => a.Address.ToString() is "192.168.1.23" or "192.168.1.50");
+        Assert.Equal(252, addresses.Count);
+    }
+
+    // A device's name as the app keeps it: no control or format characters (U+202E turns the text around), trimmed,
+    // and cut at 40 without splitting a character.
+    [Fact]
+    public void Should_CleanADevicesName()
+    {
+        Assert.Equal("Garage plug", DeviceProbe.CleanName(" Gar\u202Eage\u0007 plug\u200B "));
+        Assert.Null(DeviceProbe.CleanName("\u202E\t "));
+        var name = DeviceProbe.CleanName(new string('x', 39) + "\U0001F600");
+        Assert.Equal(new string('x', 39), name);
+    }
+
     private static DeviceSearch NewSearch(out ManualTimeProvider time)
     {
         time = new ManualTimeProvider();

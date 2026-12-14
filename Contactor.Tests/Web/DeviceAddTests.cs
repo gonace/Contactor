@@ -72,6 +72,31 @@ public sealed class DeviceAddTests
         Assert.All([first, second, locked], s => Assert.Equal((byte)0, s.Relays));
     }
 
+    // A device whose board can't be saved all the way (here its address is refused) leaves nothing: no row, no relays,
+    // no live board, and its name is free again.
+    [Fact]
+    public async Task Should_LeaveNothing_WhenTheBoardCantBeSaved()
+    {
+        await using var app = new TestWebApp();
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var add = app.Services.GetRequiredService<DeviceAdd>();
+        var before = registry.All.Select(b => b.BoardId).ToList();
+        var device = new FoundDevice(
+            new SearchAddress(IPAddress.Parse("192.168.1.10"), new BoardEndpoint("not a host", 80)),
+            DeviceMake.Tasmota,
+            new DeviceProbe(DeviceProbeOutcome.Found, TasmotaModels.OneRelay, "Plug"));
+
+        var result = await add.AddAsync(device, null, John, Cancel);
+
+        Assert.Equal(DeviceAddOutcome.Failed, result.Outcome);
+        Assert.NotNull(result.Message);
+        Assert.Null(result.Board);
+        Assert.Equal(before, registry.All.Select(b => b.BoardId));
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        Assert.Equal(before, await db.Boards.Select(b => b.Id).ToListAsync(Cancel));
+        Assert.False(await db.Relays.AnyAsync(r => !before.Contains(r.BoardId), Cancel));
+    }
+
     // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1.
     private static SearchAddress At(int host, int port)
     {
