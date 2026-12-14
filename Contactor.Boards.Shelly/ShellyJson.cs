@@ -498,6 +498,17 @@ public static class ShellyJson
     }
 
     /// <summary>
+    /// Whether <c>Shelly.GetDeviceInfo</c>'s result says the device asks for a password: <c>auth_en</c>, "true if
+    /// authentication is enabled, false otherwise" ("Shelly", <c>Shelly.GetDeviceInfo</c>). Null when it isn't a boolean.
+    /// </summary>
+    public static bool? ReadAuthEnabled(JsonElement result)
+    {
+        return result.ValueKind == JsonValueKind.Object && result.TryGetProperty("auth_en", out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : null;
+    }
+
+    /// <summary>
     /// Reads the switches in <c>Shelly.GetStatus</c>'s result ("Shelly", "Shelly.GetStatus"; "Switch", "Status"): every
     /// member <c>switch:N</c> must be an object with a boolean <c>output</c>, and their ids 0 to the count minus one.
     /// The inputs (<c>input:N</c>) are read too, but never refuse the status (<see cref="ShellySwitches.Inputs"/>).

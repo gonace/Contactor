@@ -39,6 +39,19 @@ public static class TasmotaApi
     public const string State = "State";
 
     /// <summary>
+    /// "Show abbreviated status information" (docs, "Management"): without a value, only the <c>Status</c> object
+    /// (<c>CmndStatus</c>, <c>support_command.ino</c>), with the device's name in <c>DeviceName</c>. Only "Find devices on
+    /// the network" asks it.
+    /// </summary>
+    public const string StatusCommand = "Status";
+
+    /// <summary>The object of <see cref="StatusCommand"/>'s answer, <c>D_CMND_STATUS</c> (<c>i18n.h</c>).</summary>
+    public const string StatusKey = "Status";
+
+    /// <summary>The device's name in <see cref="StatusKey"/>, <c>D_CMND_DEVICENAME</c> (<c>i18n.h</c>): "Device name displayed in the webUI" (docs).</summary>
+    public const string DeviceNameKey = "DeviceName";
+
+    /// <summary>
     /// "Control power state when the device is powered up" (docs, "Control"); without a value it answers the current one,
     /// <c>{"PowerOnState":3}</c> (<c>CmndPowerOnState</c>, <c>ResponseCmndNumber</c>). One setting for the whole device
     /// (<c>Settings-&gt;poweronstate</c>).

@@ -408,6 +408,44 @@ public static class TasmotaJson
     }
 
     /// <summary>
+    /// The device's name in a <c>Status</c> answer (<c>CmndStatus</c> without a value):
+    /// <c>{"Status":{"Module":1,"DeviceName":"Tasmota",…}}</c>, its <c>DeviceName</c> as a string, possibly empty. Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a <c>Status</c> answer: no <c>Status</c> object, or
+    /// no <c>DeviceName</c> string in it.
+    /// </summary>
+    public static string ReadDeviceName(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        if (!document.RootElement.TryGetProperty(TasmotaApi.StatusKey, out var status) || status.ValueKind != JsonValueKind.Object
+            || !status.TryGetProperty(TasmotaApi.DeviceNameKey, out var name) || name.ValueKind != JsonValueKind.String)
+        {
+            throw new TasmotaProtocolException("The answer isn't a Tasmota device's Status.");
+        }
+
+        return name.GetString() ?? "";
+    }
+
+    /// <summary>
+    /// Whether the answer is the warning <c>HandleHttpCommand</c> answers a request without the right password with, a
+    /// JSON object whose one member is <c>WARNING</c>, a string: <c>{"WARNING":"Need user=&lt;username&gt;&amp;password=&lt;password&gt;"}</c>.
+    /// The text is translated with the firmware's language (<c>D_NEED_USER_AND_PASSWORD</c>), the key never
+    /// (<c>D_RSLT_WARNING</c>, <c>i18n.h</c>). False for any other answer, also one that isn't JSON.
+    /// </summary>
+    public static bool IsPasswordWarning(ReadOnlySpan<byte> body)
+    {
+        try
+        {
+            using var document = Parse(body);
+            var members = document.RootElement.EnumerateObject().ToList();
+            return members is [{ Name: TasmotaApi.WarningKey } only] && only.Value.ValueKind == JsonValueKind.String;
+        }
+        catch (TasmotaProtocolException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether the answer is <c>{"Command":"Unknown",…}</c> (<c>CommandHandler</c>): the firmware wasn't built with the
     /// command, e.g. <c>Rule1</c> without <c>USE_RULES</c>. False for any other answer, also one that isn't JSON.
     /// </summary>
