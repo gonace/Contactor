@@ -1,0 +1,80 @@
+using System.Net;
+using Contactor.Boards;
+using Contactor.Boards.Tasmota;
+using Contactor.Web.Features.Boards;
+using Contactor.Web.Features.Discovery;
+using Contactor.Web.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Contactor.Tests.Web;
+
+/// <summary>
+/// Adding the devices "Find devices on the network" found (<see cref="DeviceAdd"/>): several at once, each with its own
+/// name made unique, its model by its relays, its address, and the password typed for the one that asks for it.
+/// </summary>
+public sealed class DeviceAddTests
+{
+    private const string John = TwoBoards.John;
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    // Three Tasmota devices all called "Tasmota", the last with a password: each becomes a finished board, "Tasmota",
+    // "Tasmota 2" and "Tasmota 3", with its model, address and password. A missing or wrong password adds nothing, and
+    // a wrong one is only sent once a person pressed "Add". Nothing is switched on any of them.
+    [Fact]
+    public async Task Should_AddSeveralDevices_WithUniqueNames_AndThePasswordTyped()
+    {
+        await using var first = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        first.Start();
+        await using var second = new TasmotaSimulator(TasmotaModels.OneRelay);
+        second.Start();
+        await using var locked = new TasmotaSimulator(TasmotaModels.FourRelays, "joker", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        locked.Start();
+        await using var app = new TestWebApp();
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var search = app.Services.GetRequiredService<DeviceSearch>();
+        var add = app.Services.GetRequiredService<DeviceAdd>();
+        List<FoundDevice> found = [];
+        await search.SearchAsync([At(10, first.Port), At(11, second.Port), At(12, locked.Port)], u => { if (u.Found is { } d) { found.Add(d); } }, Cancel);
+        found = [.. found.OrderBy(d => d.Where.Address.GetAddressBytes()[3])];
+        Assert.Equal(3, found.Count);
+        Assert.True(found[2].NeedsPassword);
+
+        Assert.Equal(DeviceAddOutcome.PasswordMissing, (await add.AddAsync(found[2], "", John, Cancel)).Outcome);
+        Assert.Equal(DeviceAddOutcome.WrongPassword, (await add.AddAsync(found[2], "wrong", John, Cancel)).Outcome);
+        Assert.Single(registry.All);
+
+        var added = new List<LiveBoard>();
+        foreach (var (device, password) in found.Zip([null, null, "joker"]))
+        {
+            var result = await add.AddAsync(device, password, John, Cancel);
+            Assert.Equal(DeviceAddOutcome.Added, result.Outcome);
+            added.Add(result.Board!);
+        }
+
+        Assert.Equal(["Tasmota", "Tasmota 2", "Tasmota 3"], added.Select(b => b.Name));
+        Assert.Equal([TasmotaModels.TwoRelays.Id, TasmotaModels.OneRelay.Id, TasmotaModels.FourRelays.Id], added.Select(b => b.Model!.Id));
+        Assert.Equal([first.Port, second.Port, locked.Port], added.Select(b => b.Endpoint.Port));
+        Assert.All(added, b => Assert.Equal("127.0.0.1", b.Endpoint.Host));
+        Assert.All(added, b => Assert.False(b.IsUnfinished));
+        Assert.Equal(new BoardLogin("", "joker"), added[2].Login);
+        Assert.True(added[0].Login.IsNone);
+
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        Assert.Equal(4, await db.Boards.CountAsync(Cancel));
+        Assert.Equal(4, await db.Relays.CountAsync(r => r.BoardId == added[2].BoardId, Cancel));
+
+        // The device with the password was asked without it in the search, then with the wrong one, then the right one.
+        Assert.Equal(
+            [TasmotaApi.StatusCommand, TasmotaApi.StatusCommand + " (with password)", TasmotaApi.StatusCommand + " (with password)", TasmotaApi.State + " (with password)"],
+            locked.Received.Take(4));
+        Assert.All([first, second, locked], s => Assert.Equal((byte)0, s.Relays));
+    }
+
+    // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1.
+    private static SearchAddress At(int host, int port)
+    {
+        return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port));
+    }
+}
