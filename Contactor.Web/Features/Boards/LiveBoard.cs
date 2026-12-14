@@ -302,7 +302,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         ArgumentNullException.ThrowIfNull(endpoint);
         var active = Active ?? throw new InvalidOperationException(NotChosen);
         var before = active.Connection.Endpoint;
-        active.SaveEndpoint(endpoint);
+        active.SetEndpoint(endpoint);
         var moved = active.Connection.Endpoint != before;
         if (moved)
         {
@@ -314,7 +314,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     /// <summary>Throws <see cref="InvalidOperationException"/> before a model is chosen: it has no login to change.</summary>
     public void SetLogin(BoardLogin login)
     {
-        (Active ?? throw new InvalidOperationException(NotChosen)).SaveLogin(login);
+        (Active ?? throw new InvalidOperationException(NotChosen)).Connection.SetLogin(login);
     }
 
     /// <summary>A person's "Check again". Nothing happens before a model is chosen, or while the board is connected.</summary>
@@ -356,16 +356,13 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     private async Task ApplySavedAsync(ActiveBoard active, CancellationToken cancellationToken)
     {
-        // A person's save while the row is read (e.g. a device found on the network, saved right after it was added)
-        // is newer than what was read: it stays.
-        var saves = active.Saves;
         Board? row;
         await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken))
         {
             row = await db.Boards.AsNoTracking().SingleOrDefaultAsync(b => b.Id == BoardId, cancellationToken);
         }
 
-        active.UseSavedUnlessChanged(saves, BoardSetup.SavedEndpoint(row), BoardSetup.SavedLogin(row));
+        active.UseSaved(BoardSetup.SavedEndpoint(row), BoardSetup.SavedLogin(row));
     }
 
     /// <summary>
