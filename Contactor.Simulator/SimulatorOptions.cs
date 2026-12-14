@@ -44,4 +44,10 @@ public sealed class SimulatorBoardOptions
 
     /// <summary>Development only, but still never logged.</summary>
     public string Password { get; set; } = "";
+
+    /// <summary>
+    /// The name the device gives itself, e.g. <c>Kitchen plug</c>: a Tasmota answers it as its <c>DeviceName</c>, as
+    /// when it is set at the device. Empty: the model's own default. Other models don't use it.
+    /// </summary>
+    public string Name { get; set; } = "";
 }

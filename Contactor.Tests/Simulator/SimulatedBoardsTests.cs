@@ -533,6 +533,24 @@ public sealed class SimulatedBoardsTests : IAsyncDisposable
         Assert.True(client.Client.State.IsConnected);
     }
 
+    // Simulator:Boards:N:Name: a Tasmota answers it as its DeviceName, as when set at the device (the demo's plugs, Issue
+    // #681); without one, the firmware's default.
+    [Fact]
+    public async Task Should_GiveATasmotaFromTheSettings_ItsName()
+    {
+        var (named, plain) = (FreePort(), FreePort());
+        var options = new SimulatorOptions
+        {
+            Boards = [new SimulatorBoardOptions { Type = "tasmota-1", Port = named, Name = " Kitchen plug " }, new SimulatorBoardOptions { Type = "tasmota-1", Port = plain }],
+        };
+        var service = new SimulatorHostedService(_boards, Options.Create(options));
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Kitchen plug", Assert.IsType<TasmotaSimulator>(_boards.Boards.Single(b => b.Board.Port == named).Board).DeviceName);
+        Assert.Equal("Tasmota", Assert.IsType<TasmotaSimulator>(_boards.Boards.Single(b => b.Board.Port == plain).Board).DeviceName);
+    }
+
     [Fact]
     public async Task Should_RefuseABoard_OverTheLimit()
     {

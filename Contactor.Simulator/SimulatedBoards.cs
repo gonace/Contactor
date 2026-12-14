@@ -71,9 +71,10 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
 
     /// <summary>
     /// Starts a board of the model <paramref name="type"/> on <paramref name="port"/>, with a login, or none when the
-    /// user name and password are both empty or null. Returns null when it runs, otherwise why it can't.
+    /// user name and password are both empty or null, and the device's own <paramref name="name"/> where the model has
+    /// one (a Tasmota's <c>DeviceName</c>; empty: the model's default). Returns null when it runs, otherwise why it can't.
     /// </summary>
-    public string? Add(string? type, int port, string? username, string? password, bool fromSettings)
+    public string? Add(string? type, int port, string? username, string? password, bool fromSettings, string? name = null)
     {
         if (SimulatorCatalogue.Find(type) is not { } model)
         {
@@ -128,6 +129,10 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
             {
                 // The app sends the address it reaches the device by as the Referer, which the device must take.
                 tasmota.AppAddress = _appAddress;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    tasmota.DeviceName = name.Trim();
+                }
             }
 
             try
