@@ -20,6 +20,8 @@ The pages, and what the app takes from each:
 | General → *Common Errors* | The error object (`code`, `message`), and -109 FAILED PRECONDITION, e.g. "Overtemp condition present", also "when a reboot has been scheduled and the device is shutting down". -114 UNAVAILABLE: "a service is unavailable" (read 2026-11-27). The page has no code for a method the device hasn't |
 | General → *Firmware Update Policy* | The Plus devices (Plus 1, Plus 1PM, Plus 2PM, Plus Plug S …) stay on firmware 1.7.x |
 | Components and Services → *Shelly* | `Shelly.GetDeviceInfo` (`id`, `model`, `gen`, `ver`, `profile`) and `Shelly.GetStatus` (a member per component, e.g. `switch:0`), with their examples. `Shelly.ListMethods` (read 2026-11-27): "lists all available RPC methods. It takes into account both ACL and authentication restrictions and only lists the methods allowed for the particular user/channel that's making the request", no parameters, and its result `methods`, "array of type string", "Names of the methods allowed", with the example of a Pro 4PM, which lists `Schedule.List`. The example's curl response puts the list in `params` instead of `result`, against "RPC Protocol"; the app reads `result`, as for every other method, and the HTTP GET response has the same list |
+| Components and Services → *Shelly* (read 2026-12-14), for "Find devices on the network" | `Shelly.GetDeviceInfo`'s attributes: `id`, `mac`, `model`, `gen`, `fw_id`, `ver`, `app`, `profile`, `auth_en` ("true if authentication is enabled, false otherwise"), `auth_domain`, `discoverable`, with the example `{"id":"shellypro4pm-f008d1d8b8b8","mac":"F008D1D8B8B8","model":"SPSW-004PE16EU","gen":2,"fw_id":"20210720-153353/0.6.7-gc36674b","ver":"0.6.7","app":"FourPro","auth_en":true,"auth_domain":"shellypro4pm-f008d1d8b8b8"}`. No device name is among them |
+| General → *Authentication* (read 2026-12-14) | Every method asks for the password when it is set, except `Shelly.GetDeviceInfo` (and `/shelly`) |
 | Components and Services → *Switch* | `Switch.Set` (`id` and `on`, and its result `was_on`) and the switch status (`output`). `Switch.GetConfig` (`id`) and `Switch.SetConfig` (`id` and `config`, and its result `restart_required`), with their examples. In the configuration, `initial_state`: "Output state to set on power_on. Range of values: off, on, restore_last, match_input", `auto_on`: "True if the "Automatic ON" function is enabled, false otherwise", `auto_off`: "True if the "Automatic OFF" function is enabled, false otherwise", and `auto_off_delay`: "Seconds to pass until the component is switched back off" (Issue #665, read 2026-12-12; the docs give no default for either), `in_mode`: "Mode of the associated input. Range of values: momentary, follow, flip, detached, cycle (if applicable), activate (if applicable)" (issue #622, read 2026-11-25), its "Cycle in_mode explanation", and `in_locked`: "If True, all changes to physical inputs are ignored, regardless of mode". `Switch.Toggle` (`id`), `Switch.SetAll` (`on`) and `Switch.SetMany` (`ids` and `on`), only to read them in a schedule |
 | Components and Services → *Schedule* | The job (`id`, `enable`, "true by default", `timespec`, `calls` with `method` and `params`), "a limit of 20 schedule instances per device" and "a limit of 5 calls per schedule job". `Schedule.List` (`jobs` and `rev`) and `Schedule.Update` (`id` and `enable`, and its result `rev`), with their examples |
 | Components and Services → *Input* (read 2026-11-20) | The input's status: `state` "boolean or null (only for type switch, button)", "null if the input instance is stateless, i.e. for type button", `percent` for type `analog` and `counts` for type `count`. `enable`: "When disabled, the input instance ... reports status properties as null". Inputs are "identified with input:<id>". The `Input.GetStatus` example `{"id":0,"state":false}` |
@@ -291,6 +293,17 @@ reads are routine in the Debug trace. Only a change in which relays the enabled 
 - In the same command, it reads the status and the schedules (after a timer) or every switch's settings (after an
   auto-on, an auto-off or an input) back, and the poller takes that as the new state.
 
+## Finding devices on the network
+
+"Find devices on the network" (`ShellyProbe`, used by the app's `DeviceSearch`) sends an address
+`Shelly.GetDeviceInfo` over `POST /rpc`, which answers without a password. An answer with `gen` 2 or more, a profile
+other than `cover` and a firmware the app takes (as the client checks them) is a Shelly with that id. With `auth_en`
+true it is listed as needing a password, and nothing more is sent; otherwise `Shelly.GetStatus` gives its relays, as
+the client counts them. On "Add" a device with a password gets `Shelly.GetStatus` once more, signed with the password
+typed (the digest above); a 401 then is a wrong password. The documented info has no name, so a device found is named
+after its model ("Shelly Gen2+ 1 relay"), and its id is shown in the list. Anything else (another JSON, no JSON, more
+than 64 kB, no answer in 3 s) is no Shelly. Nothing that switches a relay or changes a setting is ever sent.
+
 ## The app's client
 
 `ShellyClient` sends one request at a time. `BoardPoller` does the polls, the reconnects and the count of failures, as
@@ -435,6 +448,8 @@ The `Shelly` section applies to all four entries:
 
 > **Warning: check the first two points first, before anything is connected to the relays.**
 
+- That `Shelly.GetDeviceInfo` answers without a password with `auth_en` true on a device that has one, on a Plus
+  device on 1.7.x and on a 2.x device, so "Find devices on the network" lists it as needing a password.
 - That `switch:0` is the relay marked O1 (or O) on the device, and so on.
 - The relay states after a power cut, with each `initial_state`: `off`, `restore_last` (once with the relay on and
   once off), `on` and `match_input`. Also with `power_restore_delay_enable`, which keeps the output off for a while
