@@ -90,7 +90,18 @@
         }
         else if (_step == StepBoard)
         {
-            <BoardModelPicker @ref="_picker" @bind-Type="_type" Busy="Busy" OpenChanged="OnListOpened" />
+            @* "Find devices on the network" on top, then "or choose it yourself" above the brand and model. While the search
+               or what it found shows, only it does. *@
+            <BoardModelPicker @ref="_picker" @bind-Type="_type" Busy="Busy" OpenChanged="OnListOpened" OnlyAbove="_finding">
+                <Above>
+                    <DeviceFinder InGuide="true" UserEmail="@_user?.Email" ActiveChanged="finding => _finding = finding"
+                                  SetUp="SetUpFoundAsync" SetUpDone="FoundSetUp" />
+                    @if (!_finding)
+                    {
+                        <p class="or">@Texts["Discovery.OrChoose"]</p>
+                    }
+                </Above>
+            </BoardModelPicker>
         }
         else if (Chosen is not { Model: not null } chosen)
         {
@@ -147,7 +158,7 @@
         }
     </main>
 
-    <div class="next" inert="@_sheetOpen">
+    <div class="@(_step == StepBoard && _finding ? "next hidden" : "next")" inert="@_sheetOpen">
         @if (_error is not null)
         {
             <p class="error" role="alert">@_error</p>
@@ -413,6 +424,9 @@
     private string _type = "";
     // A list of "Which relay board?" is open (BoardModelPicker): the rest of the page is inert meanwhile.
     private bool _sheetOpen;
+
+    // "Find devices on the network" is searching or shows what it found, in place of the brand and model.
+    private bool _finding;
 
     // The board steps; their headings take the focus on a new step.
     private BoardModelPicker? _picker;
@@ -769,6 +783,45 @@
             }
         }
 
+        Move(StepWhere);
+    }
+
+    // "Next: set up …" after "Find devices on the network": the first ticked device is the guide's board, as if chosen
+    // at "Which relay board?", with its own name, and its address and password filled in on "Where is the board?".
+    private async Task<string?> SetUpFoundAsync(DeviceFinder.GuideDevice device)
+    {
+        if (_user is null || await Setup.IsDoneAsync(CancellationToken.None))
+        {
+            Navigation.NavigateTo("");
+            return Texts["Boards.New.Gone"];
+        }
+
+        var before = Chosen?.Model;
+        var board = await Setup.ChooseBoardAsync(device.Model.Id, CancellationToken.None);
+        _type = device.Model.Id;
+        _boardId = board.BoardId;
+        if (before?.Id != device.Model.Id)
+        {
+            await LoadBoardAsync(board);
+        }
+
+        if (await Address.RenameAsync(board.BoardId, device.Name, _user.Email, CancellationToken.None) is { } error)
+        {
+            return error;
+        }
+
+        _whereFields.Host = device.Endpoint.Host;
+        _whereFields.Port = device.Endpoint.Port == device.Model.DefaultPort ? "" : device.Endpoint.Port.ToString(CultureInfo.InvariantCulture);
+        _whereFields.Username = "";
+        _whereFields.NoLogin = device.Password is null;
+        _whereFields.NewPassword = device.Password ?? "";
+        return null;
+    }
+
+    // The guide's board is set up and the other devices added: on to "Where is the board?".
+    private void FoundSetUp()
+    {
+        _finding = false;
         Move(StepWhere);
     }
 

@@ -805,6 +805,139 @@
     <value>to the board</value>
     <comment>Read out by screen readers for an arrow.</comment>
   </data>
+  <data name="Discovery.AddByAddress" xml:space="preserve">
+    <value>Add a board by its address</value>
+    <comment>Opens Common.Screen.AddBoard, where the address is typed.</comment>
+  </data>
+  <data name="Discovery.AddFailed" xml:space="preserve">
+    <value>Couldn't add the device. Try again.</value>
+  </data>
+  <data name="Discovery.Add_One" xml:space="preserve">
+    <value>Add {0} device</value>
+    <comment>The finder's button under Settings; {0} is how many devices are ticked.</comment>
+  </data>
+  <data name="Discovery.Add_Other" xml:space="preserve">
+    <value>Add {0} devices</value>
+  </data>
+  <data name="Discovery.Added.Row" xml:space="preserve">
+    <value>Added</value>
+    <comment>A device in the list that was added just now.</comment>
+  </data>
+  <data name="Discovery.Already" xml:space="preserve">
+    <value>Already in Contactor</value>
+    <comment>A device in the list that is a board in Contactor already.</comment>
+  </data>
+  <data name="Discovery.Asked" xml:space="preserve">
+    <value>{0} of {1} addresses asked</value>
+  </data>
+  <data name="Discovery.Device" xml:space="preserve">
+    <value>{0} device</value>
+    <comment>{0} is the brand, e.g. Tasmota, for a device whose name can only be read with its password.</comment>
+  </data>
+  <data name="Discovery.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Discovery.Done.Intro" xml:space="preserve">
+    <value>Each one is a board of its own. Tap one to change its name or password.</value>
+  </data>
+  <data name="Discovery.Done.Title_One" xml:space="preserve">
+    <value>{0} device added</value>
+  </data>
+  <data name="Discovery.Done.Title_Other" xml:space="preserve">
+    <value>{0} devices added</value>
+  </data>
+  <data name="Discovery.Find" xml:space="preserve">
+    <value>Find devices on the network</value>
+  </data>
+  <data name="Discovery.Find.Hint" xml:space="preserve">
+    <value>Finds Tasmota and Shelly devices. Nothing is switched.</value>
+  </data>
+  <data name="Discovery.Intro" xml:space="preserve">
+    <value>Contactor asks every address on your network whether a Tasmota or Shelly device answers. It only reads: nothing is switched.</value>
+  </data>
+  <data name="Discovery.Line" xml:space="preserve">
+    <value>{0} · {1} · {2}</value>
+    <comment>{0} is the brand, {1} Settings.Relays, {2} the device's address.</comment>
+  </data>
+  <data name="Discovery.LineNoRelays" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>{0} is the brand, {1} the device's address.</comment>
+  </data>
+  <data name="Discovery.Missing" xml:space="preserve">
+    <value>Missing one? Add it by its address</value>
+  </data>
+  <data name="Discovery.NeedsPassword" xml:space="preserve">
+    <value>Needs a password</value>
+  </data>
+  <data name="Discovery.Network" xml:space="preserve">
+    <value>Network to search</value>
+  </data>
+  <data name="Discovery.Network.Hint" xml:space="preserve">
+    <value>The first three numbers of the addresses on your network, e.g. 192.168.1.</value>
+  </data>
+  <data name="Discovery.Network.Invalid" xml:space="preserve">
+    <value>Enter the first three numbers of a local network, e.g. 192.168.1.</value>
+  </data>
+  <data name="Discovery.NoAnswer" xml:space="preserve">
+    <value>The device didn't answer. Try again.</value>
+  </data>
+  <data name="Discovery.None.Already_One" xml:space="preserve">
+    <value>{0} device on this network is already in Contactor.</value>
+  </data>
+  <data name="Discovery.None.Already_Other" xml:space="preserve">
+    <value>{0} devices on this network are already in Contactor.</value>
+  </data>
+  <data name="Discovery.None.Text" xml:space="preserve">
+    <value>Contactor looked for Tasmota and Shelly devices at {0}.1 to {0}.254. Check that they are switched on and on the same network, or search another network.</value>
+    <comment>{0} is the network searched, e.g. 192.168.1.</comment>
+  </data>
+  <data name="Discovery.None.Title" xml:space="preserve">
+    <value>No new devices found</value>
+  </data>
+  <data name="Discovery.NotHere" xml:space="preserve">
+    <value>Not here? Choose it yourself</value>
+  </data>
+  <data name="Discovery.NothingSwitched" xml:space="preserve">
+    <value>Nothing is switched.</value>
+  </data>
+  <data name="Discovery.OrChoose" xml:space="preserve">
+    <value>or choose it yourself</value>
+  </data>
+  <data name="Discovery.PasswordMissing" xml:space="preserve">
+    <value>Enter its password.</value>
+  </data>
+  <data name="Discovery.Results.Intro" xml:space="preserve">
+    <value>Tick the ones to add. Each one becomes a board of its own.</value>
+  </data>
+  <data name="Discovery.Results.IntroGuide" xml:space="preserve">
+    <value>Tick the ones to add. The first one is set up now. The others are added as boards you can set up in Settings.</value>
+  </data>
+  <data name="Discovery.Results.Title" xml:space="preserve">
+    <value>Devices found</value>
+  </data>
+  <data name="Discovery.SearchAgain" xml:space="preserve">
+    <value>Search again</value>
+  </data>
+  <data name="Discovery.Searching" xml:space="preserve">
+    <value>Searching {0}.1 to {0}.254</value>
+    <comment>{0} is the network searched, e.g. 192.168.1.</comment>
+  </data>
+  <data name="Discovery.SetUp" xml:space="preserve">
+    <value>Next: set up {0}</value>
+    <comment>{0} is the first ticked device's name.</comment>
+  </data>
+  <data name="Discovery.Stop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="Discovery.TickOne" xml:space="preserve">
+    <value>Tick a device to add</value>
+  </data>
+  <data name="Discovery.Title" xml:space="preserve">
+    <value>Find devices on the network</value>
+  </data>
+  <data name="Discovery.WrongPassword" xml:space="preserve">
+    <value>Wrong password. Check it and try again.</value>
+  </data>
   <data name="Events.Activate" xml:space="preserve">
     <value>{0} made the relay active</value>
   </data>

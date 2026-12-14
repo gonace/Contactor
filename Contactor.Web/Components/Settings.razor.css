@@ -248,6 +248,26 @@ button:disabled {
     gap: 14px;
 }
 
+/* "Find devices on the network": big, above "+ Add a board by its address". */
+.find-devices {
+    min-height: 56px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+    text-decoration: none;
+    font-size: 17px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.card > .find-devices {
+    margin-top: 4px;
+}
+
 /* "+ Add a board": dashed, like "New group" on Relays. */
 .add-board {
     min-height: 48px;

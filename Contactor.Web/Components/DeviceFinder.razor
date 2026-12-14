@@ -1,0 +1,699 @@
+@implements IDisposable
+@using System.Net
+@using Contactor.Boards
+@using Contactor.Boards.Shelly
+@using Contactor.Boards.Tasmota
+@using Contactor.Web.Features.Boards
+@using Contactor.Web.Features.Discovery
+@using Contactor.Web.Features.Languages
+@using Contactor.Web.Features.Relays
+@inject DeviceSearch Search
+@inject DeviceAdd Adding
+@inject BoardRegistry Registry
+@inject BoardProblemText ProblemText
+@inject RelayStatusText RelayStatus
+@inject LocalClock Clock
+@inject ILogger<DeviceFinder> Log
+
+@* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota or Shelly
+   device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
+   setup guide's "Which relay board?", where the first ticked device is the board the guide sets up. Only reads: nothing
+   is switched. *@
+@if (_phase == Phase.Start)
+{
+    @if (!InGuide)
+    {
+        <div class="intro">
+            <h1 tabindex="-1">@Texts["Discovery.Title"]</h1>
+            <p>@Texts["Discovery.Intro"]</p>
+        </div>
+    }
+    @if (_askNetwork)
+    {
+        @NetworkField
+    }
+    <button type="button" class="find" disabled="@Busy" @onclick="StartAsync">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        @Texts["Discovery.Find"]
+    </button>
+    @if (InGuide)
+    {
+        <p class="hint">@Texts["Discovery.Find.Hint"]</p>
+    }
+}
+else if (_phase == Phase.Searching)
+{
+    <div class="intro">
+        <h1 tabindex="-1">@Texts["Discovery.Searching", _network.Text]</h1>
+        <p>@Texts["Discovery.NothingSwitched"]</p>
+    </div>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="@_total" aria-valuenow="@_asked">
+        <span style="width: @(Percent)%"></span>
+    </div>
+    <p class="hint">@Texts["Discovery.Asked", _asked, _total]</p>
+    @if (_rows.Count > 0)
+    {
+        <ul class="devices">
+            @foreach (var row in _rows)
+            {
+                <li class="device" @key="row.Key">
+                    <span class="info">
+                        <span class="name">@RowName(row)</span>
+                        <span class="line">@RowLine(row)</span>
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+    <div class="actions">
+        <button type="button" class="secondary" @onclick="Stop">@Texts["Discovery.Stop"]</button>
+    </div>
+}
+else if (_phase == Phase.Results)
+{
+    <div class="intro">
+        <h1 tabindex="-1">@Texts["Discovery.Results.Title"]</h1>
+        <p>@Texts[InGuide ? "Discovery.Results.IntroGuide" : "Discovery.Results.Intro"]</p>
+    </div>
+    <ul class="devices">
+        @foreach (var row in _rows)
+        {
+            var added = row.AddedBoardId is not null;
+            var id = $"device-{row.Key}";
+            <li class="@(added ? "device off" : row.Ticked ? "device ticked" : "device")" @key="row.Key">
+                <label for="@id">
+                    <input id="@id" type="checkbox" checked="@(row.Ticked && !added)" disabled="@(added || Busy)" @onchange="e => Tick(row, e.Value is true)" />
+                    <span class="info">
+                        <span class="name">@RowName(row)</span>
+                        <span class="line">@RowLine(row)</span>
+                        @if (row.Device.Probe.Id is { } deviceId)
+                        {
+                            <span class="mono">@deviceId</span>
+                        }
+                        @if (added)
+                        {
+                            <span class="status">@Texts["Discovery.Added.Row"]</span>
+                        }
+                        else if (row.Device.NeedsPassword)
+                        {
+                            <span class="status">@Texts["Discovery.NeedsPassword"]</span>
+                        }
+                    </span>
+                </label>
+                @if (!added && row.Ticked && row.Device.NeedsPassword)
+                {
+                    var passwordId = $"password-{row.Key}";
+                    <div class="password">
+                        <label for="@passwordId">@Texts["Boards.Password"]</label>
+                        <input id="@passwordId" type="password" autocomplete="off" maxlength="@MaxPassword(row)" disabled="@Busy" @bind="row.Password" @bind:event="oninput" />
+                    </div>
+                }
+                @if (row.Error is not null)
+                {
+                    <p class="row-error" role="alert">@row.Error</p>
+                }
+            </li>
+        }
+        @foreach (var board in Already)
+        {
+            <li class="device off" @key="@($"board-{board.BoardId}")">
+                <label>
+                    <input type="checkbox" checked disabled />
+                    <span class="info">
+                        <span class="name">@board.Name</span>
+                        <span class="line">@BoardLine(board)</span>
+                        <span class="status">@Texts["Discovery.Already"]</span>
+                    </span>
+                </label>
+            </li>
+        }
+    </ul>
+    <div class="actions">
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        @if (InGuide)
+        {
+            <button type="button" class="finish" disabled="@(Busy || FirstTicked is null)" @onclick="SetUpAsync">
+                @(FirstTicked is { } first ? Texts["Discovery.SetUp", RowName(first)] : Texts["Discovery.TickOne"])
+            </button>
+            <button type="button" class="secondary" disabled="@Busy" @onclick="StartAsync">@Texts["Discovery.SearchAgain"]</button>
+            <button type="button" class="link" disabled="@Busy" @onclick="ChooseYourselfAsync">@Texts["Discovery.NotHere"]</button>
+        }
+        else
+        {
+            <button type="button" class="finish" disabled="@(Busy || Ticked.Count == 0)" @onclick="AddAsync">
+                @(Ticked.Count == 0 ? Texts["Discovery.TickOne"] : Texts.Plural("Discovery.Add", Ticked.Count))
+            </button>
+            <button type="button" class="secondary" disabled="@Busy" @onclick="StartAsync">@Texts["Discovery.SearchAgain"]</button>
+            <a href="board/new" class="link">@Texts["Discovery.Missing"]</a>
+        }
+    </div>
+}
+else if (_phase == Phase.NothingFound)
+{
+    <div class="intro">
+        <h1 tabindex="-1">@Texts["Discovery.None.Title"]</h1>
+        <p>@Texts["Discovery.None.Text", _network.Text]</p>
+    </div>
+    @NetworkField
+    @if (Already.Count > 0)
+    {
+        <p class="hint">@Texts.Plural("Discovery.None.Already", Already.Count)</p>
+    }
+    <div class="actions">
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        <button type="button" class="finish" disabled="@Busy" @onclick="StartAsync">@Texts["Discovery.SearchAgain"]</button>
+        @if (InGuide)
+        {
+            <button type="button" class="link" disabled="@Busy" @onclick="ChooseYourselfAsync">@Texts["Discovery.NotHere"]</button>
+        }
+        else
+        {
+            <a href="board/new" class="link">@Texts["Discovery.AddByAddress"]</a>
+        }
+    </div>
+}
+else
+{
+    <div class="intro">
+        <h1 tabindex="-1">@Texts.Plural("Discovery.Done.Title", _added.Count)</h1>
+        <p>@Texts["Discovery.Done.Intro"]</p>
+    </div>
+    <ul class="devices">
+        @foreach (var boardId in _added)
+        {
+            @if (Registry.Find(boardId) is { } board)
+            {
+                <li @key="boardId">
+                    <a href="@($"board/{board.BoardId}")" class="@(board.State.IsConnected ? "board" : "board lost")">
+                        <span class="info">
+                            <span class="name">@board.Name</span>
+                            <span class="line">@BoardLine(board)</span>
+                            <span class="board-status"><span class="dot" aria-hidden="true"></span>@StatusText(board)</span>
+                        </span>
+                    </a>
+                </li>
+            }
+        }
+    </ul>
+    <div class="actions">
+        <a href="settings" class="finish">@Texts["Discovery.Done"]</a>
+    </div>
+}
+
+@code {
+    /// <summary>What the finder shows.</summary>
+    public enum Phase
+    {
+        /// <summary>Before a search: the button, and the network to search when there is nothing to go by.</summary>
+        Start,
+
+        /// <summary>Asking every address; devices show as they answer, and "Stop".</summary>
+        Searching,
+
+        /// <summary>The devices found, each with its box to tick.</summary>
+        Results,
+
+        /// <summary>No new device answered.</summary>
+        NothingFound,
+
+        /// <summary>Under Settings: the devices added, each with its status.</summary>
+        Added,
+    }
+
+    /// <summary>In the setup guide's "Which relay board?": the first ticked device is the board the guide sets up.</summary>
+    [Parameter]
+    public bool InGuide { get; set; }
+
+    /// <summary>Who adds the devices, for the events their address and password are logged with.</summary>
+    [Parameter]
+    public string? UserEmail { get; set; }
+
+    /// <summary>Starts the search as the finder opens, unless there is nothing to guess the network by.</summary>
+    [Parameter]
+    public bool StartAtOnce { get; set; }
+
+    /// <summary>Told when the finder leaves its start (true) or comes back to it (false).</summary>
+    [Parameter]
+    public EventCallback<bool> ActiveChanged { get; set; }
+
+    /// <summary>
+    /// The guide sets up the first ticked device as its board (its model chosen, its name, address and password filled
+    /// in): null when done, otherwise the message to show. The other ticked devices are added after it.
+    /// </summary>
+    [Parameter]
+    public Func<GuideDevice, Task<string?>>? SetUp { get; set; }
+
+    /// <summary>The guide's board is set up and every other ticked device added: on to the guide's next step.</summary>
+    [Parameter]
+    public EventCallback SetUpDone { get; set; }
+
+    /// <summary>"Not here? Choose it yourself": back to the brand and model.</summary>
+    [Parameter]
+    public EventCallback ChooseYourself { get; set; }
+
+    [CascadingParameter]
+    public PageOpener? Opener { get; set; }
+
+    /// <summary>The device the guide sets up: its model, name, address and the password typed for it.</summary>
+    public sealed record GuideDevice(BoardModel Model, string Name, BoardEndpoint Endpoint, string? Password)
+    {
+        // Never the password: the record's own ToString would print it.
+        public override string ToString() => $"{Model.Id} {Name} at {Endpoint}";
+    }
+
+    private Phase _phase = Phase.Start;
+    private SearchNetwork _network = SearchNetwork.Default;
+    private bool _askNetwork;
+    private string _networkText = "";
+    private string? _networkError;
+    private Run? _run;
+    private int _asked;
+    private int _total;
+    private int _nextKey;
+    private bool _busy;
+    private bool _disposed;
+    private string? _error;
+    private IReadOnlyDictionary<string, IReadOnlyList<IPAddress>> _hosts = new Dictionary<string, IReadOnlyList<IPAddress>>();
+    private readonly List<Row> _rows = [];
+    private readonly List<int> _added = [];
+
+    private bool Busy => _busy;
+
+    private int Percent => _total == 0 ? 0 : (int)Math.Round(100.0 * _asked / _total);
+
+    private List<Row> Ticked => [.. _rows.Where(r => r.Ticked && r.AddedBoardId is null)];
+
+    private Row? FirstTicked => Ticked.FirstOrDefault();
+
+    // The Tasmota and Shelly boards already in the app on the network searched: shown, never ticked or asked.
+    private List<LiveBoard> Already => [.. Registry.All.Where(b =>
+        b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model))
+        && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
+        && AddressesOf(b).Any(_network.Contains))];
+
+    // A board's saved host as the last search resolved it: its address, or what its name resolved to.
+    private IReadOnlyList<IPAddress> AddressesOf(LiveBoard board)
+    {
+        return _hosts.TryGetValue(board.Endpoint.Host.Trim(), out var addresses) ? addresses : [];
+    }
+
+    /// <summary>What the finder shows now.</summary>
+    public Phase Shown => _phase;
+
+    protected override void OnInitialized()
+    {
+        var (network, source) = SearchNetwork.Guess(Opener?.IP, Registry.All.Select(b => b.Endpoint.Host), OwnAddress.Read());
+        _network = network;
+        _networkText = network.Text;
+        _askNetwork = source == SearchNetworkSource.Default;
+        Registry.StateChanged += OnBoardChanged;
+    }
+
+    // The search starts once the page is live, never while it is prerendered: that answer would wait for the whole
+    // search, and the live page would search again.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && StartAtOnce && !_askNetwork && RendererInfo.IsInteractive)
+        {
+            await StartAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Registry.StateChanged -= OnBoardChanged;
+        _run?.Cancel.Cancel();
+    }
+
+    private RenderFragment NetworkField => __builder =>
+    {
+        <div class="field">
+            <label for="search-network">@Texts["Discovery.Network"]</label>
+            <input id="search-network" type="text" inputmode="decimal" autocomplete="off" maxlength="15" disabled="@Busy" @bind="_networkText" @bind:event="oninput" />
+            <p class="hint">@Texts["Discovery.Network.Hint"]</p>
+            @if (_networkError is not null)
+            {
+                <p class="error" role="alert">@_networkError</p>
+            }
+        </div>
+    };
+
+    // "Find devices on the network", "Search again": a new search of the network in the field, or the one guessed.
+    private async Task StartAsync()
+    {
+        if (_busy || _phase == Phase.Searching)
+        {
+            return;
+        }
+
+        if (_askNetwork || _phase == Phase.NothingFound)
+        {
+            if (SearchNetwork.Parse(_networkText) is not { } typed)
+            {
+                _networkError = Texts["Discovery.Network.Invalid"];
+                return;
+            }
+
+            _network = typed;
+            _networkText = typed.Text;
+        }
+
+        _networkError = null;
+        _error = null;
+        var run = new Run();
+        _run = run;
+        _rows.Clear();
+        _asked = 0;
+        _total = DeviceSearch.Addresses(_network, []).Count;
+        await MoveAsync(Phase.Searching);
+        try
+        {
+            // The boards saved by host name too: each is skipped and shown as already added, by what its name resolves to.
+            _hosts = await Search.ResolveAsync(Registry.All.Select(b => b.Endpoint.Host), run.Cancel.Token);
+            var skip = Registry.All.SelectMany(AddressesOf).Concat(OwnAddress.Read().Select(a => a.Address));
+            var addresses = DeviceSearch.Addresses(_network, skip);
+            _total = addresses.Count;
+            await Search.SearchAsync(addresses, update => OnUpdate(run, update), run.Cancel.Token);
+        }
+        catch (OperationCanceledException) when (run.Cancel.IsCancellationRequested)
+        {
+            // "Stop", or the page closed: what was found so far stays.
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Searching the network for devices failed");
+            _error = Texts["Common.SomethingWrong"];
+        }
+
+        if (_disposed || _run != run)
+        {
+            run.Cancel.Dispose();
+            return;
+        }
+
+        Drain(run);
+        _run = null;
+        run.Cancel.Dispose();
+        await MoveAsync(_rows.Count > 0 ? Phase.Results : Phase.NothingFound);
+    }
+
+    // From the search, on its own thread: kept for the page's thread to take.
+    private void OnUpdate(Run run, SearchUpdate update)
+    {
+        lock (run.Lock)
+        {
+            run.Asked = update.Asked;
+            if (update.Found is { } found)
+            {
+                run.Found.Add(found);
+            }
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (!_disposed && _run == run)
+            {
+                Drain(run);
+                StateHasChanged();
+            }
+        });
+    }
+
+    // On the page's thread: what the search found since the last time, new devices ticked.
+    private void Drain(Run run)
+    {
+        lock (run.Lock)
+        {
+            _asked = run.Asked;
+            foreach (var found in run.Found)
+            {
+                _rows.Add(new Row(_nextKey++, found) { Ticked = true });
+            }
+
+            run.Found.Clear();
+        }
+    }
+
+    private void Stop()
+    {
+        _run?.Cancel.Cancel();
+    }
+
+    private void Tick(Row row, bool ticked)
+    {
+        if (!_busy && row.AddedBoardId is null)
+        {
+            row.Ticked = ticked;
+            row.Error = null;
+        }
+    }
+
+    // Under Settings, "Add N devices": each ticked device, one at a time. When every one is added, the list of them.
+    private async Task AddAsync()
+    {
+        if (_busy || UserEmail is null || Ticked.Count == 0)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            foreach (var row in Ticked)
+            {
+                await AddRowAsync(row, null);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Adding found devices failed");
+            _error = Texts["Discovery.AddFailed"];
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (_error is null && Ticked.Count == 0 && _rows.All(r => r.Error is null))
+        {
+            await MoveAsync(Phase.Added);
+        }
+    }
+
+    private async Task AddRowAsync(Row row, DeviceProbe? identified)
+    {
+        var result = await Adding.AddAsync(row.Device, identified, row.Password, UserEmail!, CancellationToken.None);
+        if (result is { Outcome: DeviceAddOutcome.Added, Board: { } board })
+        {
+            row.AddedBoardId = board.BoardId;
+            row.Ticked = false;
+            row.Error = null;
+            row.Password = "";
+            _added.Add(board.BoardId);
+        }
+        else
+        {
+            row.Error = ErrorText(result.Outcome, result.Message);
+        }
+    }
+
+    // In the guide, "Next: set up …": every ticked device that asks for a password is read with it first, so nothing is
+    // set up or added while a password is wrong. Then the guide's board, then the others.
+    private async Task SetUpAsync()
+    {
+        if (_busy || UserEmail is null || SetUp is null || FirstTicked is not { } first)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var done = false;
+        try
+        {
+            var ticked = Ticked;
+            Dictionary<Row, DeviceProbe> identified = [];
+            foreach (var row in ticked)
+            {
+                var (probe, outcome) = await Adding.IdentifyAsync(row.Device, row.Password, CancellationToken.None);
+                if (probe is null)
+                {
+                    row.Error = ErrorText(outcome, null);
+                    continue;
+                }
+
+                row.Error = null;
+                identified[row] = probe;
+            }
+
+            if (identified.Count < ticked.Count)
+            {
+                return;
+            }
+
+            // The guide's board is renamed: its name now isn't taken.
+            var guideBoard = Registry.All.FirstOrDefault()?.BoardId;
+            var taken = Registry.All.Where(b => b.BoardId != guideBoard).Select(b => b.Name).ToList();
+            var chosen = identified[first];
+            var setUp = new GuideDevice(chosen.Model!, DeviceAdd.NameFor(chosen, taken), first.Device.Where.Endpoint, first.Device.NeedsPassword ? first.Password : null);
+            if ((_error = await SetUp(setUp)) is not null)
+            {
+                return;
+            }
+
+            foreach (var row in ticked.Skip(1))
+            {
+                await AddRowAsync(row, identified[row]);
+            }
+
+            done = ticked.Skip(1).All(r => r.AddedBoardId is not null);
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Setting up found devices failed");
+            _error = Texts["Discovery.AddFailed"];
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (done)
+        {
+            await SetUpDone.InvokeAsync();
+        }
+    }
+
+    private async Task ChooseYourselfAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _run?.Cancel.Cancel();
+        _rows.Clear();
+        await MoveAsync(Phase.Start);
+        await ChooseYourself.InvokeAsync();
+    }
+
+    private async Task MoveAsync(Phase phase)
+    {
+        var wasActive = _phase != Phase.Start;
+        _phase = phase;
+        if (wasActive != (phase != Phase.Start))
+        {
+            await ActiveChanged.InvokeAsync(phase != Phase.Start);
+        }
+
+        StateHasChanged();
+    }
+
+    private void OnBoardChanged(object? sender, BoardStateChange change)
+    {
+        if (_phase == Phase.Added && _added.Contains(change.BoardId))
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+    }
+
+    private string ErrorText(DeviceAddOutcome outcome, string? message)
+    {
+        return outcome switch
+        {
+            DeviceAddOutcome.PasswordMissing => Texts["Discovery.PasswordMissing"],
+            DeviceAddOutcome.WrongPassword => Texts["Discovery.WrongPassword"],
+            DeviceAddOutcome.NoAnswer => Texts["Discovery.NoAnswer"],
+            _ => message ?? Texts["Discovery.AddFailed"],
+        };
+    }
+
+    // The device's own name; its model's when it has none; "Tasmota device" while it needs its password to be read.
+    private string RowName(Row row)
+    {
+        var probe = row.Device.Probe;
+        return probe.Name ?? probe.Model?.Name ?? Texts["Discovery.Device", Brand(row.Device.Make)];
+    }
+
+    // "Tasmota · 2 relays · 192.168.1.23", without the relays while it needs its password.
+    private string RowLine(Row row)
+    {
+        var address = row.Device.Where.Address.ToString();
+        return row.Device.Probe.Model is { } model
+            ? Texts["Discovery.Line", Brand(row.Device.Make), Texts.Plural("Settings.Relays", model.Capabilities.RelayCount), address]
+            : Texts["Discovery.LineNoRelays", Brand(row.Device.Make), address];
+    }
+
+    private static string Brand(DeviceMake make)
+    {
+        return make == DeviceMake.Tasmota ? TasmotaModels.Brand : ShellyModels.Brand;
+    }
+
+    private static int MaxPassword(Row row)
+    {
+        return row.Device.Make == DeviceMake.Tasmota ? TasmotaApi.PasswordMaxLength : ShellyApi.PasswordMaxLength;
+    }
+
+    private string BoardLine(LiveBoard board)
+    {
+        var model = board.Model?.Name ?? Texts["Common.NoModel"];
+        var relays = Texts.Plural("Settings.Relays", board.Capabilities.RelayCount);
+        return board.Endpoint.HasHost
+            ? Texts["Settings.BoardLine.Host", model, relays, board.Endpoint.Host]
+            : Texts["Settings.BoardLine", model, relays];
+    }
+
+    // As Settings says it for each board.
+    private string StatusText(LiveBoard board)
+    {
+        var state = board.State;
+        return state.IsConnected ? Texts["Settings.Online"]
+            : !board.Endpoint.HasHost ? Texts["Settings.NoAddress"]
+            : state.Problem is { } problem ? ProblemText.Short(problem)
+            : !state.HasAnswered ? Texts["Settings.NoContactYet"]
+            : state.LastContactUtc is { } last ? Texts["Settings.NoContactSince", RelayStatus.When(Clock.ToLocal(last.UtcDateTime), Clock.Now)]
+            : Texts["Settings.NoContact"];
+    }
+
+    private sealed class Row(int key, FoundDevice device)
+    {
+        public int Key { get; } = key;
+
+        public FoundDevice Device { get; } = device;
+
+        public bool Ticked { get; set; }
+
+        /// <summary>The password typed for it. A secret: never logged or shown.</summary>
+        public string Password { get; set; } = "";
+
+        public string? Error { get; set; }
+
+        public int? AddedBoardId { get; set; }
+    }
+
+    // One search: its cancel, and what it found that the page hasn't taken yet.
+    private sealed class Run
+    {
+        public CancellationTokenSource Cancel { get; } = new();
+
+        public Lock Lock { get; } = new();
+
+        public List<FoundDevice> Found { get; } = [];
+
+        public int Asked { get; set; }
+    }
+}

@@ -55,6 +55,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private byte _relays;
     private byte _saved;
     private int _powerOnState = TasmotaApi.PowerOnSaved;
+    private string _deviceName = "Tasmota";
     private int _poweredOff;
     private long _answerDelayTicks;
     private DateTimeOffset? _bootedUtc;
@@ -171,6 +172,17 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
     /// <summary>The device's own host name, as <c>State</c> reports it.</summary>
     public const string HostName = "tasmota-5A1B2C-6956";
+
+    /// <summary>
+    /// <c>DeviceName</c>, "Device name displayed in the webUI" (docs): <c>FriendlyName1</c>'s default, "Tasmota"
+    /// (<c>FRIENDLY_NAME</c>, <c>my_user_config.h</c>; <c>SettingsDefaultSet</c>), until it is set "at the device". The
+    /// <c>Status</c> answer has it.
+    /// </summary>
+    public string DeviceName
+    {
+        get => Volatile.Read(ref _deviceName);
+        set => Volatile.Write(ref _deviceName, value ?? "");
+    }
 
     /// <summary>
     /// The name or address the app reaches the simulator by when it isn't 127.0.0.1, e.g. <c>host.docker.internal</c>:
@@ -994,6 +1006,12 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         {
             case "STATE":
                 return (StateJson(), StatusText(), false);
+            case "STATUS" when !hasIndex && data.Length == 0:
+                return (StatusJson(), "Status: the device's name", false);
+            case "STATUS":
+                // Status 0 to 13 (all, or one part) aren't simulated, only Status without a value.
+                return (CommandAnswer("Error", input), "Command error", true);
+
             case "POWER" when index >= 1 && index <= _model.Capabilities.RelayCount:
                 return Power(index, payload);
             case "POWERONSTATE":
@@ -1650,6 +1668,33 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         json.Append(",\"Wifi\":{\"AP\":1,\"SSId\":\"Workshop\",\"BSSId\":\"30:B5:C2:00:00:01\",\"Channel\":6,\"Mode\":\"11n\",\"RSSI\":100,\"Signal\":-48,\"LinkCount\":1,\"Downtime\":\"0T00:00:03\"}");
         json.Append(",\"Hostname\":\"" + HostName + "\",\"IPAddress\":\"127.0.0.1\"}");
         return json.ToString();
+    }
+
+    // CmndStatus at v16.0.0 without a value (payload -99): only the "Status" object, as a device without a template
+    // (Module 0), its FriendlyName list one name per relay (FRIENDLY_NAME, then "Tasmota2" …, SettingsDefaultSet), Power
+    // and PowerLock as ToBinary writes them with one digit per relay (relay 1 last), and every setting as by default but
+    // PowerOnState and the switch modes the simulator has.
+    private string StatusJson()
+    {
+        var count = _model.Capabilities.RelayCount;
+        byte relays;
+        lock (_lock)
+        {
+            relays = _relays;
+        }
+
+        var names = string.Join(",", Enumerable.Range(1, count).Select(i => i == 1 ? "\"Tasmota\"" : $"\"Tasmota{i.ToString(CultureInfo.InvariantCulture)}\""));
+        var modes = string.Join(",", SwitchModes.Concat(Enumerable.Repeat(0, MaxSwitches)).Take(MaxSwitches).Select(m => m.ToString(CultureInfo.InvariantCulture)));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{{\"Status\":{{\"Module\":0,\"DeviceName\":\"{TasmotaSimulatedRuleSet.Escape(DeviceName)}\",\"FriendlyName\":[{names}],\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":\"0\",\"Power\":\"{Binary(relays, count)}\",\"PowerLock\":\"{Binary(FailRelays, count)}\",\"PowerOnState\":{PowerOnState},\"LedState\":1,\"LedMask\":\"FFFF\",\"SaveData\":1,\"SaveState\":1,\"SwitchTopic\":\"0\",\"SwitchMode\":[{modes}],\"ButtonRetain\":0,\"SwitchRetain\":0,\"SensorRetain\":0,\"PowerRetain\":0,\"InfoRetain\":0,\"StateRetain\":0,\"StatusRetain\":0}}}}");
+    }
+
+    // ToBinary (ext_printf.cpp): at least this many digits, more when a higher bit is set.
+    private static string Binary(ulong value, int digits)
+    {
+        var text = Convert.ToString((long)value, 2);
+        return text.PadLeft(digits, '0');
     }
 
     private string StatusText()

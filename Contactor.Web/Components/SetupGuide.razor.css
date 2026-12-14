@@ -491,3 +491,27 @@ button:disabled {
         max-width: 640px;
     }
 }
+
+/* While "Find devices on the network" shows on "Which relay board?", its own buttons are under what it found. */
+.next.hidden {
+    display: none;
+}
+
+/* "or choose it yourself", between the search and the brand. */
+.or {
+    margin: 4px 0 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.or::before,
+.or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+}

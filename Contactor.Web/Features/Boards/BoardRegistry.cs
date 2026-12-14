@@ -481,16 +481,27 @@ public sealed partial class BoardRegistry : IAsyncDisposable
     public static string UniqueName(BoardModel model, IReadOnlyCollection<string> taken)
     {
         ArgumentNullException.ThrowIfNull(model);
+        return UniqueName(model.Name, taken);
+    }
+
+    /// <summary>
+    /// <paramref name="name"/>, or with a number after it when a board already has that name ("Tasmota 2"), within
+    /// <see cref="Board.NameMaxLength"/>: as <see cref="UniqueName(BoardModel, IReadOnlyCollection{string})"/> for a
+    /// device's own name.
+    /// </summary>
+    public static string UniqueName(string name, IReadOnlyCollection<string> taken)
+    {
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(taken);
-        var name = Board.DefaultName(model.Name);
-        for (var n = 2; taken.Contains(name, StringComparer.OrdinalIgnoreCase); n++)
+        var stem = Board.DefaultName(name);
+        var unique = stem;
+        for (var n = 2; taken.Contains(unique, StringComparer.OrdinalIgnoreCase); n++)
         {
             var suffix = $" {n}";
-            var stem = Board.DefaultName(model.Name);
-            name = (stem.Length + suffix.Length <= Board.NameMaxLength ? stem : stem[..(Board.NameMaxLength - suffix.Length)].TrimEnd()) + suffix;
+            unique = (stem.Length + suffix.Length <= Board.NameMaxLength ? stem : stem[..(Board.NameMaxLength - suffix.Length)].TrimEnd()) + suffix;
         }
 
-        return name;
+        return unique;
     }
 
     /// <summary>

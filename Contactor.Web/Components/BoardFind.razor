@@ -1,0 +1,36 @@
+@page "/board/find"
+@using Contactor.Web.Features.Identity
+@inject CurrentUser CurrentUser
+
+<PageTitle>@(Texts["Common.PageTitle", Texts["Discovery.Title"]])</PageTitle>
+
+@* "Find devices on the network" under Settings: the finder on a page of its own, as "Add a board" (BoardNew). The search
+   starts as the page opens, unless there is nothing to guess the network by. Leaving the page stops it. *@
+<div class="screen">
+    <header class="header">
+        <a href="settings" class="back">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+            @Texts["Common.Screen.Settings"]
+        </a>
+    </header>
+
+    <main class="content">
+        @if (_loaded)
+        {
+            <DeviceFinder UserEmail="@_user?.Email" StartAtOnce="true" />
+        }
+    </main>
+</div>
+
+<TabBar Current="TabBar.Tab.Settings" SideMenuOnly="true" />
+
+@code {
+    private SignedInUser? _user;
+    private bool _loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.GetAsync();
+        _loaded = true;
+    }
+}

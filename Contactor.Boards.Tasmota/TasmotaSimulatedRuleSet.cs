@@ -34,7 +34,7 @@ public sealed record TasmotaSimulatedRuleSet(int Number, bool Enabled = false, b
     }
 
     // EscapeJSONString (jsmn-shadinger, JsonGenerator.cpp): only these are escaped; any other character goes as it is.
-    private static string Escape(string text)
+    internal static string Escape(string text)
     {
         var escaped = new StringBuilder(text.Length);
         foreach (var c in text)

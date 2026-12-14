@@ -7,10 +7,20 @@
    dropdown under the field on a tablet or desktop. Shared by the setup guide (the first board) and "Add a board"
    (BoardNew). While a list is open, everything but the list and its field takes no focus or clicks: the page around it
    is told through OpenChanged. *@
-<div class="intro" inert="@(_sheet != Sheet.None)">
-    <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Model.Title"]</h1>
-    <p>@Texts["Boards.Model.Intro"]</p>
-</div>
+@if (!OnlyAbove)
+{
+    <div class="intro" inert="@(_sheet != Sheet.None)">
+        <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Model.Title"]</h1>
+        <p>@Texts["Boards.Model.Intro"]</p>
+    </div>
+}
+@* Always at the same place in the markup, so what it holds stays the same component when the rest comes and goes. *@
+@if (Above is not null)
+{
+    <div class="above" inert="@(_sheet != Sheet.None)">@Above</div>
+}
+@if (!OnlyAbove)
+{
 <div class="field" inert="@(_sheet == Sheet.Model)" @onkeydown="OnSheetKey">
     <span class="field-label" id="brand-label">@Texts["Boards.Model.Brand"]</span>
     <button type="button" class="select @(_sheet == Sheet.Brand ? "open" : null)" aria-haspopup="dialog" aria-expanded="@(_sheet == Sheet.Brand ? "true" : "false")"
@@ -59,6 +69,7 @@
     <div class="more" inert="@(_sheet != Sheet.None)">@ChildContent</div>
 }
 <p class="hint" inert="@(_sheet != Sheet.None)">@Texts["Boards.Model.NotListed"]</p>
+}
 
 @code {
     /// <summary>The chosen model's catalogue id; empty while none is chosen.</summary>
@@ -75,6 +86,17 @@
     /// <summary>Told when a list opens (true) or closes (false), so the page makes the rest inert meanwhile.</summary>
     [Parameter]
     public EventCallback<bool> OpenChanged { get; set; }
+
+    /// <summary>
+    /// What comes between the heading and the brand, e.g. the setup guide's "Find devices on the network"; inert while a
+    /// list is open.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? Above { get; set; }
+
+    /// <summary>Only <see cref="Above"/>, e.g. while the setup guide's search shows: the heading, brand and model go.</summary>
+    [Parameter]
+    public bool OnlyAbove { get; set; }
 
     /// <summary>More fields under the model, e.g. the new board's name; inert while a list is open.</summary>
     [Parameter]

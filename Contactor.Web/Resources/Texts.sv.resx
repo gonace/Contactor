@@ -735,6 +735,129 @@
   <data name="Debug.ToBoard" xml:space="preserve">
     <value>till kortet</value>
   </data>
+  <data name="Discovery.AddByAddress" xml:space="preserve">
+    <value>Lägg till ett reläkort med dess adress</value>
+  </data>
+  <data name="Discovery.AddFailed" xml:space="preserve">
+    <value>Enheten kunde inte läggas till. Försök igen.</value>
+  </data>
+  <data name="Discovery.Add_One" xml:space="preserve">
+    <value>Lägg till {0} enhet</value>
+  </data>
+  <data name="Discovery.Add_Other" xml:space="preserve">
+    <value>Lägg till {0} enheter</value>
+  </data>
+  <data name="Discovery.Added.Row" xml:space="preserve">
+    <value>Tillagd</value>
+  </data>
+  <data name="Discovery.Already" xml:space="preserve">
+    <value>Finns redan i Contactor</value>
+  </data>
+  <data name="Discovery.Asked" xml:space="preserve">
+    <value>{0} av {1} adresser tillfrågade</value>
+  </data>
+  <data name="Discovery.Device" xml:space="preserve">
+    <value>{0}-enhet</value>
+  </data>
+  <data name="Discovery.Done" xml:space="preserve">
+    <value>Klart</value>
+  </data>
+  <data name="Discovery.Done.Intro" xml:space="preserve">
+    <value>Var och en är ett eget reläkort. Tryck på ett för att ändra dess namn eller lösenord.</value>
+  </data>
+  <data name="Discovery.Done.Title_One" xml:space="preserve">
+    <value>{0} enhet tillagd</value>
+  </data>
+  <data name="Discovery.Done.Title_Other" xml:space="preserve">
+    <value>{0} enheter tillagda</value>
+  </data>
+  <data name="Discovery.Find" xml:space="preserve">
+    <value>Hitta enheter i nätverket</value>
+  </data>
+  <data name="Discovery.Find.Hint" xml:space="preserve">
+    <value>Hittar Tasmota- och Shelly-enheter. Inget slås på eller av.</value>
+  </data>
+  <data name="Discovery.Intro" xml:space="preserve">
+    <value>Contactor frågar varje adress i ditt nätverk om en Tasmota- eller Shelly-enhet svarar. Den läser bara: inget slås på eller av.</value>
+  </data>
+  <data name="Discovery.Line" xml:space="preserve">
+    <value>{0} · {1} · {2}</value>
+  </data>
+  <data name="Discovery.LineNoRelays" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Discovery.Missing" xml:space="preserve">
+    <value>Saknas någon? Lägg till den med dess adress</value>
+  </data>
+  <data name="Discovery.NeedsPassword" xml:space="preserve">
+    <value>Behöver ett lösenord</value>
+  </data>
+  <data name="Discovery.Network" xml:space="preserve">
+    <value>Nätverk att söka i</value>
+  </data>
+  <data name="Discovery.Network.Hint" xml:space="preserve">
+    <value>De tre första talen i adresserna i ditt nätverk, t.ex. 192.168.1.</value>
+  </data>
+  <data name="Discovery.Network.Invalid" xml:space="preserve">
+    <value>Skriv de tre första talen i ett lokalt nätverk, t.ex. 192.168.1.</value>
+  </data>
+  <data name="Discovery.NoAnswer" xml:space="preserve">
+    <value>Enheten svarade inte. Försök igen.</value>
+  </data>
+  <data name="Discovery.None.Already_One" xml:space="preserve">
+    <value>{0} enhet i det här nätverket finns redan i Contactor.</value>
+  </data>
+  <data name="Discovery.None.Already_Other" xml:space="preserve">
+    <value>{0} enheter i det här nätverket finns redan i Contactor.</value>
+  </data>
+  <data name="Discovery.None.Text" xml:space="preserve">
+    <value>Contactor letade efter Tasmota- och Shelly-enheter på {0}.1 till {0}.254. Kontrollera att de är påslagna och i samma nätverk, eller sök i ett annat nätverk.</value>
+  </data>
+  <data name="Discovery.None.Title" xml:space="preserve">
+    <value>Inga nya enheter hittades</value>
+  </data>
+  <data name="Discovery.NotHere" xml:space="preserve">
+    <value>Finns den inte här? Välj den själv</value>
+  </data>
+  <data name="Discovery.NothingSwitched" xml:space="preserve">
+    <value>Inget slås på eller av.</value>
+  </data>
+  <data name="Discovery.OrChoose" xml:space="preserve">
+    <value>eller välj den själv</value>
+  </data>
+  <data name="Discovery.PasswordMissing" xml:space="preserve">
+    <value>Skriv dess lösenord.</value>
+  </data>
+  <data name="Discovery.Results.Intro" xml:space="preserve">
+    <value>Bocka i de som ska läggas till. Var och en blir ett eget reläkort.</value>
+  </data>
+  <data name="Discovery.Results.IntroGuide" xml:space="preserve">
+    <value>Bocka i de som ska läggas till. Den första ställs in nu. De andra läggs till som reläkort som du kan ställa in under Inställningar.</value>
+  </data>
+  <data name="Discovery.Results.Title" xml:space="preserve">
+    <value>Hittade enheter</value>
+  </data>
+  <data name="Discovery.SearchAgain" xml:space="preserve">
+    <value>Sök igen</value>
+  </data>
+  <data name="Discovery.Searching" xml:space="preserve">
+    <value>Söker på {0}.1 till {0}.254</value>
+  </data>
+  <data name="Discovery.SetUp" xml:space="preserve">
+    <value>Nästa: ställ in {0}</value>
+  </data>
+  <data name="Discovery.Stop" xml:space="preserve">
+    <value>Stoppa</value>
+  </data>
+  <data name="Discovery.TickOne" xml:space="preserve">
+    <value>Bocka i en enhet att lägga till</value>
+  </data>
+  <data name="Discovery.Title" xml:space="preserve">
+    <value>Hitta enheter i nätverket</value>
+  </data>
+  <data name="Discovery.WrongPassword" xml:space="preserve">
+    <value>Fel lösenord. Kontrollera det och försök igen.</value>
+  </data>
   <data name="Events.Activate" xml:space="preserve">
     <value>{0} gjorde reläet aktivt</value>
   </data>

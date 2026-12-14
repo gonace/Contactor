@@ -37,6 +37,12 @@ h1:focus {
     gap: 8px;
 }
 
+.above {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
 .more {
     display: flex;
     flex-direction: column;

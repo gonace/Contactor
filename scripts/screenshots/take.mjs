@@ -295,7 +295,7 @@ try {
         ['schedule', 'schedule/1', null, false],
         ['events', 'events', null, false],
         // Just tall enough for the People card to end above the tab bar, with Backups not yet showing.
-        ['settings', 'settings', null, false, 974],
+        ['settings', 'settings', null, false, 1044],
     ];
     await shoot(browser, 'light', shots);
     await shoot(browser, 'dark', shots.filter(([name]) => name === 'relays'));

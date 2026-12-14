@@ -26,6 +26,8 @@ Tasmota's own documentation, the page *Commands* (https://tasmota.github.io/docs
 | Commands List → *Control* | `PulseTime<x>`, x = `1..32`: "Display the amount of `PulseTime` remaining on the corresponding Relay<x>". A value is "the duration to keep Relay<x> `ON` when `Power<x> ON` command is issued. After this amount of time, the power will be turned `OFF`". `0` / `OFF` "disable use of PulseTime for Relay<x>", `1..111` in 0.1 second steps, `112..64900` in seconds offset by 100 |
 | Commands List → *Rules* | `Rule<x>`: `0` "disable Rule<x>", `1` "enable Rule<x>", `2` toggle, `4` to `10` one-shot and stop-on-error, `<value>` "define Rule<x>", `+<value>` "append to Rule<x>", `"` "clear Rule<x>". `Rule0`: "Same functionality as Rule<x> but affects all rulesets at once" (the app never sends it) |
 | Commands List → *Management* | `State`: "Display current device state" |
+| Commands List → *Management* | `Status`: "` ` = show abbreviated status information" (used only to find a device on the network) |
+| Commands List → *Management* | `DeviceName`: "Device name displayed in the webUI and used for HA autodiscovery", "(default = `FriendlyName1` value)" |
 | Commands List → *Wi-Fi* | `WebPassword`: "set webUI password (32 char limit) for user `WEB_USERNAME` (Default WEB_USERNAME = `admin`)" |
 | Commands List → *MQTT* | `StateText<x>`: 1 is the `OFF` state text, 2 the `ON` state text |
 | Commands List → *Management* | `GPIO`: "Show current component assignments of the Module's configurable GPIO", `255` / `All` "Show component assignments for all the devices available GPIO" |
@@ -97,6 +99,10 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>`. `SendKey` takes the device's group topic as its own, and the device listens on both |
 | `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
 | `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
+| `support_command.ino`, `CmndStatus` | `Status` without a value (index 1, payload -99) answers only `{"Status":{"Module":<n>,"DeviceName":"<name>","FriendlyName":[…],"Topic":…,"ButtonTopic":…,"Power":"<binary>","PowerLock":"<binary>","PowerOnState":<n>,"LedState":<n>,"LedMask":"<hex>","SaveData":<n>,"SaveState":<n>,"SwitchTopic":…,"SwitchMode":[32 numbers],"ButtonRetain":…,"SwitchRetain":…,"SensorRetain":…,"PowerRetain":…,"InfoRetain":…,"StateRetain":…,"StatusRetain":…}}`. `FriendlyName` has one name per device (`devices_present`, at most `MAX_FRIENDLYNAMES` 8), and `Power` counts lights too, so the relays are counted from `State`, as the client does; only `DeviceName` is taken from it |
+| `tasmota_support/settings.ino`, `SettingsDefaultSet`; `my_user_config.h` | `DeviceName` empty at first, so `FriendlyName1`, `FRIENDLY_NAME` `Tasmota` |
+| `lib/default/Ext-printf/src/ext_printf.cpp`, `ToBinary` (`%*_b`) | `Power` and `PowerLock` in `Status`: the bits as `0` and `1`, highest first, at least one digit per device |
+| `xdrv_01_9_webserver.ino`, `HandleHttpCommand`; `include/i18n.h`; `language/en_GB.h` | The 401 body: `{"` `D_RSLT_WARNING` `":"` `D_NEED_USER_AND_PASSWORD` `"}`, that is `{"WARNING":"Need user=<username>&password=<password>"}` in English. `WARNING` is the same in every language (`i18n.h`); the text is translated, so a device is known by the one key alone |
 | `tasmota_support/support_command.ino`, `CommandHandler` | A firmware without `USE_TIMERS` doesn't know `Timers` or `Timer<x>`, one without `USE_RULES` `Rule<x>`: `{"Command":"Unknown","Input":"TIMERS"}`, `"Input":"RULE"` (the index 1 left out) |
 
 No community source is used.
@@ -228,6 +234,16 @@ The 404 page repeats every argument, the password too, so the trace of a 404 sho
 
 The firmware also takes HTTP Basic (`WebAuthenticate`). The app uses the arguments, as the documentation shows.
 
+## Finding devices on the network
+
+"Find devices on the network" (`TasmotaProbe`, used by the app's `DeviceSearch`) asks an address `Status` with the
+`Referer` the client sends, then `State`: a `{"Status":{…,"DeviceName":"…",…}}` answer is a Tasmota with that name, and
+`State`'s `POWER` keys (as the client counts them) its relays. A 401 whose body is an object with the one key `WARNING`
+(`HandleHttpCommand`) is a Tasmota with a password: no password is sent in the search; on "Add" the same two reads go
+with the password typed (`user=admin&password=…`), and a 401 then is a wrong password. Anything else (a 404, another
+JSON, no JSON, more than 8,192 bytes, no answer in 3 s) is no Tasmota. Nothing else is ever sent: no command that
+switches a relay or changes a setting.
+
 ## The app's client
 
 `TasmotaClient` polls through `BoardPoller`:
@@ -262,7 +278,9 @@ and the Settings screen set the address and the password.
 
 `TasmotaSimulator` is a small HTTP/1.1 server on the loopback interface that answers as the firmware's source above
 does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnState`, `Timers` and `Timer<x>` (with
-`USE_SUNRISE`: clear, copy and JSON, `Invalid JSON`), `Rule<x>`, `Interlock` and `PulseTime<x>`, the 401, the 404 page, `Command` `Error` and `Unknown`, each
+`USE_SUNRISE`: clear, copy and JSON, `Invalid JSON`), `Rule<x>`, `Interlock` and `PulseTime<x>`, `Status` without a
+value (`CmndStatus`'s object, byte for byte, with `DeviceName`, which a test may set; other `Status` values answer
+`Command` `Error`, as they aren't simulated), the 401, the 404 page, `Command` `Error` and `Unknown`, each
 chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 
 - `UseIndexes` is `SetOption26`: a one-relay device names its relay `POWER1`.
@@ -316,6 +334,9 @@ chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 - That a device with `WebServer 1` (user level) answers its HTML page to `/cm`, which the app can't read.
 - The 401 and its body with a wrong password, with a language other than English (`D_NEED_USER_AND_PASSWORD`, `language/en_GB.h`,
   is translated), and with no password set.
+- That `Status` on a real device answers `CmndStatus`'s object with `DeviceName` (also on an older firmware, and with a
+  name set in the web page), and that "Find devices on the network" finds it with that name and its relays.
+- That the 401 body is `{"WARNING":"…"}` in another language too, so a device with a password is listed as needing one.
 - That a `PowerOnState` changed on the device's own console shows in the app within a minute.
 - That the device takes the app's requests with `SetOption128` 0, when the app has its IP address and when it has its host name, and what an IPv6 address gives (the source compares only `WiFi.localIP()`, with "TODO rework if IPv6").
 - That `Timers` on a real device answers one object with the switch and all 16 timers (`Mode` in it, as with
