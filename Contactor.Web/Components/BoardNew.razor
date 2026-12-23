@@ -168,6 +168,9 @@
     private BoardRelaysStep? _relaysStep;
     private BoardOwnRulesStep? _rulesStep;
     private BoardWhereStep.Fields _whereFields = new();
+
+    // The model _whereFields was typed for; null before the first board is made.
+    private BoardModel? _whereModel;
     private List<BoardRelaysStep.Row> _relays = [];
 
     // The board these steps made, from "Next" on the first step; null before. Cancel removes it again. It stays
@@ -292,7 +295,8 @@
     }
 
     // "Next" on the first step: the board is made now, so the next step can look for it. Back here, the same model
-    // keeps it (a new name renames it); another model takes it out again and makes a new one.
+    // keeps it (a new name renames it); another model takes it out again and makes a new one, with what was typed on
+    // "Where is the board?" kept.
     private async Task MakeBoardAsync()
     {
         if (_user is null)
@@ -333,7 +337,14 @@
 
         var board = await Registry.AddBoardAsync(model, name, CancellationToken.None);
         _boardId = board.BoardId;
-        _whereFields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
+        var fields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
+        if (_whereModel is { } before)
+        {
+            BoardWhereStep.Keep(_whereFields, before, fields, model);
+        }
+
+        _whereFields = fields;
+        _whereModel = model;
         _relays = await BoardRelaysStep.LoadAsync(Setup, board.BoardId, CancellationToken.None);
         Move(StepWhere);
     }
