@@ -9,6 +9,8 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <!-- Only to pin the version Aspire brings, see Directory.Packages.props. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
   
   <ItemGroup>
