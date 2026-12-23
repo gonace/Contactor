@@ -276,10 +276,11 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             throw new BoardNotConnectedException();
         }
 
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<OwnRulesTurnOff>(OwnRulesTurnOff.None);
-            await _poller.RunSwitchesAsync(token => TurnOffRestartPinsAndReadAsync([.. asked.OrderBy(r => r.Relay)], taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => TurnOffRestartPinsAndReadAsync(target, [.. asked.OrderBy(r => r.Relay)], taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value ?? OwnRulesTurnOff.None;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -450,10 +451,12 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         // A poll under way gives way. The board switches one pin per request, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent,
         // also after one that got no answer: over UDP one lost datagram says nothing about the next.
+        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
-            await _poller.RunSwitchesAsync(token => SwitchEachAsync(mask, on, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => SwitchEachAsync(target, mask, on, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -472,7 +475,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
 
     // Under the poller's lock. Returns the board's state read after the switches, which the poller takes as a poll's,
     // or none when that read failed, and puts the relays the board took in <paramref name="taken"/>.
-    private async Task<CommandReading<DaenetIp2Status>> SwitchEachAsync(ulong mask, bool on, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<DaenetIp2Status>> SwitchEachAsync(BoardEndpoint target, ulong mask, bool on, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         string? refusal = null;
         var unreadable = false;
@@ -486,7 +489,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
 
             try
             {
-                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
+                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken, target).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Confirmed(request.Oid, value, _layout), pdu);
                 taken.Value |= 1UL << (relay - 1);
                 unansweredInARow = 0;
@@ -548,6 +551,12 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             return default;
         }
 
+        if (Endpoint != target)
+        {
+            // Moved after the last request: the board at the new address says nothing about this command.
+            return default;
+        }
+
         try
         {
             return new CommandReading<DaenetIp2Status>(await ReadStatusAsync(readAnalog: false, RulesRead.Never, cancellationToken).ConfigureAwait(false));
@@ -564,7 +573,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
 
     // Under the poller's lock: cfgP5DupRST read again, then written once without the pins asked, then the board's state
     // read back with it. Puts what went off in taken.
-    private async Task<CommandReading<DaenetIp2Status>> TurnOffRestartPinsAndReadAsync(IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<DaenetIp2Status>> TurnOffRestartPinsAndReadAsync(BoardEndpoint target, IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
     {
         // Only pins read on this connection: nothing goes out while they are unknown (not read yet, or a board without
         // them). Not an answer, and not a failure of the board.
@@ -593,6 +602,8 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             throw new BoardRefusedException($"{ex.Message} Nothing was written.");
         }
 
+        // Not another board's pins.
+        EnsureSameBoard(target);
         _restartPins = now;
         var echoed = now;
         var write = now & ~askedPins;
@@ -603,7 +614,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
             var request = DaenetIp2Snmp.SetRestartPins(NextRequestId(), community, write);
             try
             {
-                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
+                var (value, pdu) = await ExchangeAsync(request, routine: false, quietErrors: false, cancellationToken, target).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, DaenetIp2TraceText.Confirmed(request.Oid, value, _layout), pdu);
                 echoed = value;
             }
@@ -618,7 +629,8 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         DaenetIp2Status? status = null;
         try
         {
-            status = await ReadStatusAsync(readAnalog: false, RulesRead.Now, cancellationToken).ConfigureAwait(false);
+            // Not from a board at a new address: its pins say nothing about this one's.
+            status = Endpoint == target ? await ReadStatusAsync(readAnalog: false, RulesRead.Now, cancellationToken).ConfigureAwait(false) : null;
         }
         catch (Exception ex) when (ex is DaenetIp2RefusedException or DaenetIp2ProtocolException || IsNoAnswer(ex))
         {
@@ -766,6 +778,16 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         return none;
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #697).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The DAEnetIP2 v2 board's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     /// <summary>
     /// Sends one request and waits for its answer, <see cref="RequestTimeout"/> each time, <see cref="Attempts"/> times
     /// with the same request id: a set or a get does the same when done twice. Returns the answer's value once
@@ -774,8 +796,9 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
     /// <see cref="DaenetIp2RefusedException"/> for an error-status and <see cref="DaenetIp2ProtocolException"/> for an
     /// answer that isn't one to it. With <paramref name="quietErrors"/>, its failures are traced as routine, for a read
     /// that failed before and is only tried again.
+    /// A command gives its <paramref name="target"/>: nothing is sent, also not once more, when the address moved from it.
     /// </summary>
-    private async Task<(int Value, string Pdu)> ExchangeAsync(DaenetIp2Request request, bool routine, bool quietErrors, CancellationToken cancellationToken)
+    private async Task<(int Value, string Pdu)> ExchangeAsync(DaenetIp2Request request, bool routine, bool quietErrors, CancellationToken cancellationToken, BoardEndpoint? target = null)
     {
         try
         {
@@ -798,6 +821,11 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
         var pdu = DaenetIp2Snmp.Hex(request.Pdu);
         for (var attempt = 1; ; attempt++)
         {
+            if (target is not null)
+            {
+                EnsureSameBoard(target);
+            }
+
             Trace(BoardTraceDirection.Sent, words, pdu, isRoutine: routine);
             using var timeout = new CancellationTokenSource(RequestTimeout, _timeProvider);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);

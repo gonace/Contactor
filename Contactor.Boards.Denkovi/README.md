@@ -172,6 +172,9 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time:
 - The client sends a request for every relay in the mask, also when the board refuses one or its answer can't be read.
   "All off" and a group's interlock depend on every OFF being sent.
 - A request with no answer, also on a new connection, stops the rest of the mask: the board is gone.
+- The whole command goes to the address it started on. When the address changes while it runs, nothing more is sent, also
+  not a request once more on a new connection: the command throws `BoardNotConnectedException` (issue #697). Turning
+  off week schedule rows returns what the board confirmed before that.
 - An empty mask sends nothing and returns no relays.
 - When the board takes no relay, the command throws "The smartDEN board didn't take the command: …"
   (`BoardNotConnectedException`). A refusal never leaves the client as `BoardRefusedException`.
@@ -491,6 +494,8 @@ A command (ON or OFF) switches the relays in the mask one at a time, as on the s
   further relay would hold the board's lock 2 s more, and an interlock OFF and the screens wait behind it. So a board
   that is gone costs a command about 4 s, whatever its mask. The command then returns the relays taken before, without
   the read after, and the poller reads the board at once.
+- The whole command goes to the address it started on. When the address changes while it runs, nothing more is sent, and
+  no request is asked again: the command throws `BoardNotConnectedException` (issue #697).
 - An empty mask sends nothing and returns no relays.
 - When the board takes no relay, the command throws "The DAEnetIP2 v2 board didn't take the command: …"
   (`BoardNotConnectedException`). A refusal never leaves the client as `BoardRefusedException`.

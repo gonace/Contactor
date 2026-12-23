@@ -190,6 +190,8 @@ A command (ON or OFF) switches the relays in the mask one at a time:
 - The client sends a request for every relay in the mask, also when the module refuses one or its answer can't be read.
   "All off" and a group's interlock depend on every OFF being sent.
 - A request with no answer, also on a new connection, stops the rest of the mask: the module is gone.
+- The whole command goes to the address it started on. When the address changes while it runs, nothing more is sent, also
+  not a request once more on a new connection: the command throws `BoardNotConnectedException` (issue #697).
 - An empty mask sends nothing and returns no relays.
 - When the module takes no relay, the command throws "The ADAM module didn't take the command: …"
   (`BoardNotConnectedException`). A refusal never leaves the client as `BoardRefusedException`.

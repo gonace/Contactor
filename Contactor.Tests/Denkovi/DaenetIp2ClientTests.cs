@@ -548,6 +548,29 @@ public sealed class DaenetIp2ClientTests
         Assert.Null(run.Client.State.Status);
     }
 
+    // The address moves while the board gives no answer: the request isn't asked again, and the next relay's isn't sent, to
+    // either board (issue #697).
+    [Fact]
+    public async Task Should_SendNothingMore_WhenTheAddressMovesDuringACommand()
+    {
+        await using var first = Started(DaenetIp2Models.Relays8);
+        await using var second = Started(DaenetIp2Models.Relays8);
+        await using var run = ClientRun.Start(first.Port, DaenetIp2Models.Relays8, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        first.NoAnswer = true;
+
+        var sent = run.Client.TurnOnAsync(0b0011, Cancel);
+        await Wait.UntilAsync(() => first.UnansweredCount == 1 && run.Time.Waits(DaenetIp2Client.RequestTimeout));
+        run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+        run.Time.Advance(DaenetIp2Client.RequestTimeout);
+        var error = await Assert.ThrowsAsync<BoardNotConnectedException>(() => sent);
+
+        Assert.EndsWith("address changed, or it was lost: nothing more was sent.", error.Message, StringComparison.Ordinal);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(1, first.UnansweredCount);
+        Assert.True(second.State.Relays.IsEmpty);
+    }
+
     [Fact]
     public async Task Should_MoveToAnotherBoard_WhenTheAddressChanges()
     {

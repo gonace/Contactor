@@ -637,6 +637,62 @@ public sealed class SmartDenClientTests
         Assert.True(run.Client.State.IsOn(1));
     }
 
+    // The address moves, and the old board drops the connection, just as a command goes out: the new board gets none of
+    // it, neither the request sent once more nor the next relay's (issue #697).
+    [Fact]
+    public async Task Should_SendNothingToTheNewBoard_WhenTheAddressMovesDuringACommand()
+    {
+        await using var first = Started();
+        await using var second = Started();
+        await using var run = ClientRun.Start(first.Port, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        var moved = 0;
+        run.Client.Traced += (_, entry) =>
+        {
+            if (entry.Direction == BoardTraceDirection.Sent && entry.Text.Contains("relay 1", StringComparison.OrdinalIgnoreCase) && Interlocked.Exchange(ref moved, 1) == 0)
+            {
+                run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+                _ = first.CutPowerAsync();
+            }
+        };
+
+        var error = await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0011, Cancel));
+
+        Assert.EndsWith("address changed, or it was lost: nothing more was sent.", error.Message, StringComparison.Ordinal);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.True(second.State.Relays.IsEmpty);
+    }
+
+    // The address moves once the board confirmed the first row: that timer is returned, and no board gets the second write.
+    [Fact]
+    public async Task Should_ReturnWhatWentOff_AndSendNothingToTheNewBoard_WhenTheAddressMovesPartway()
+    {
+        await using var first = Started();
+        await using var second = Started();
+        foreach (var board in new[] { first, second })
+        {
+            await board.SetRowAsync(new SmartDenSimulatedRow(0, Enabled: true, Relays: 0b01, TurnOn: true, Hour: 6, Minute: 0, WeekDays: 0x7F));
+            await board.SetRowAsync(new SmartDenSimulatedRow(1, Enabled: true, Relays: 0b10, TurnOn: true, Hour: 6, Minute: 0, WeekDays: 0x7F));
+        }
+
+        await using var run = ClientRun.Start(first.Port, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        run.Client.Traced += (_, entry) =>
+        {
+            if (entry.Direction == BoardTraceDirection.Received && first.Register(SmartDenApi.RowEnableRegister) != SmartDenApi.RowEnabled)
+            {
+                run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+            }
+        };
+
+        var result = await run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer)], Cancel);
+
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.Taken);
+        Assert.Equal(SmartDenApi.RowEnabled, first.Register((ushort)(SmartDenApi.RowEnableRegister + 1)));
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal((SmartDenApi.RowEnabled, SmartDenApi.RowEnabled), (second.Register(SmartDenApi.RowEnableRegister), second.Register((ushort)(SmartDenApi.RowEnableRegister + 1))));
+    }
+
     [Fact]
     public async Task Should_MoveToAnotherBoard_WhenTheAddressChanges()
     {

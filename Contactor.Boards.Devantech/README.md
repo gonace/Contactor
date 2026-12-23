@@ -224,6 +224,8 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time:
 - First the client sends 0x7A. When the board locked again, it sends the password again.
 - The client sends 0x20 or 0x21 for every relay in the mask, also when the board refuses one.
 - A command with no answer, also on a new connection, stops the rest of the mask: the board is gone.
+- The whole command goes to the address it started on. When the address changes while it runs, nothing more is sent, also
+  not a command once more on a new connection: the command throws `BoardNotConnectedException` (issue #697).
 - When the board takes no relay, the command throws "The Devantech board didn't take the command: …".
 - Otherwise it returns the relays the board confirmed. A refused relay, or one whose answer couldn't be read, isn't among them.
 - When a command gets no answer, the command throws "The Devantech board didn't answer; the command may not have been

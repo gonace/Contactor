@@ -328,10 +328,12 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         // A poll under way gives way. The board switches one relay per command, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent.
         // Only a command that gets no answer at all, also on a new connection (the board is gone), stops it.
+        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
-            await _poller.RunSwitchesAsync(token => SwitchEachAsync(mask, request, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => SwitchEachAsync(target, mask, request, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -349,11 +351,11 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
 
     // Under the poller's lock. Returns the board's state read after the switches, which the poller takes as a poll's,
     // or none when that read failed, and puts the relays the board took in <paramref name="taken"/>.
-    private async Task<CommandReading<DevantechStatus>> SwitchEachAsync(ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<DevantechStatus>> SwitchEachAsync(BoardEndpoint target, ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         try
         {
-            await SwitchAsync(mask, requestFor, taken, cancellationToken).ConfigureAwait(false);
+            await SwitchAsync(target, mask, requestFor, taken, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -361,6 +363,12 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             // the next command's read can't count it.
             _pendingAnalog = null;
             throw;
+        }
+
+        if (Endpoint != target)
+        {
+            // Moved after the last request: the board at the new address says nothing about this command.
+            return default;
         }
 
         try
@@ -378,11 +386,11 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
 
     // Under the poller's lock: unlocks the board and switches each relay of the mask, and puts the relays the board took
     // in <paramref name="taken"/>. Throws when not one was taken.
-    private async Task SwitchAsync(ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    private async Task SwitchAsync(BoardEndpoint target, ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         // The board locks again after 30 s without a command, so a command checks first. A board it can't unlock
         // switches nothing: that throws before any relay is sent.
-        await UnlockAsync(cancellationToken).ConfigureAwait(false);
+        await UnlockAsync(cancellationToken, target).ConfigureAwait(false);
 
         string? refusal = null;
         var unreadable = false;
@@ -393,7 +401,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             try
             {
                 var request = requestFor(relay);
-                var answer = (await ExchangeAsync(request, routine: false, cancellationToken).ConfigureAwait(false))[0];
+                var answer = (await ExchangeAsync(request, routine: false, cancellationToken, target).ConfigureAwait(false))[0];
                 if (answer is not (DevantechApi.Success or DevantechApi.Failure))
                 {
                     throw Unreadable(string.Create(CultureInfo.InvariantCulture, $"The board answered {answer:X2} to a relay command."), [answer]);
@@ -572,9 +580,9 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
 
     // Asks whether the board is locked, and sends the password when it is. Throws DevantechAccessDeniedException when
     // the board refuses the password, or asks for one and there is none.
-    private async Task UnlockAsync(CancellationToken cancellationToken)
+    private async Task UnlockAsync(CancellationToken cancellationToken, BoardEndpoint? target = null)
     {
-        var answer = (await ExchangeAsync(DevantechProtocol.GetUnlockTime(), routine: false, cancellationToken).ConfigureAwait(false))[0];
+        var answer = (await ExchangeAsync(DevantechProtocol.GetUnlockTime(), routine: false, cancellationToken, target).ConfigureAwait(false))[0];
         if (answer is > DevantechApi.UnlockSeconds and not DevantechApi.NoPassword)
         {
             throw Unreadable(string.Create(CultureInfo.InvariantCulture, $"The board answered {answer:X2} to the lock check."), [answer]);
@@ -594,7 +602,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             throw new DevantechAccessDeniedException(message, new ConnectionProblem(ConnectionProblemKind.LoginNeeded, _model));
         }
 
-        var result = (await ExchangeAsync(DevantechProtocol.Password(password), routine: false, cancellationToken).ConfigureAwait(false))[0];
+        var result = (await ExchangeAsync(DevantechProtocol.Password(password), routine: false, cancellationToken, target).ConfigureAwait(false))[0];
         if (result is not (DevantechApi.PasswordAccepted or DevantechApi.PasswordRefused))
         {
             throw Unreadable(string.Create(CultureInfo.InvariantCulture, $"The board answered {result:X2} to the password."), [result]);
@@ -621,6 +629,16 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         return exception is DevantechRefusedException or DevantechProtocolException or DevantechAccessDeniedException or DevantechWrongModelException;
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #697).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The Devantech board's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     /// <summary>
     /// Sends one command and reads its answer, within <see cref="RequestTimeout"/>, on the open connection or a new one.
     /// Traces the command and anything but an answer, which the caller traces as it knows what it says. Closes the
@@ -628,13 +646,23 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
     /// board may close one it found idle) before any of the answer came, the command goes once more on a new connection,
     /// which is checked and unlocked first: every command the client sends does the same when done twice (reading,
     /// switching one relay, starting its pulse again, the password).
+    /// A command gives its <paramref name="target"/>: nothing is sent, also not once more, when the address moved from it.
     /// </summary>
-    private async Task<byte[]> ExchangeAsync(DevantechRequest request, bool routine, CancellationToken cancellationToken)
+    private async Task<byte[]> ExchangeAsync(DevantechRequest request, bool routine, CancellationToken cancellationToken, BoardEndpoint? target = null)
     {
+        if (target is not null)
+        {
+            EnsureSameBoard(target);
+        }
+
         // Not one just opened to check and unlock it: that one goes nowhere else. One opened before this call, also just
         // before it (ReadAnalogAsync opens one first), counts as from before: its first command may go once more.
         var reused = _stream is not null && !_checking;
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+        if (target is not null)
+        {
+            EnsureSameBoard(target);
+        }
 
         try
         {
@@ -647,7 +675,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             if (reused)
             {
                 // Closed above, so the command goes on a new connection, and only once more: a new one isn't reused.
-                return await ExchangeAsync(request, routine, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, target).ConfigureAwait(false);
             }
 
             throw;
@@ -686,7 +714,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             if (reused && reader.BytesRead == 0)
             {
                 // Closed above, so the command goes on a new connection, and only once more: a new one isn't reused.
-                return await ExchangeAsync(request, routine, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, target).ConfigureAwait(false);
             }
 
             throw;
