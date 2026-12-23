@@ -274,6 +274,7 @@ public sealed class BoardAddingTests
     public async Task Should_KeepWhatWasTyped_WhenTheModelChanges()
     {
         await using var boards = await TwoBoards.StartAsync();
+        var registry = boards.App.Services.GetRequiredService<BoardRegistry>();
         using var page = await PageRenderer.StartAsync<BoardNew>(boards.App.Services, John, "John");
         await ChooseAsync(page, "Shelly", "shelly-1");
         await page.ClickAsync(Button("Next"));
@@ -287,11 +288,23 @@ public sealed class BoardAddingTests
         Assert.True(await ShowsAsync("port", "8161"));
         Assert.True(await ShowsAsync("password", "apple"));
 
+        // Saved, so the field is empty: the new board has it too, and the field says "unchanged".
+        await page.ClickAsync(Button("Go on without a connection"));
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+        await ChangeModelAsync("Shelly", "shelly-3", brandChosen: true);
+        Assert.Equal(("shelly-3", new BoardLogin("", "apple")), (registry.All[^1].Model!.Id, registry.All[^1].Login));
+        Assert.True(await ShowsAsync("password", ""));
+        Assert.True(await page.HasAsync(PageRenderer.With("placeholder", "unchanged")));
+        await page.ClickAsync(Button("Go on without a connection"));
+        Assert.Equal(new BoardLogin("", "apple"), registry.All[^1].Login);
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+
         // A community is no password.
         await ChangeModelAsync("Denkovi", "denkovi-daenetip2-v2-8");
         Assert.True(await ShowsAsync("host", "192.168.1.80"));
         Assert.True(await ShowsAsync("port", "8161"));
         Assert.True(await ShowsAsync("password", ""));
+        Assert.True(registry.All[^1].Login.IsNone);
 
         await page.TypeAsync(PageRenderer.With("id", "port"), "161");
         await ChangeModelAsync("Velleman", "vm204");

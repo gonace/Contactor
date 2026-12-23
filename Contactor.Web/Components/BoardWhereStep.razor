@@ -181,8 +181,8 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
     /// <summary>
     /// What was typed for a board of <paramref name="before"/>, for a new board of <paramref name="next"/> whose fields are
     /// <paramref name="fields"/>: the address and the port, except a port that was only <paramref name="before"/>'s default,
-    /// and the login when both models have the same kind (Issue #416). A saved password is never read back, so it is
-    /// typed again.
+    /// and the login when both models have the same kind (<see cref="SameLogin"/>, Issue #416). A saved password is never
+    /// in the fields: the page saves it on the new board itself.
     /// </summary>
     public static void Keep(Fields typed, BoardModel before, Fields fields, BoardModel next)
     {
@@ -193,13 +193,23 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         fields.Host = typed.Host;
         fields.Port = typed.Port.Trim() == before.DefaultPort.ToString(CultureInfo.InvariantCulture) ? "" : typed.Port;
 
-        // An SNMP community (LoginRequired) is no password for a board that has one, nor the other way round.
-        if (before.HasLogin && next.HasLogin && before.PasswordOnly == next.PasswordOnly && before.LoginRequired == next.LoginRequired)
+        if (SameLogin(before, next))
         {
             fields.NoLogin = typed.NoLogin;
             fields.Username = typed.Username.Length <= next.LoginMaxLength ? typed.Username : "";
             fields.NewPassword = typed.NewPassword.Length <= next.LoginMaxLength ? typed.NewPassword : "";
         }
+    }
+
+    /// <summary>
+    /// Whether two models have the same kind of login, so one's may be kept for the other: an SNMP community
+    /// (<see cref="BoardModel.LoginRequired"/>) is no password for a board that has one, nor the other way round.
+    /// </summary>
+    public static bool SameLogin(BoardModel before, BoardModel next)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(next);
+        return before.HasLogin && next.HasLogin && before.PasswordOnly == next.PasswordOnly && before.LoginRequired == next.LoginRequired;
     }
 
     /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is.</summary>

@@ -330,6 +330,11 @@
             return;
         }
 
+        // A password already saved ("Next" on "Where is the board?" saves it) goes with the board taken out: held until
+        // the new one has it, unless another was typed since or "no password" was ticked.
+        var saved = _whereModel is { } old && BoardWhereStep.SameLogin(old, model) && !_whereFields.NoLogin && _whereFields.NewPassword.Length == 0
+            ? Chosen?.Login
+            : null;
         if (_boardId is { } earlier && !await TakeOutAsync(earlier))
         {
             return;
@@ -337,6 +342,12 @@
 
         var board = await Registry.AddBoardAsync(model, name, CancellationToken.None);
         _boardId = board.BoardId;
+        if (saved is { Password.Length: > 0 })
+        {
+            // One the new model can't take isn't saved, so it is typed again.
+            await Address.SaveLoginAsync(board.BoardId, saved.Username, saved.Password, none: false, _user.Email, CancellationToken.None);
+        }
+
         var fields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
         if (_whereModel is { } before)
         {
