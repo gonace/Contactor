@@ -25,6 +25,9 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <!-- Aspire 17.0.1 brings YamlDotNet 18.1.0, which has a known vulnerability (GHSA-r5w3-c3gf-w53h). Pinned to a release
+         without it. Drop this, and its reference in Contactor.AppHost, once a restore without it reports no advisory. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>
 </Project>
