@@ -1268,6 +1268,32 @@ public sealed class DevantechClientTests
         Assert.Throws<BoardNotConnectedException>(client.Refresh);
     }
 
+    // The address moves, and the old board drops the connection, just as a command goes out: the new board gets none of
+    // it, neither the request sent once more nor the next relay's (issue #697).
+    [Fact]
+    public async Task Should_SendNothingToTheNewBoard_WhenTheAddressMovesDuringACommand()
+    {
+        await using var first = Started(DevantechModels.Eth008);
+        await using var second = Started(DevantechModels.Eth008);
+        await using var run = ClientRun.Start(first.Port, DevantechModels.Eth008, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        var moved = 0;
+        run.Client.Traced += (_, entry) =>
+        {
+            if (entry.Direction == BoardTraceDirection.Sent && entry.Text.Contains("relay 1", StringComparison.OrdinalIgnoreCase) && Interlocked.Exchange(ref moved, 1) == 0)
+            {
+                run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+                _ = first.CutPowerAsync();
+            }
+        };
+
+        var error = await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0011, Cancel));
+
+        Assert.EndsWith("address changed, or it was lost: nothing more was sent.", error.Message, StringComparison.Ordinal);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.True(second.State.Relays.IsEmpty);
+    }
+
     [Fact]
     public async Task Should_MoveToAnotherBoard_WhenTheAddressChanges()
     {

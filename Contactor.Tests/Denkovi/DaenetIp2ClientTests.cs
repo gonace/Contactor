@@ -548,6 +548,53 @@ public sealed class DaenetIp2ClientTests
         Assert.Null(run.Client.State.Status);
     }
 
+    // The address moves while the board gives no answer: the request isn't asked again, and the next relay's isn't sent, to
+    // either board (issue #697).
+    [Fact]
+    public async Task Should_SendNothingMore_WhenTheAddressMovesDuringACommand()
+    {
+        await using var first = Started(DaenetIp2Models.Relays8);
+        await using var second = Started(DaenetIp2Models.Relays8);
+        await using var run = ClientRun.Start(first.Port, DaenetIp2Models.Relays8, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        first.NoAnswer = true;
+
+        var sent = run.Client.TurnOnAsync(0b0011, run.Stopping);
+        await Wait.UntilAsync(() => first.UnansweredCount == 1 && run.Time.Waits(DaenetIp2Client.RequestTimeout));
+        run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+        run.Time.Advance(DaenetIp2Client.RequestTimeout);
+        var error = await Assert.ThrowsAsync<BoardNotConnectedException>(() => Done(sent));
+
+        Assert.EndsWith("address changed, or it was lost: nothing more was sent.", error.Message, StringComparison.Ordinal);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(1, first.UnansweredCount);
+        Assert.True(second.State.Relays.IsEmpty);
+    }
+
+    // The address moves while the restart pins are read again, right before the write: neither board is written.
+    [Fact]
+    public async Task Should_WriteNoRestartPins_WhenTheAddressMovesBeforeTheWrite()
+    {
+        await using var first = Started(DaenetIp2Models.Relays8);
+        await using var second = Started(DaenetIp2Models.Relays8);
+        await first.SetRestartPinsAsync(0b0000_0011);
+        await second.SetRestartPinsAsync(0b0000_0110);
+        await using var run = ClientRun.Start(first.Port, DaenetIp2Models.Relays8, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        run.Client.Traced += (_, entry) =>
+        {
+            if (entry.Direction == BoardTraceDirection.Sent && entry.Text.StartsWith("Ask for the restart pins", StringComparison.Ordinal))
+            {
+                run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+            }
+        };
+
+        await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Restart)], Cancel));
+
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal((0b0000_0011, 0b0000_0110), (first.RestartPins, second.RestartPins));
+    }
+
     [Fact]
     public async Task Should_MoveToAnotherBoard_WhenTheAddressChanges()
     {

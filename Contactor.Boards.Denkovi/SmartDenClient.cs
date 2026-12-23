@@ -184,8 +184,9 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
     /// Throws <see cref="ArgumentOutOfRangeException"/> for another kind of rule or a relay the board doesn't have, and
     /// <see cref="BoardNotConnectedException"/> without a connection, both before anything is sent; and
     /// <see cref="BoardNotConnectedException"/> when the schedule isn't known or couldn't be read again, or every rule's
-    /// rows changed (nothing sent), or no row went off. When the board stops answering partway, nothing more is sent and
-    /// the rows it confirmed before that are returned the same way (issue #644).
+    /// rows changed (nothing sent), or no row went off. When the board stops answering or its
+    /// address changes partway, nothing more is sent and the rows it confirmed before that are returned the same way
+    /// (issues #644 and #697).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {
@@ -224,10 +225,11 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             throw new BoardNotConnectedException();
         }
 
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<OwnRulesTurnOff>(OwnRulesTurnOff.None);
-            await _poller.RunSwitchesAsync(token => TurnOffRowsAndReadAsync(asked, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => TurnOffRowsAndReadAsync(target, asked, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value ?? OwnRulesTurnOff.None;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -365,10 +367,12 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         // A poll under way gives way. The board switches one relay per request, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent.
         // Only a request that gets no answer at all, also on a new connection (the board is gone), stops it.
+        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
-            await _poller.RunSwitchesAsync(token => SwitchEachAsync(mask, request, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => SwitchEachAsync(target, mask, request, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -387,7 +391,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
 
     // Under the poller's lock. Returns the board's state read after the switches, which the poller takes as a poll's,
     // or none when that read failed, and puts the relays the board took in <paramref name="taken"/>.
-    private async Task<CommandReading<SmartDenStatus>> SwitchEachAsync(ulong mask, Func<int, SmartDenRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<SmartDenStatus>> SwitchEachAsync(BoardEndpoint target, ulong mask, Func<int, SmartDenRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         string? refusal = null;
         var unreadable = false;
@@ -397,7 +401,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             // is and stops the rest: the poller counts it as a failed poll.
             try
             {
-                var answer = await ExchangeAsync(requestFor(relay), routine: false, cancellationToken).ConfigureAwait(false);
+                var answer = await ExchangeAsync(requestFor(relay), routine: false, cancellationToken, target: target).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, SmartDenTraceText.Confirmed(answer), SmartDenModbus.Hex(answer));
                 taken.Value |= 1UL << (relay - 1);
             }
@@ -423,6 +427,12 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             throw unreadable ? new SmartDenProtocolException(refusal!) : new BoardRefusedException(refusal!);
         }
 
+        if (Endpoint != target)
+        {
+            // Moved after the last request: the board at the new address says nothing about this command.
+            return default;
+        }
+
         try
         {
             // Not the schedule: a group's next step waits for this read.
@@ -439,7 +449,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
 
     // Under the poller's lock: the schedule read again, then one FC 06 per row behind the timers asked that is still as
     // the person saw it, then the board's state read back with the schedule. Puts what went off in taken.
-    private async Task<CommandReading<SmartDenStatus>> TurnOffRowsAndReadAsync(IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<SmartDenStatus>> TurnOffRowsAndReadAsync(BoardEndpoint target, IReadOnlyList<OwnRule> asked, StrongBox<OwnRulesTurnOff> taken, CancellationToken cancellationToken)
     {
         // The schedule as last read, which the person saw.
         if (_schedule is not { } seen)
@@ -460,6 +470,9 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         {
             throw new BoardNotConnectedException("The smartDEN board's week schedule couldn't be read again; nothing was sent.");
         }
+
+        // Not another board's schedule.
+        EnsureSameBoard(target);
 
         // All or nothing per rule: a rule's rows go only while the rows that switch its relay now are exactly the rows the
         // person saw, the same places with the same relays. Matching row by row isn't enough: a timer's ON and OFF rows
@@ -501,7 +514,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             sent = true;
             try
             {
-                var answer = await ExchangeAsync(SmartDenModbus.WriteRowEnable(NextTransaction(), row.Row, enable: false), routine: false, cancellationToken)
+                var answer = await ExchangeAsync(SmartDenModbus.WriteRowEnable(NextTransaction(), row.Row, enable: false), routine: false, cancellationToken, target: target)
                     .ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, SmartDenTraceText.Confirmed(answer), SmartDenModbus.Hex(answer));
                 off.Add(row.Row);
@@ -517,7 +530,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't turn off week schedule row {row.Row}: {ex.Message}"),
                     isError: true);
             }
-            catch (Exception ex) when (off.Count > 0 && IsNoAnswer(ex))
+            catch (Exception ex) when (off.Count > 0 && (IsNoAnswer(ex) || ex is BoardNotConnectedException))
             {
                 // The rows that went off are returned (issue #644).
                 Trace(
@@ -552,7 +565,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         }
 
         taken.Value = result;
-        if (stopped)
+        if (stopped || Endpoint != target)
         {
             // The read would meet the same. The poller reads at once instead, the schedule included.
             return default;
@@ -654,6 +667,16 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         return (registers, SmartDenModbus.Hex(answer));
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #697).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The smartDEN board's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     /// <summary>
     /// Sends one request and reads its answer, within <see cref="RequestTimeout"/>, on the open connection or a new one.
     /// Traces the request and anything but a good answer, which the caller traces as it knows what it says. Closes
@@ -661,9 +684,15 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
     /// out broken (the board may close one it found idle), the request goes once more on a new connection: reading the
     /// relays or the week schedule, switching one relay, starting its pulse or turning a schedule row off does the same
     /// when done twice.
+    /// A command gives its <paramref name="target"/>: nothing is sent, also not once more, when the address moved from it.
     /// </summary>
-    private async Task<byte[]> ExchangeAsync(SmartDenRequest request, bool routine, CancellationToken cancellationToken, bool again = true)
+    private async Task<byte[]> ExchangeAsync(SmartDenRequest request, bool routine, CancellationToken cancellationToken, bool again = true, BoardEndpoint? target = null)
     {
+        if (target is not null)
+        {
+            EnsureSameBoard(target);
+        }
+
         var reused = _stream is not null;
         try
         {
@@ -671,6 +700,11 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             if (!reused)
             {
                 await OpenAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (target is not null)
+            {
+                EnsureSameBoard(target);
             }
 
             SkipUnasked();
@@ -681,7 +715,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             Trace(BoardTraceDirection.None, $"No answer: {ex.Message}", isError: true);
             if (reused && again)
             {
-                return await ExchangeAsync(request, routine, cancellationToken, again: false).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, again: false, target).ConfigureAwait(false);
             }
 
             throw;
@@ -741,7 +775,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
             Trace(BoardTraceDirection.None, $"No answer: {ex.Message}", isError: true);
             if (reused && again && reader.BytesRead == 0)
             {
-                return await ExchangeAsync(request, routine, cancellationToken, again: false).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, again: false, target).ConfigureAwait(false);
             }
 
             throw;

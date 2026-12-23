@@ -247,10 +247,12 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
         // A poll under way gives way. The module switches one relay per request, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent.
         // Only a request that gets no answer at all, also on a new connection (the module is gone), stops it.
+        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
-            await _poller.RunSwitchesAsync(token => SwitchEachAsync(mask, request, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => SwitchEachAsync(target, mask, request, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -269,7 +271,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
 
     // Under the poller's lock. Returns the module's state read after the switches, which the poller takes as a poll's,
     // or none when that read failed, and puts the relays the module took in <paramref name="taken"/>.
-    private async Task<CommandReading<AdamStatus>> SwitchEachAsync(ulong mask, Func<int, AdamRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    private async Task<CommandReading<AdamStatus>> SwitchEachAsync(BoardEndpoint target, ulong mask, Func<int, AdamRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         string? refusal = null;
         var unreadable = false;
@@ -279,7 +281,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
             // is and stops the rest: the poller counts it as a failed poll.
             try
             {
-                var answer = await ExchangeAsync(requestFor(relay), routine: false, cancellationToken).ConfigureAwait(false);
+                var answer = await ExchangeAsync(requestFor(relay), routine: false, cancellationToken, target: target).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, AdamTraceText.Confirmed(answer), AdamModbus.Hex(answer));
                 taken.Value |= 1UL << (relay - 1);
             }
@@ -303,6 +305,12 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
         if (taken.Value == 0)
         {
             throw unreadable ? new AdamProtocolException(refusal!) : new BoardRefusedException(refusal!);
+        }
+
+        if (Endpoint != target)
+        {
+            // Moved after the last request: the board at the new address says nothing about this command.
+            return default;
         }
 
         try
@@ -341,15 +349,31 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
         return status;
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #697).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The ADAM module's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     /// <summary>
     /// Sends one request and reads its answer, within <see cref="RequestTimeout"/>, on the open connection or a new one.
     /// Traces the request and anything but a good answer, which the caller traces as it knows what it says. Closes
     /// the connection when the answer doesn't come or can't be read. When the connection was open from before and turns
     /// out broken (the module may close one it found idle), the request goes once more on a new
     /// connection: reading the relays or inputs, or switching one relay, does the same when done twice.
+    /// A command gives its <paramref name="target"/>: nothing is sent, also not once more, when the address moved from it.
     /// </summary>
-    private async Task<byte[]> ExchangeAsync(AdamRequest request, bool routine, CancellationToken cancellationToken, bool again = true)
+    private async Task<byte[]> ExchangeAsync(AdamRequest request, bool routine, CancellationToken cancellationToken, bool again = true, BoardEndpoint? target = null)
     {
+        if (target is not null)
+        {
+            EnsureSameBoard(target);
+        }
+
         var reused = _stream is not null;
         try
         {
@@ -357,6 +381,11 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
             if (!reused)
             {
                 await OpenAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (target is not null)
+            {
+                EnsureSameBoard(target);
             }
 
             SkipUnasked();
@@ -367,7 +396,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
             Trace(BoardTraceDirection.None, $"No answer: {ex.Message}", isError: true);
             if (reused && again)
             {
-                return await ExchangeAsync(request, routine, cancellationToken, again: false).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, again: false, target).ConfigureAwait(false);
             }
 
             throw;
@@ -427,7 +456,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
             Trace(BoardTraceDirection.None, $"No answer: {ex.Message}", isError: true);
             if (reused && again && reader.BytesRead == 0)
             {
-                return await ExchangeAsync(request, routine, cancellationToken, again: false).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, again: false, target).ConfigureAwait(false);
             }
 
             throw;

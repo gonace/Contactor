@@ -114,6 +114,9 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time wit
 
 - The client sends a request for every relay in the mask, also when the board refuses one.
 - A request with no answer, also on a new connection, stops the rest of the mask: the board is gone.
+- The whole command goes to the address it started on. When the address changes while it runs, nothing more is sent, also
+  not a request once more on a new connection: the command throws `BoardNotConnectedException` (issue #697). Turning
+  off relay modes returns the relays the board confirmed before that.
 - When the board takes no relay, the command throws "The Waveshare board didn't take the command: …".
 - Otherwise it returns the relays the board confirmed. A refused relay, or one whose answer couldn't be read, isn't among them.
 - When a request gets no answer, the command throws "The Waveshare board didn't answer; the command may not have been

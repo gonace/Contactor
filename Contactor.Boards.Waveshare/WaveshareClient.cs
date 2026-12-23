@@ -168,9 +168,10 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     /// Sets the control mode of the relays in <paramref name="mask"/> (bit 0 = relay 1) back to normal, as a person
     /// asked: one FC 06 per relay, writing 0 to its own register, never the others'. Every relay in the mask is sent
     /// for, also when the board refuses one, and the modes are read back in the same command, so the state after it
-    /// shows what the board did. When the board stops answering partway, nothing more is sent, the relays it confirmed
-    /// before that are returned, and it is read again at once (issue #644). A relay whose write the board echoed is no longer kept in linkage mode while the modes
-    /// can't be read (<see cref="WaveshareStatus.Linkage"/>). Returns the relays the board took; throws as <see cref="TurnOnAsync"/> does when it
+    /// shows what the board did. When the board stops answering or its address changes partway, nothing more
+    /// is sent, the relays it confirmed before that are returned, and the board is read at once (issues #644 and #697).
+    /// A relay whose write the board echoed is no longer kept in linkage mode while the modes can't be read
+    /// (<see cref="WaveshareStatus.Linkage"/>). Returns the relays the board took; throws as <see cref="TurnOnAsync"/> does when it
     /// took none. Throws <see cref="NotSupportedException"/> on a model without modes, before anything is sent.
     /// </summary>
     public Task<ulong> TurnOffModesAsync(ulong mask, CancellationToken cancellationToken = default)
@@ -322,10 +323,12 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         // A poll under way gives way. The board switches one relay per request, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent.
         // Only a request that gets no answer at all, also on a new connection (the board is gone), stops it.
+        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
-            await _poller.RunSwitchesAsync(token => SwitchEachAsync(mask, request, taken, readModes, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunSwitchesAsync(token => SwitchEachAsync(target, mask, request, taken, readModes, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex))
@@ -343,7 +346,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
 
     // Under the poller's lock. Returns the board's state read after the switches, which the poller takes as a poll's,
     // or none when that read failed, and puts the relays the board took in <paramref name="taken"/>.
-    private async Task<CommandReading<WaveshareStatus>> SwitchEachAsync(ulong mask, Func<int, WaveshareRequest> requestFor, StrongBox<ulong> taken, bool readModes, CancellationToken cancellationToken)
+    private async Task<CommandReading<WaveshareStatus>> SwitchEachAsync(BoardEndpoint target, ulong mask, Func<int, WaveshareRequest> requestFor, StrongBox<ulong> taken, bool readModes, CancellationToken cancellationToken)
     {
         string? refusal = null;
         var unreadable = false;
@@ -354,7 +357,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
             try
             {
                 var request = requestFor(relay);
-                var echo = await ExchangeAsync(request, routine: false, cancellationToken).ConfigureAwait(false);
+                var echo = await ExchangeAsync(request, routine: false, cancellationToken, target).ConfigureAwait(false);
                 Trace(BoardTraceDirection.Received, WaveshareTraceText.Confirmed(echo), WaveshareModbus.Hex(echo));
                 taken.Value |= 1UL << (relay - 1);
                 if (readModes)
@@ -374,7 +377,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
             }
-            catch (Exception ex) when (readModes && taken.Value != 0 && IsNoAnswer(ex))
+            catch (Exception ex) when (readModes && taken.Value != 0 && (IsNoAnswer(ex) || ex is BoardNotConnectedException))
             {
                 // The relays set back to normal are returned (issue #644). The read would meet the same: the poller reads
                 // at once instead, the modes included.
@@ -394,6 +397,12 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         if (taken.Value == 0)
         {
             throw unreadable ? new WaveshareProtocolException(refusal!) : new BoardRefusedException(refusal!);
+        }
+
+        if (Endpoint != target)
+        {
+            // Moved after the last request: the board at the new address says nothing about this command.
+            return default;
         }
 
         try
@@ -501,6 +510,16 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         return exception is TimeoutException or IOException or SocketException;
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #697).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The Waveshare board's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     /// <summary>
     /// Sends one request and reads its answer, within <see cref="RequestTimeout"/>, on the open connection or a new one.
     /// Traces the request and anything but a good answer, which the caller traces as it knows what it says. Closes
@@ -508,9 +527,15 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     /// opened while connecting) and turns out broken (the board may close one it found idle) before any of the answer
     /// came, the request goes once more on a new connection: every request the client sends does the same when done
     /// twice (reading, switching one relay, starting its pulse again, writing one relay's mode to normal).
+    /// A command gives its <paramref name="target"/>: nothing is sent, also not once more, when the address moved from it.
     /// </summary>
-    private async Task<byte[]> ExchangeAsync(WaveshareRequest request, bool routine, CancellationToken cancellationToken)
+    private async Task<byte[]> ExchangeAsync(WaveshareRequest request, bool routine, CancellationToken cancellationToken, BoardEndpoint? target = null)
     {
+        if (target is not null)
+        {
+            EnsureSameBoard(target);
+        }
+
         // A connection open before this request (the board may have closed it): a broken one gets the request once more.
         var reused = _stream is not null;
         try
@@ -519,6 +544,11 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
             if (_stream is null)
             {
                 await OpenAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (target is not null)
+            {
+                EnsureSameBoard(target);
             }
 
             SkipUnasked();
@@ -530,7 +560,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
             if (reused)
             {
                 // Closed above, so the request goes on a new connection, and only once more: a new one isn't reused.
-                return await ExchangeAsync(request, routine, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, target).ConfigureAwait(false);
             }
 
             throw;
@@ -579,7 +609,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
             if (reused && reader.BytesRead == 0)
             {
                 // Closed above, so the request goes on a new connection, and only once more: a new one isn't reused.
-                return await ExchangeAsync(request, routine, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(request, routine, cancellationToken, target).ConfigureAwait(false);
             }
 
             throw;
