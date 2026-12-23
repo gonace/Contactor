@@ -352,8 +352,8 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         var unreadable = false;
         foreach (var relay in new ChannelMask(mask).Channels)
         {
-            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, is thrown as it
-            // is and stops the rest: the poller counts it as a failed poll. For the modes, only until one was taken.
+            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, stops the rest.
+            // Before any relay was taken it is thrown as it is, and the poller counts it as a failed poll.
             try
             {
                 var request = requestFor(relay);
@@ -377,15 +377,19 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
             }
-            catch (Exception ex) when (readModes && taken.Value != 0 && (IsNoAnswer(ex) || ex is BoardNotConnectedException))
+            catch (Exception ex) when (taken.Value != 0 && (IsNoAnswer(ex) || (readModes && ex is BoardNotConnectedException)))
             {
-                // The relays set back to normal are returned (issue #644). The read would meet the same: the poller reads
-                // at once instead, the modes included.
+                // The relays taken are returned (issues #644 and #696). The read would meet the same: the poller reads at
+                // once instead, the modes included when they were written.
                 Trace(
                     BoardTraceDirection.None,
                     string.Create(CultureInfo.InvariantCulture, $"Stopped at relay {relay}, nothing more sent: {ex.Message}"),
                     isError: true);
-                _modesReadUtc = null;
+                if (readModes)
+                {
+                    _modesReadUtc = null;
+                }
+
                 return default;
             }
         }

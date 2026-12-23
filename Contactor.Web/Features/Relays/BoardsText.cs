@@ -43,6 +43,16 @@ public sealed class BoardsText
         };
     }
 
+    /// <summary>
+    /// "Some relays on Garage and Barn didn't turn off. Try again.": the boards that left a relay on after "Turn off all
+    /// boards"; null when none did.
+    /// </summary>
+    public string? LeftOn(IReadOnlyList<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        return names.Count == 0 ? null : _texts["Relays.LeftOn.Boards", And(names)].Value;
+    }
+
     /// <summary>"Showing 2 of 9 boards · 7 of 28 on", while the screen shows only some boards.</summary>
     public string Showing(int shown, int boards, int on, int active)
     {

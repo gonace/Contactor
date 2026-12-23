@@ -119,9 +119,9 @@
         <div class="connection">
             @ConnectionLine(State, null)
             @OwnRulesBox(OnlyOne, null)
-            @if (_allOffFailedBoardId is not null)
+            @if (_allOffError is { } allOffError)
             {
-                <p class="error" role="alert">@Texts["Common.BoardNotResponding"]</p>
+                <p class="error" role="alert">@allOffError.Message</p>
             }
         </div>
     }
@@ -163,9 +163,9 @@
                     <div class="board-line">
                         @ConnectionLine(state, board.Name)
                         @OwnRulesBox(board, board.Name)
-                        @if (_allOffFailedBoardId == board.BoardId)
+                        @if (_allOffError is { } allOffError && allOffError.BoardId == board.BoardId)
                         {
-                            <p class="error" role="alert">@Texts["Common.BoardNotResponding"]</p>
+                            <p class="error" role="alert">@allOffError.Message</p>
                         }
                     </div>
                     @if (relays.Count > 0)
@@ -356,11 +356,12 @@
     private bool _showInactive;
     private bool _busy;
 
-    // The board whose "All off" found it without contact; its section (or, with one board, the connection line) says so.
-    private int? _allOffFailedBoardId;
+    // The board whose "All off" found it without contact or left a relay on; its section (or, with one board, the
+    // connection line) says which.
+    private (int BoardId, string Message)? _allOffError;
     private int? _failedRelayId;
 
-    // "Turn off all boards": asking first, and then the boards it couldn't reach.
+    // "Turn off all boards": asking first, and then the boards it couldn't reach or that left a relay on.
     private bool _confirmAllBoards;
     private string? _allBoardsMessage;
 
@@ -1212,10 +1213,20 @@
             return;
         }
 
-        await RunAsync(() => Control.TurnAllOffAsync(id, _user!.Email, CancellationToken.None), failedRelayId: null, allOffBoardId: id);
+        await RunAsync(
+            async () =>
+            {
+                if (!(await Control.TurnAllOffAsync(id, _user!.Email, CancellationToken.None)).IsEmpty)
+                {
+                    _allOffError = (id, Texts["Relays.LeftOn"]);
+                }
+            },
+            failedRelayId: null,
+            allOffBoardId: id);
     }
 
-    // "Turn off all boards", once the person said yes: every board it can reach, and which it couldn't.
+    // "Turn off all boards", once the person said yes: every board it can reach, and which it couldn't
+    // or left a relay on.
     private async Task TurnOffAllBoardsAsync()
     {
         _confirmAllBoards = false;
@@ -1226,13 +1237,18 @@
 
         _busy = true;
         _allBoardsMessage = null;
-        _allOffFailedBoardId = null;
+        _allOffError = null;
         _failedRelayId = null;
         try
         {
-            var unreachable = await Control.TurnOffAllBoardsAsync(_user.Email, CancellationToken.None);
+            var result = await Control.TurnOffAllBoardsAsync(_user.Email, CancellationToken.None);
             // Only the boards this page shows: one "Add a board" hasn't finished is turned off too, but not named.
-            _allBoardsMessage = BoardsText.Unreachable([.. unreachable.Where(Registry.IsShown).Select(BoardNameOf)]);
+            string?[] messages =
+            [
+                BoardsText.Unreachable([.. result.Unreachable.Where(Registry.IsShown).Select(BoardNameOf)]),
+                BoardsText.LeftOn([.. result.LeftOn.Where(Registry.IsShown).Select(BoardNameOf)]),
+            ];
+            _allBoardsMessage = string.Join(" ", messages.OfType<string>()) is { Length: > 0 } message ? message : null;
         }
         catch (Exception ex)
         {
@@ -1255,7 +1271,7 @@
 
         _busy = true;
         _failedRelayId = null;
-        _allOffFailedBoardId = null;
+        _allOffError = null;
         _allBoardsMessage = null;
         _inGroup = false;
         _beingRemoved = false;
@@ -1273,7 +1289,7 @@
         catch (BoardNotConnectedException)
         {
             _failedRelayId = failedRelayId;
-            _allOffFailedBoardId = allOffBoardId;
+            _allOffError = allOffBoardId is { } boardId ? (boardId, Texts["Common.BoardNotResponding"]) : null;
         }
         catch (RelayInGroupException)
         {

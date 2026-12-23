@@ -119,9 +119,10 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time wit
   off relay modes returns the relays the board confirmed before that.
 - When the board takes no relay, the command throws "The Waveshare board didn't take the command: …".
 - Otherwise it returns the relays the board confirmed. A refused relay, or one whose answer couldn't be read, isn't among them.
-- When a request gets no answer, the command throws "The Waveshare board didn't answer; the command may not have been
-  carried out."
-- The poller reads the board at once after each of these two failures. It counts a request with no answer as a failed
+- When a request gets no answer before the board confirmed a relay, the command throws "The Waveshare board didn't answer;
+  the command may not have been carried out." When the board confirmed some before it, the command returns those, and the
+  client reads the board at once (issue #696).
+- The poller reads the board at once after a command that throws. It counts a request with no answer as a failed
   poll, and also a command with an answer that cannot be read. When the board refused every relay with an exception
   answer, the board answered: the command is a refusal (`BoardRefusedException`), which does not count.
 - After the switches, the client reads the relays and the inputs in the same command. The poller takes that as the

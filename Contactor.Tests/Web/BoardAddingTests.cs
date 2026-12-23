@@ -167,7 +167,7 @@ public sealed class BoardAddingTests
         Assert.Empty(registry.All);
         var control = app.Services.GetRequiredService<RelayControl>();
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => control.TurnAllOffAsync(only.BoardId, John, Cancel));
-        Assert.Empty(await control.TurnOffAllBoardsAsync(John, Cancel));
+        Assert.Empty((await control.TurnOffAllBoardsAsync(John, Cancel)).Unreachable);
         var relays = WebUtility.HtmlDecode(await http.GetStringAsync("/", Cancel));
         Assert.Contains("There's no relay board in Contactor.", relays, StringComparison.Ordinal);
         Assert.Contains("href=\"board/new\" class=\"add-board\"", relays, StringComparison.Ordinal);

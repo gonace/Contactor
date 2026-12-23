@@ -934,6 +934,41 @@ public sealed class DevantechClientTests
         Assert.Equal(0b0001UL, simulator.Relays);
     }
 
+    // The board confirmed relay 1, then gave no answer for relay 2: relay 1 is returned (issue #696), relay 3 is never
+    // sent, and the board is read at once.
+    [Fact]
+    public async Task Should_ReturnTheRelaysTaken_AndSendNoMore_WhenTheBoardStopsAnsweringPartway()
+    {
+        var written = new System.Collections.Concurrent.ConcurrentQueue<byte>();
+        await using var board = ScriptedBoard.Start(request =>
+        {
+            switch (request)
+            {
+                case [0x10]:
+                    return [19, 2, 28];
+                case [0x7A]:
+                    return [0xFF];
+                case [0x20, var relay, 0]:
+                    written.Enqueue(relay);
+                    return relay == 1 ? [0x00] : [];
+                default:
+                    return [written.IsEmpty ? (byte)0 : (byte)1];
+            }
+        });
+        await using var run = ClientRun.Start(board.Port, DevantechModels.Eth008, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        var sent = run.Client.TurnOnAsync(0b0111, Cancel);
+        await Wait.UntilAsync(() => written.Count == 2 && run.Time.PendingTimers == 2);
+        run.Time.Advance(DevantechClient.RequestTimeout);
+
+        Assert.Equal(0b0001UL, await sent);
+        await Wait.UntilAsync(() => run.Client.State.IsOn(1) && run.Time.WaitsOnly(run.PollInterval));
+        Assert.Equal<byte>([1, 2], written);
+        Assert.True(run.Client.State.IsConnected);
+        Assert.Contains(run.Traces, t => t.Text.StartsWith("Stopped at relay 2, nothing more sent: ", StringComparison.Ordinal) && t.IsError);
+    }
+
     [Fact]
     public async Task Should_ThrowNotConnected_ForACommandThatGetsNoAnswer()
     {

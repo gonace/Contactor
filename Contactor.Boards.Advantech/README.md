@@ -197,9 +197,10 @@ A command (ON or OFF) switches the relays in the mask one at a time:
   (`BoardNotConnectedException`). A refusal never leaves the client as `BoardRefusedException`.
 - Otherwise it returns the relays the module confirmed. A refused relay, or one whose answer couldn't be read, isn't
   among them.
-- When a request gets no answer, the command throws "The ADAM module didn't answer; the command may not have been
-  carried out."
-- The poller reads the module at once after each of these two failures. It counts a request with no answer as a failed
+- When a request gets no answer before the module confirmed a relay, the command throws "The ADAM module didn't answer;
+  the command may not have been carried out." When the module confirmed some before it, the command returns those, and the
+  client reads the module at once (issue #696).
+- The poller reads the module at once after a command that throws. It counts a request with no answer as a failed
   poll, and also a command with an answer that cannot be read. When the module refused every relay with an exception
   answer, the module answered: that does not count.
 - After the switches, the client reads the relays and inputs in the same command. The poller takes that as the new

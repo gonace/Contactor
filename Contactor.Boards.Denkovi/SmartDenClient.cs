@@ -397,8 +397,8 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         var unreadable = false;
         foreach (var relay in new ChannelMask(mask).Channels)
         {
-            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, is thrown as it
-            // is and stops the rest: the poller counts it as a failed poll.
+            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, stops the rest.
+            // Before any relay was taken it is thrown as it is, and the poller counts it as a failed poll.
             try
             {
                 var answer = await ExchangeAsync(requestFor(relay), routine: false, cancellationToken, target: target).ConfigureAwait(false);
@@ -415,6 +415,16 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
                     BoardTraceDirection.None,
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
+            }
+            catch (Exception ex) when (taken.Value != 0 && IsNoAnswer(ex))
+            {
+                // The relays taken are returned (issue #696). The read would meet the same: the poller reads at once
+                // instead.
+                Trace(
+                    BoardTraceDirection.None,
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped at relay {relay}, nothing more sent: {ex.Message}"),
+                    isError: true);
+                return default;
             }
         }
 

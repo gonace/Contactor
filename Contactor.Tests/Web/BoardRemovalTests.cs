@@ -575,7 +575,7 @@ public sealed class BoardRemovalTests
         await registry.RemoveAsync(1, Cancel);
 
         var control = boards.App.Services.GetRequiredService<RelayControl>();
-        Assert.Empty(await control.TurnOffAllBoardsAsync(John, Cancel));
+        Assert.Empty((await control.TurnOffAllBoardsAsync(John, Cancel)).Unreachable);
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => control.TurnAllOffAsync(1, John, Cancel));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => control.TurnOnAsync(1, John, Cancel));
         using var http = boards.App.CreateClient();
