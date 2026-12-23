@@ -124,6 +124,7 @@ public sealed class DeviceAddTests
         reads.HoldNext(sql => sql.Contains("FROM \"Board\" AS", StringComparison.Ordinal));
         var applying = board.ApplySavedAsync(Cancel);
         await BoardTestRig.WaitUntilAsync(() => reads.Held);
+        Assert.False(applying.IsCompleted);
         Assert.Null(await address.SaveLoginAsync(board.BoardId, "john", "secret", none: false, John, Cancel));
         Assert.Null(await address.SaveAsync(board.BoardId, "127.0.0.1", 9761, John, Cancel));
         reads.Release();
@@ -151,6 +152,7 @@ public sealed class DeviceAddTests
         reads.HoldNext(sql => sql.Contains("FROM \"Board\" AS", StringComparison.Ordinal));
         var applying = board.ApplySavedAsync(Cancel);
         await BoardTestRig.WaitUntilAsync(() => reads.Held);
+        Assert.False(applying.IsCompleted);
         await using (var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel))
         {
             var row = await db.Boards.SingleAsync(b => b.Id == board.BoardId, Cancel);
@@ -198,12 +200,16 @@ public sealed class DeviceAddTests
     }
 
     /// <summary>
-    /// Holds the next query whose SQL matches once it has read its rows, until <see cref="Release"/>: what it read is
-    /// from before anything saved meanwhile. Disposing it releases it.
+    /// Holds the test's own next query whose SQL matches once it has read its rows, until <see cref="Release"/>: what it
+    /// read is from before anything saved meanwhile. The app reads the same rows itself as it starts, at its own pace:
+    /// those reads are never held (issue #700). Disposing it releases it.
     /// </summary>
     private sealed class RowReadHeld : DbCommandInterceptor, IDisposable
     {
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Set in the test's own flow, and so in what it calls; the app's background services don't have it.
+        private readonly AsyncLocal<bool> _own = new();
         private Func<string, bool>? _match;
         private int _held;
 
@@ -211,6 +217,7 @@ public sealed class DeviceAddTests
 
         public void HoldNext(Func<string, bool> match)
         {
+            _own.Value = true;
             Volatile.Write(ref _match, match);
         }
 
@@ -230,7 +237,7 @@ public sealed class DeviceAddTests
             DataReaderClosingEventData eventData,
             InterceptionResult result)
         {
-            if (Volatile.Read(ref _match) is { } match && match(command.CommandText) && Interlocked.CompareExchange(ref _match, null, match) == match)
+            if (_own.Value && Volatile.Read(ref _match) is { } match && match(command.CommandText) && Interlocked.CompareExchange(ref _match, null, match) == match)
             {
                 Volatile.Write(ref _held, 1);
                 await _released.Task;
