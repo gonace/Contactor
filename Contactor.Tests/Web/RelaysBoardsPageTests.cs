@@ -68,7 +68,7 @@ public sealed partial class RelaysBoardsPageTests
 
         // What the question asks, then what "Turn off" does and says.
         Assert.Equal("Turn off all 2 relays on 2 boards?", TestTexts.Boards.ConfirmAllOff(registry.All.Sum(b => b.State.Relays.Count), registry.All.Count));
-        var unreachable = await control.TurnOffAllBoardsAsync(John, Cancel);
+        var unreachable = (await control.TurnOffAllBoardsAsync(John, Cancel)).Unreachable;
 
         Assert.False(boards.First.State.IsOn(3));
         Assert.True(boards.Barn.State.IsOn(2));
@@ -322,6 +322,8 @@ public sealed partial class RelaysBoardsPageTests
     public void Should_NameTheBoardsItCouldNotReach()
     {
         Assert.Null(TestTexts.Boards.Unreachable([]));
+        Assert.Null(TestTexts.Boards.LeftOn([]));
+        Assert.Equal("Some relays on Garage and Barn may still be on. Try again.", TestTexts.Boards.LeftOn(["Garage", "Barn"]));
         Assert.Equal("Couldn't reach Garage and Barn. Their relays are as they were.", TestTexts.Boards.Unreachable(["Garage", "Barn"]));
         Assert.Equal("Couldn't reach Garage, Barn and Office. Their relays are as they were.", TestTexts.Boards.Unreachable(["Garage", "Barn", "Office"]));
         Assert.Equal("Turn off every relay on 9 boards?", TestTexts.Boards.ConfirmAllOff(0, 9));

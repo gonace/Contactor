@@ -2683,6 +2683,13 @@
     <value>Inputs</value>
     <comment>The heading over the input cards.</comment>
   </data>
+  <data name="Relays.LeftOn" xml:space="preserve">
+    <value>Some relays may still be on. Try again.</value>
+  </data>
+  <data name="Relays.LeftOn.Boards" xml:space="preserve">
+    <value>Some relays on {0} may still be on. Try again.</value>
+    <comment>{0} is the boards' names, as Relays.List.Last joins them.</comment>
+  </data>
   <data name="Relays.List.Last" xml:space="preserve">
     <value>{0} and {1}</value>
     <comment>The last two names in a list.</comment>

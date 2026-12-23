@@ -442,6 +442,85 @@ public sealed class SeveralBoardsTests
         Assert.NotNull((await RelayRuntimeAsync(rig, rig.RelayId(3))).OnSinceUtc);
     }
 
+    // The barn's board turns off relay 3 but not relay 4 (it refused it): relay 3 is
+    // logged, its group stops all the same, and the person is told that a relay is still on (issue #696).
+    [Fact]
+    public async Task Should_StopTheGroups_AndTellThatARelayIsLeftOn_WhenAllOffIsTakenPartly()
+    {
+        await using var rig = await BoardTestRig.StartAsync(secondBoard: true);
+        var second = rig.Second!;
+        var barn = await CreateGroupAsync(rig, FanHeater(rig.SecondRelayId(1), rig.SecondRelayId(2)));
+        await StartFullyAsync(rig, barn);
+        await rig.Control.TurnOnAsync(rig.SecondRelayId(3), Jane, Cancel);
+        await rig.Control.TurnOnAsync(rig.SecondRelayId(4), Jane, Cancel);
+        second.Refuse = ChannelMask.Of(4);
+
+        Assert.Equal(ChannelMask.Of(4), await rig.Control.TurnAllOffAsync(rig.SecondBoardId, Jane, Cancel));
+
+        // The heat is off with the group's stop; the fan runs on.
+        Assert.Equal(ChannelMask.Of([1, 4]), second.State.Relays);
+        var events = await rig.EventsAsync();
+        Assert.Contains(events, e => e.Action == EventActions.GroupOff && e.GroupId == barn);
+        Assert.Equal(rig.SecondRelayId(3), Assert.Single(events, e => e.Details == """{"allOff":true}""").RelayId);
+
+        // "Turn off all boards" names the board; it was reached.
+        await rig.Control.TurnOnAsync(rig.SecondRelayId(3), Jane, Cancel);
+        var all = await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel);
+        Assert.Empty(all.Unreachable);
+        Assert.Equal([rig.SecondBoardId], all.LeftOn);
+    }
+
+    // Relay 4's ON is still on its way when "All off" goes, and the board doesn't confirm its OFF. When the board stopped
+    // answering, its state from before the command proves nothing: relay 4 may be on. When it reported since and shows
+    // relay 4 off, relay 4 went off as any other.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_GoByWhatTheBoardReportedSince_ForARelayItDidNotConfirm_InAllOff(bool stoppedAnswering)
+    {
+        await using var rig = await BoardTestRig.StartAsync(secondBoard: true);
+        var second = rig.Second!;
+        second.HoldStatus = true;
+        await rig.Control.TurnOnAsync(rig.SecondRelayId(4), Jane, Cancel);
+        second.HoldStatus = stoppedAnswering;
+        second.Unconfirmed = ChannelMask.Of(4);
+        second.BeforeOff = () =>
+        {
+            rig.Time.Now += TimeSpan.FromSeconds(1);
+            return Task.CompletedTask;
+        };
+
+        var left = await rig.Control.TurnAllOffAsync(rig.SecondBoardId, Jane, Cancel);
+
+        Assert.Equal(stoppedAnswering ? ChannelMask.Of(4) : ChannelMask.None, left);
+        Assert.Equal(stoppedAnswering ? 0 : 1, (await rig.EventsAsync()).Count(e => e.Details == """{"allOff":true}"""));
+        Assert.Equal(stoppedAnswering, (await RelayRuntimeAsync(rig, rig.SecondRelayId(4))).OnSinceUtc is not null);
+    }
+
+    // The barn's board is lost once its relays outside a group went off, before its group stops: its relays aren't "as
+    // they were", so it isn't named as one that couldn't be reached.
+    [Fact]
+    public async Task Should_TellThatRelaysMayBeOn_WhenABoardIsLostBeforeItsGroupsStop()
+    {
+        await using var rig = await BoardTestRig.StartAsync(secondBoard: true);
+        var second = rig.Second!;
+        var barn = await CreateGroupAsync(rig, FanHeater(rig.SecondRelayId(1), rig.SecondRelayId(2)));
+        await StartFullyAsync(rig, barn);
+        await rig.Control.TurnOnAsync(rig.SecondRelayId(3), Jane, Cancel);
+        second.AfterOff = () =>
+        {
+            second.AfterOff = null;
+            second.FailNextOff = true;
+            return Task.CompletedTask;
+        };
+
+        var result = await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel);
+
+        Assert.False(second.State.IsOn(3));
+        Assert.Empty(result.Unreachable);
+        Assert.Equal([rig.SecondBoardId], result.LeftOn);
+    }
+
     [Fact]
     public async Task Should_TurnEveryBoardOff_AndTellWhichCouldNotBeReached()
     {
@@ -452,9 +531,10 @@ public sealed class SeveralBoardsTests
         await BoardTestRig.WaitUntilAsync(() => rig.Simulator.Outputs == 0b100);
         second.SetConnected(false);
 
-        var unreachable = await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel);
+        var result = await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel);
 
-        Assert.Equal([rig.SecondBoardId], unreachable);
+        Assert.Equal([rig.SecondBoardId], result.Unreachable);
+        Assert.Empty(result.LeftOn);
         await BoardTestRig.WaitUntilAsync(() => rig.Simulator.Outputs == 0);
         Assert.True(second.State.IsOn(4));
 
@@ -466,7 +546,7 @@ public sealed class SeveralBoardsTests
         Assert.Equal([rig.Live.BoardId], (await rig.EventsAsync()).Where(e => e.Details == """{"allOff":true}""").Select(e => e.BoardId!.Value));
 
         // Both answer: none is left out.
-        Assert.Empty(await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel));
+        Assert.Empty((await rig.Control.TurnOffAllBoardsAsync(Jane, Cancel)).Unreachable);
         Assert.Equal(ChannelMask.None, second.State.Relays);
     }
 

@@ -355,7 +355,12 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
     {
         try
         {
-            await SwitchAsync(target, mask, requestFor, taken, cancellationToken).ConfigureAwait(false);
+            if (!await SwitchAsync(target, mask, requestFor, taken, cancellationToken).ConfigureAwait(false))
+            {
+                // As when the command fails (below): the analog result kept for the read that isn't made goes too.
+                _pendingAnalog = null;
+                return default;
+            }
         }
         catch
         {
@@ -385,8 +390,8 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
     }
 
     // Under the poller's lock: unlocks the board and switches each relay of the mask, and puts the relays the board took
-    // in <paramref name="taken"/>. Throws when not one was taken.
-    private async Task SwitchAsync(BoardEndpoint target, ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
+    // in <paramref name="taken"/>. Throws when not one was taken. False when the board stopped answering partway.
+    private async Task<bool> SwitchAsync(BoardEndpoint target, ulong mask, Func<int, DevantechRequest> requestFor, StrongBox<ulong> taken, CancellationToken cancellationToken)
     {
         // The board locks again after 30 s without a command, so a command checks first. A board it can't unlock
         // switches nothing: that throws before any relay is sent.
@@ -396,8 +401,8 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         var unreadable = false;
         foreach (var relay in new ChannelMask(mask).Channels)
         {
-            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, is thrown as it
-            // is and stops the rest: the poller counts it as a failed poll.
+            // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, stops the rest.
+            // Before any relay was taken it is thrown as it is, and the poller counts it as a failed poll.
             try
             {
                 var request = requestFor(relay);
@@ -427,6 +432,16 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
             }
+            catch (Exception ex) when (taken.Value != 0 && IsNoAnswer(ex))
+            {
+                // The relays taken are returned (issue #696). The read would meet the same: the poller reads at once
+                // instead.
+                Trace(
+                    BoardTraceDirection.None,
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped at relay {relay}, nothing more sent: {ex.Message}"),
+                    isError: true);
+                return false;
+            }
         }
 
         // Not one relay was taken: the command failed, as on a board that takes the mask at once, and nothing is
@@ -437,6 +452,8 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         {
             throw unreadable ? new DevantechRefusedException(refusal!) : new BoardRefusedException(refusal!);
         }
+
+        return true;
     }
 
     // Only in a poll (readAnalog), the analog inputs first, so a command's confirmation never waits on them: a command's

@@ -276,7 +276,8 @@ public sealed partial class BoardRemoval : IDisposable
                     return (_texts["Boards.Remove.RunsOn", runOn.Name, _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture), name], false);
                 }
 
-                if (stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty)
+                // A state from before an OFF the board didn't take in full proves nothing: a relay may be on unseen.
+                if (stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty && live.ReportedSinceOffs(state))
                 {
                     return (null, false);
                 }

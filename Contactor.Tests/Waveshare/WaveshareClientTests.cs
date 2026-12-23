@@ -394,6 +394,36 @@ public sealed class WaveshareClientTests
         Assert.Equal(0b0001UL, simulator.Relays);
     }
 
+    // The board confirmed relay 1, then gave no answer for relay 2: relay 1 is returned (issue #696), relay 3 is never
+    // sent, and the board is read at once.
+    [Fact]
+    public async Task Should_ReturnTheRelaysTaken_AndSendNoMore_WhenTheBoardStopsAnsweringPartway()
+    {
+        var written = new System.Collections.Concurrent.ConcurrentQueue<byte>();
+        await using var board = ScriptedBoard.Start(request =>
+        {
+            if (request[1] != WaveshareApi.WriteSingleCoil)
+            {
+                return request[1] == WaveshareApi.ReadCoils && !written.IsEmpty ? WaveshareModbus.WithCrc([1, WaveshareApi.ReadCoils, 1, 1]) : AllOff(request);
+            }
+
+            written.Enqueue(request[3]);
+            return request[3] == 0 ? request : []; // No answer.
+        });
+        await using var run = ClientRun.Start(board.Port, WaveshareModels.Relay8, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        var sent = run.Client.TurnOnAsync(0b0111, Cancel);
+        await Wait.UntilAsync(() => written.Count == 2 && run.Time.PendingTimers == 2);
+        run.Time.Advance(WaveshareClient.RequestTimeout);
+
+        Assert.Equal(0b0001UL, await sent);
+        await Wait.UntilAsync(() => run.Client.State.IsOn(1) && run.Time.WaitsOnly(run.PollInterval));
+        Assert.Equal<byte>([0, 1], written);
+        Assert.True(run.Client.State.IsConnected);
+        Assert.Contains(run.Traces, t => t.Text.StartsWith("Stopped at relay 2, nothing more sent: ", StringComparison.Ordinal) && t.IsError);
+    }
+
     [Fact]
     public async Task Should_ThrowNotConnected_ForACommandThatGetsNoAnswer()
     {

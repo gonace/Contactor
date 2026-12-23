@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Contactor.Boards;
 using Contactor.Web.Features.Boards;
@@ -173,9 +174,15 @@ public sealed class RelayControl
     /// for each that was on, then stops every group of that board in its own order, with its run-on times. Throws
     /// <see cref="BoardNotConnectedException"/> when that board isn't connected; nothing is sent or queued then.
     /// </summary>
-    public Task TurnAllOffAsync(int boardId, string userEmail, CancellationToken cancellationToken)
+    /// <returns>
+    /// The relays outside a group the board didn't turn off and still shows on (it refused them, or stopped answering
+    /// partway), so the person can be told; not those it controls by itself.
+    /// </returns>
+    public async Task<ChannelMask> TurnAllOffAsync(int boardId, string userEmail, CancellationToken cancellationToken)
     {
-        return TurnAllOffAsync(boardId, userEmail, logOff: true, cancellationToken);
+        var (left, lost) = await TurnAllOffAsync(boardId, userEmail, logOff: true, cancellationToken);
+        lost?.Throw();
+        return left;
     }
 
     /// <summary>
@@ -183,12 +190,15 @@ public sealed class RelayControl
     /// an "Off" event for each relay: for a board being removed, whose first "All off" logged them, while it waits for
     /// the board to show every relay off. A group's stop is logged as ever (one already stopping logs nothing again).
     /// </summary>
-    public Task TurnAllOffAgainAsync(int boardId, string userEmail, CancellationToken cancellationToken)
+    public async Task TurnAllOffAgainAsync(int boardId, string userEmail, CancellationToken cancellationToken)
     {
-        return TurnAllOffAsync(boardId, userEmail, logOff: false, cancellationToken);
+        var (_, lost) = await TurnAllOffAsync(boardId, userEmail, logOff: false, cancellationToken);
+        lost?.Throw();
     }
 
-    private async Task TurnAllOffAsync(int boardId, string userEmail, bool logOff, CancellationToken cancellationToken)
+    // The relays left on (TurnAllOffAsync), and the failure when the board was lost at its groups' stop, after the OFF of
+    // the relays outside a group went out.
+    private async Task<(ChannelMask Left, ExceptionDispatchInfo? Lost)> TurnAllOffAsync(int boardId, string userEmail, bool logOff, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
         var board = _registry.Find(boardId) ?? throw new BoardNotConnectedException($"The app runs no relay board {boardId}.");
@@ -216,9 +226,13 @@ public sealed class RelayControl
             try
             {
                 // Not taken: refused, or an answer the app couldn't read. The board's state, which already holds what
-                // the command read, tells: one it shows off went off all the same.
+                // the command read, tells: one it shows off went off all the same. Or never sent, when the board
+                // stopped answering partway: the state is then from before the command, so an ON that was on its way
+                // counts as on.
                 var taken = await board.TurnOffAsync(single, cancellationToken);
-                refused = single.Except(taken) & board.State.Relays;
+                var state = board.State;
+                var shownOn = state.LastContactUtc?.UtcDateTime > sent ? state.Relays : state.Relays | pendingOn;
+                refused = single.Except(taken) & shownOn;
             }
             catch
             {
@@ -270,7 +284,16 @@ public sealed class RelayControl
 
         await SaveAsync(db, board.BoardId, record);
         _changes.Notify();
-        await _groups.StopAllAsync(boardId, userEmail, record);
+        try
+        {
+            await _groups.StopAllAsync(boardId, userEmail, record);
+        }
+        catch (BoardNotConnectedException ex) when (!single.IsEmpty)
+        {
+            return (refused, ExceptionDispatchInfo.Capture(ex));
+        }
+
+        return (refused, null);
     }
 
     /// <summary>
@@ -279,8 +302,8 @@ public sealed class RelayControl
     /// can be told. Every board is tried, whatever happens to another; a failure other than a lost board is thrown once
     /// all have been tried.
     /// </summary>
-    /// <returns>The ids of the boards that couldn't be reached, in the list's order.</returns>
-    public async Task<IReadOnlyList<int>> TurnOffAllBoardsAsync(string userEmail, CancellationToken cancellationToken)
+    /// <returns>The boards that couldn't be reached, and those that may have left a relay on.</returns>
+    public async Task<AllBoardsOff> TurnOffAllBoardsAsync(string userEmail, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
         // Every board, also one "Add a board" hasn't finished (not shown on Relays): turning relays off is always safe.
@@ -289,25 +312,29 @@ public sealed class RelayControl
         {
             try
             {
-                await TurnAllOffAsync(board.BoardId, userEmail, cancellationToken);
-                return (Reached: true, Failure: (Exception?)null);
+                // Lost at its groups' stop: not every relay is as it was, so it isn't one that couldn't be reached.
+                var (left, lost) = await TurnAllOffAsync(board.BoardId, userEmail, logOff: true, cancellationToken);
+                return (Reached: true, Left: !left.IsEmpty || lost is not null, Failure: (Exception?)null);
             }
             catch (BoardNotConnectedException)
             {
-                return (Reached: false, Failure: null);
+                return (Reached: false, Left: false, Failure: null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return (Reached: true, Failure: ex);
+                return (Reached: true, Left: false, Failure: ex);
             }
         }));
 
         if (results.Select(r => r.Failure).OfType<Exception>().FirstOrDefault() is { } failure)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            ExceptionDispatchInfo.Throw(failure);
         }
 
-        return [.. boards.Zip(results).Where(b => !b.Second.Reached).Select(b => b.First.BoardId)];
+        var outcomes = boards.Zip(results).ToList();
+        return new AllBoardsOff(
+            [.. outcomes.Where(b => !b.Second.Reached).Select(b => b.First.BoardId)],
+            [.. outcomes.Where(b => b.Second.Left).Select(b => b.First.BoardId)]);
     }
 
     // Expects the change on the board, then sends it. A command that fails or is cancelled logs nothing, so its
