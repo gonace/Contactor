@@ -160,7 +160,7 @@ internal sealed class FakeRelayBoard : IRelayBoard
         lock (_lock)
         {
             HoldStatus = false;
-            state = _state = _state with { Relays = _heldRelays ?? _state.Relays };
+            state = _state = Stamp(_state with { Relays = _heldRelays ?? _state.Relays });
             _heldRelays = null;
         }
 

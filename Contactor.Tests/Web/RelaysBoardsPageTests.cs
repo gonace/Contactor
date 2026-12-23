@@ -323,7 +323,7 @@ public sealed partial class RelaysBoardsPageTests
     {
         Assert.Null(TestTexts.Boards.Unreachable([]));
         Assert.Null(TestTexts.Boards.LeftOn([]));
-        Assert.Equal("Some relays on Garage and Barn didn't turn off. Try again.", TestTexts.Boards.LeftOn(["Garage", "Barn"]));
+        Assert.Equal("Some relays on Garage and Barn may still be on. Try again.", TestTexts.Boards.LeftOn(["Garage", "Barn"]));
         Assert.Equal("Couldn't reach Garage and Barn. Their relays are as they were.", TestTexts.Boards.Unreachable(["Garage", "Barn"]));
         Assert.Equal("Couldn't reach Garage, Barn and Office. Their relays are as they were.", TestTexts.Boards.Unreachable(["Garage", "Barn", "Office"]));
         Assert.Equal("Turn off every relay on 9 boards?", TestTexts.Boards.ConfirmAllOff(0, 9));

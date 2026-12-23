@@ -44,8 +44,8 @@ public sealed class BoardsText
     }
 
     /// <summary>
-    /// "Some relays on Garage and Barn didn't turn off. Try again.": the boards that left a relay on after "Turn off all
-    /// boards"; null when none did.
+    /// "Some relays on Garage and Barn may still be on. Try again.": the boards that may have left a relay on after "Turn
+    /// off all boards"; null when none did.
     /// </summary>
     public string? LeftOn(IReadOnlyList<string> names)
     {

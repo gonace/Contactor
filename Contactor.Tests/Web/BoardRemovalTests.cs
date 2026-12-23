@@ -359,6 +359,52 @@ public sealed class BoardRemovalTests
         Assert.Null(boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId));
     }
 
+    // An OFF failed earlier, and the board has reported nothing since. It takes every OFF of the removal, so nothing is
+    // in doubt: a board that reports only changes doesn't have to say more.
+    [Fact]
+    public async Task Should_RemoveABoard_ThatTookTheOffItFailedBefore()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        boards.Barn.FailNextOff = true;
+        await Assert.ThrowsAsync<BoardNotConnectedException>(async () =>
+            await boards.App.Services.GetRequiredService<RelayControl>().TurnOffAsync(await RelayIdAsync(boards, boards.BarnId, 4), John, Cancel));
+
+        Assert.Null(await boards.App.Services.GetRequiredService<BoardRemoval>().RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel));
+    }
+
+    // Relay 4 is on, but the board hasn't shown it, and it stops answering before relay 4's OFF: its state still shows
+    // every relay off. That is from before the command, so the board isn't removed on it. Once it answers, relay 4 is
+    // sent its OFF, and then the board is removed (issue #696).
+    [Fact]
+    public async Task Should_NotRemoveABoard_OnAStateFromBeforeAnOffItDidNotTake()
+    {
+        var barn = new FakeRelayBoard(relayCount: 4, inputCount: 2) { Time = TimeProvider.System };
+        await using var boards = await TwoBoards.StartAsync(barn);
+        barn.HoldStatus = true;
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 4), John, Cancel);
+        barn.Refuse = ChannelMask.Of(4);
+
+        // Its wait between two looks is on the test's clock.
+        var time = new ManualTimeProvider();
+        var removing = ActivatorUtilities.CreateInstance<BoardRemoval>(boards.App.Services, time).RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel);
+        await Wait.UntilAsync(() => removing.IsCompleted || time.PendingTimers == 1);
+
+        Assert.False(removing.IsCompleted);
+        Assert.Equal(ChannelMask.None, barn.State.Relays);
+
+        barn.Refuse = ChannelMask.None;
+        barn.ReleaseStatus();
+        Assert.True(barn.State.IsOn(4));
+        await Wait.UntilAsync(() =>
+        {
+            time.Advance(BoardRemoval.OffCheck);
+            return removing.IsCompleted;
+        });
+
+        Assert.Null(await removing);
+        Assert.False(barn.State.IsOn(4));
+    }
+
     // Without contact nothing can be sent: removing is still allowed when the person was told so, and nothing is sent.
     [Fact]
     public async Task Should_RemoveAsItIs_WithoutContact_OnlyWhenThePersonWasToldSo()

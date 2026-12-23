@@ -2418,10 +2418,10 @@
     <value>Ingångar</value>
   </data>
   <data name="Relays.LeftOn" xml:space="preserve">
-    <value>Några reläer stängdes inte av. Försök igen.</value>
+    <value>Några reläer kan fortfarande vara på. Försök igen.</value>
   </data>
   <data name="Relays.LeftOn.Boards" xml:space="preserve">
-    <value>Några reläer på {0} stängdes inte av. Försök igen.</value>
+    <value>Några reläer på {0} kan fortfarande vara på. Försök igen.</value>
   </data>
   <data name="Relays.List.Last" xml:space="preserve">
     <value>{0} och {1}</value>
