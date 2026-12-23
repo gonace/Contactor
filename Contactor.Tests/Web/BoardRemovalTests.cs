@@ -391,6 +391,57 @@ public sealed class BoardRemovalTests
         Assert.False(barn.State.IsOn(3));
     }
 
+    // Every relay shows off when the 10 s are up, and only the board's report since the last OFF is missing: it gets a few
+    // seconds more. A board that never reports isn't removed.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_GiveTheBoardTimeToReportTheLastOff_WhenTheWaitIsUp(bool reports)
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        boards.Barn.HoldStatus = true;
+        var time = new ManualTimeProvider();
+        var clock = new LocalClock(TimeZoneInfo.Utc, time);
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOffAsync(await RelayIdAsync(boards, boards.BarnId, 4), John, Cancel);
+        var removing = ActivatorUtilities.CreateInstance<BoardRemoval>(boards.App.Services, time, clock).RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel);
+        await Wait.UntilAsync(() => removing.IsCompleted || time.PendingTimers == 1);
+        time.Advance(BoardRemoval.OffWait);
+        await Wait.UntilAsync(() => removing.IsCompleted || time.PendingTimers == 1);
+        Assert.False(removing.IsCompleted);
+
+        if (reports)
+        {
+            boards.Barn.ReleaseStatus();
+        }
+
+        time.Advance(reports ? BoardRemoval.OffCheck : BoardRemoval.ReportWait);
+
+        Assert.Equal(reports ? null : "Some of Barn's relays didn't turn off. Nothing was removed. Try again.", await removing);
+    }
+
+    // The clock is set back an hour after the last OFF: what the board reports since still counts.
+    [Fact]
+    public async Task Should_RemoveABoard_AfterTheClockWasSetBack()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 4), John, Cancel);
+        boards.Barn.AfterOff = () =>
+        {
+            boards.Barn.Time = new HourBack();
+            return Task.CompletedTask;
+        };
+
+        Assert.Null(await boards.App.Services.GetRequiredService<BoardRemoval>().RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel));
+    }
+
+    private sealed class HourBack : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            return base.GetUtcNow().AddHours(-1);
+        }
+    }
+
     // Relay 4 is on, but the board hasn't shown it, and it stops answering before relay 4's OFF: its state still shows
     // every relay off. That is from before the command, so the board isn't removed on it. Once it answers, relay 4 is
     // sent its OFF, and then the board is removed (issue #696).

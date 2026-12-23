@@ -59,8 +59,9 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     private int _onsUnderWay;
     private TaskCompletionSource? _onsDone;
 
-    // When the last ON, pulse or OFF ended, taken or not (UTC ticks), or 0 before the first (ReportedSinceLastCommand).
-    private long _commandEndedTicks;
+    // The board's last contact as the last ON, pulse or OFF ended, taken or not; null before the first command
+    // (ReportedSinceLastCommand).
+    private ContactMark? _atLastCommand;
 
     // What watches this board (its safety services' parts), ended first when it is disposed.
     private readonly List<IAsyncDisposable> _watches = [];
@@ -287,21 +288,24 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     }
 
     /// <summary>
-    /// Whether the board reported <paramref name="state"/> after the last command that switches relays ended. Only then
-    /// can it tell that every relay is off: one from before can show a relay off that is on, because the board stopped
-    /// answering partway (issue #696) or answers commands but not reads (issue #703).
+    /// Whether the board reported <paramref name="state"/> after the last command that switches relays ended: its contact
+    /// isn't the one from then (only compared for being another, so a clock that is set back doesn't matter). A state from
+    /// before can show a relay off that is on, because the board stopped answering partway (issue #696) or answers
+    /// commands but not reads (issue #703). A VM201's command ends when it is sent, so a status the board sent before it
+    /// got the command can still count (issue #706).
     /// </summary>
     internal bool ReportedSinceLastCommand(BoardState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var ended = Volatile.Read(ref _commandEndedTicks);
-        return ended == 0 || state.LastContactUtc?.UtcTicks > ended;
+        return Volatile.Read(ref _atLastCommand) is not { } mark || state.LastContactUtc != mark.LastContactUtc;
     }
 
     private void CommandEnded()
     {
-        Volatile.Write(ref _commandEndedTicks, _time.GetUtcNow().UtcTicks);
+        Volatile.Write(ref _atLastCommand, new ContactMark(State.LastContactUtc));
     }
+
+    private sealed record ContactMark(DateTimeOffset? LastContactUtc);
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
     {
