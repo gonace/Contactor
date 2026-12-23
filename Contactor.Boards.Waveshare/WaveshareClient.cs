@@ -349,7 +349,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         foreach (var relay in new ChannelMask(mask).Channels)
         {
             // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, is thrown as it
-            // is and stops the rest: the poller counts it as a failed poll.
+            // is and stops the rest: the poller counts it as a failed poll. For the modes, only until one was taken.
             try
             {
                 var request = requestFor(relay);
@@ -372,6 +372,17 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
                     BoardTraceDirection.None,
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
+            }
+            catch (Exception ex) when (readModes && taken.Value != 0 && IsNoAnswer(ex))
+            {
+                // The relays set back to normal are returned (issue #644). The read would meet the same: the poller reads
+                // at once instead, the modes included.
+                Trace(
+                    BoardTraceDirection.None,
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped at relay {relay}, nothing more sent: {ex.Message}"),
+                    isError: true);
+                _modesReadUtc = null;
+                return default;
             }
         }
 

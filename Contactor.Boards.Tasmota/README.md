@@ -261,7 +261,9 @@ switches a relay or changes a setting.
   buttons or the switches takes its rule on every relay: the device detaches only every button or every switch at
   once, so `GoesWith` names the others before the press. Never `Gpio`, `SwitchMode` or another `SetOption` with a
   value. The rule is taken once everything behind it is off; when some is and some isn't, it is
-  partly off. When the own rules can't be read again, nothing is sent. Nothing is sent to the own rules at a connect,
+  partly off. No answer, a refused password, a moved address or a lost device stops the rest: what the device confirmed
+  before that is returned, and the client reads it again at once (issue #644). When it confirmed nothing, the command
+  throws. When the own rules can't be read again, nothing is sent. Nothing is sent to the own rules at a connect,
   a poll or a reconnect.
 - A command: one `Power<x>` per relay of the mask, then `State` at once. Nothing is queued: without a connection it
   fails at once.

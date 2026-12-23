@@ -200,7 +200,8 @@ changes them on its own:
 5. Only a person's press sets a relay back to normal (`TurnOffModesAsync`, through `TurnOffOwnRulesAsync`): one function
    06 per relay, writing 0 to `0x1000 + relay − 1`, never function 10 over all 8, so the other relays' modes stay as
    they are. Every relay asked for is sent, also after one is refused; the relays the board took are returned, and the
-   command throws when it took none. The modes are read back in the same command.
+   command throws when it took none. The modes are read back in the same command. A write with no answer stops the rest:
+   the relays the board confirmed before it are returned, and the client reads the board again at once (issue #644).
 
 A relay in linkage mode is "unavailable to Contactor": the app shows it apart, with "Reset", and never sends it a
 command. Until issue #497 the client wrote all 8 modes to normal at each connection (`Waveshare:ResetRelayModes`); the

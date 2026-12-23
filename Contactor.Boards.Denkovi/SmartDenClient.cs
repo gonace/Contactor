@@ -490,12 +490,13 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         List<SmartDenRow> rows = [.. ready.SelectMany(r => seen.Switching(r.Relay)).Distinct().OrderBy(r => r.Row)];
         HashSet<int> off = [];
         var sent = false;
+        var stopped = false;
         string? refusal = null;
         var unreadable = false;
         foreach (var row in rows)
         {
-            // No answer, also on the new connection ExchangeAsync tries after a broken one, is thrown as it is and stops
-            // the rest: the poller counts it as a failed poll.
+            // No answer, also on the new connection ExchangeAsync tries after a broken one, stops the rest. Until a row
+            // went off it is thrown as it is, and the poller counts it as a failed poll.
             sent = true;
             try
             {
@@ -514,6 +515,16 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
                     BoardTraceDirection.None,
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't turn off week schedule row {row.Row}: {ex.Message}"),
                     isError: true);
+            }
+            catch (Exception ex) when (off.Count > 0 && IsNoAnswer(ex))
+            {
+                // The rows that went off are returned (issue #644).
+                Trace(
+                    BoardTraceDirection.None,
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped at week schedule row {row.Row}, nothing more sent: {ex.Message}"),
+                    isError: true);
+                stopped = true;
+                break;
             }
         }
 
@@ -540,6 +551,12 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
         }
 
         taken.Value = result;
+        if (stopped)
+        {
+            // The read would meet the same. The poller reads at once instead, the schedule included.
+            return default;
+        }
+
         try
         {
             return new CommandReading<SmartDenStatus>(await ReadStatusAsync(ScheduleRead.Now, cancellationToken).ConfigureAwait(false));

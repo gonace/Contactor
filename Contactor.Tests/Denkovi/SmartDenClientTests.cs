@@ -920,6 +920,51 @@ public sealed class SmartDenClientTests
         }
     }
 
+    // The board confirmed relay 1's row, then gave no answer for relay 2's: what went off is returned (issue #644), and
+    // relay 3's row is never written.
+    [Fact]
+    public async Task Should_ReturnWhatWentOff_AndSendNoMore_WhenTheBoardStopsAnsweringPartway()
+    {
+        ushort[] enabled = [1, 1, 1, .. new ushort[27]];
+        ushort[] outputs = [0b001, 0b010, 0b100, .. new ushort[27]];
+        var written = new System.Collections.Concurrent.ConcurrentQueue<byte>();
+        await using var board = ScriptedBoard.Start(request =>
+        {
+            switch (request[7])
+            {
+                case SmartDenApi.ReadHoldingRegisters:
+                    return Registers(request, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(8)) == SmartDenApi.RowEnableRegister ? enabled : outputs);
+                case SmartDenApi.WriteSingleRegister:
+                    written.Enqueue(request[9]);
+                    if (request[9] == 1)
+                    {
+                        return null;
+                    }
+
+                    enabled[request[9]] = 0;
+                    return request;
+                default:
+                    return Relays(request, 0);
+            }
+        });
+        board.AnswersSchedule = false;
+        await using var run = ClientRun.Start(board.Port, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        var turnOff = run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer), new OwnRule(3, OwnRuleKind.Timer)], Cancel);
+        await Wait.UntilAsync(() => written.Count == 2 && run.Time.PendingTimers == 2);
+        run.Time.Advance(SmartDenClient.RequestTimeout);
+        var result = await turnOff;
+
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.Taken);
+        Assert.Empty(result.PartlyOff);
+        Assert.Equal<byte>([0, 1], written);
+
+        // The poller reads the board at once, the schedule included.
+        await Wait.UntilAsync(() => run.Client.State.Schedule?.Rows.Count == 2);
+        Assert.True(run.Client.State.IsConnected);
+    }
+
     [Fact]
     public async Task Should_ThrowNotConnected_NotRefused_WhenTheBoardTurnsOffNoRow()
     {

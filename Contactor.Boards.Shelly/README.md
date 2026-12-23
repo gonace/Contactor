@@ -289,7 +289,11 @@ reads are routine in the Debug trace. Only a change in which relays the enabled 
   answer: the others still go. The jobs and switches that went off are also returned as rules (issue #604): another
   relay's rule whose jobs or switches all went off as `AlsoOff`, and a rule of which only some went off, asked or
   not, as `PartlyOff`, also when no rule asked was taken. When nothing went off, it throws
-  `BoardNotConnectedException`. While the schedules
+  `BoardNotConnectedException`.
+- No answer, a 401, a 429, a moved address or a lost device stops the rest. When the device confirmed a change before
+  that, what went off is returned as above, and the client reads the device again at once (issue #644). Otherwise it
+  throws `BoardNotConnectedException`.
+- While the schedules
   aren't known, a timer sends nothing.
 - In the same command, it reads the status and the schedules (after a timer) or every switch's settings (after an
   auto-on, an auto-off or an input) back, and the poller takes that as the new state.
