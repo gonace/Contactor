@@ -90,7 +90,8 @@ public interface IRelayBoard
     /// returned as <see cref="OwnRulesTurnOff.AlsoOff"/>. When some units of a rule went off and the board refused the
     /// others, the rule isn't taken, and it is returned with the other rules of those units as
     /// <see cref="OwnRulesTurnOff.PartlyOff"/> or <see cref="OwnRulesTurnOff.AlsoOff"/>, also when no rule asked was
-    /// taken. A rule the app can't turn off (<see cref="OwnRules.CantTurnOff"/>, as the board last reported) isn't taken
+    /// taken. When the board stops answering partway, nothing more is sent, and what it confirmed before that is returned
+    /// the same way (issue #644). A rule the app can't turn off (<see cref="OwnRules.CantTurnOff"/>, as the board last reported) isn't taken
     /// and nothing is sent for it. The next state confirms what is gone (<see cref="BoardState.OwnRules"/>).
     /// Throws <see cref="NotSupportedException"/> on a board that can't turn its rules off
     /// (<see cref="OwnRulesAbility.TurnsOff"/>), the default.

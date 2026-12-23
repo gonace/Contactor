@@ -289,7 +289,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     /// turned off, in relay order, with the other rules those units made (<see cref="OwnRulesTurnOff.From"/>): a rule set or the
     /// interlock is behind several relays' rules. Throws <see cref="ArgumentOutOfRangeException"/> for a relay the entry
     /// hasn't or another kind of rule, and <see cref="BoardNotConnectedException"/> without a connection, both before
-    /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
+    /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off. When the device stops
+    /// answering partway, nothing more is sent and what it confirmed before that is returned (issue #644).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {
@@ -709,12 +710,13 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         HashSet<TasmotaRuleUnit> off = [];
         string? refusal = null;
         ExceptionDispatchInfo? unreadable = null;
+        var stopped = false;
         foreach (var unit in units.Where(u => u.Rules.Any(r => asked.Any(a => IsAsked(a, r)))))
         {
-            EnsureSameDevice(target);
             var name = UnitName(unit);
             try
             {
+                EnsureSameDevice(target);
                 var body = await CallAsync(unit.Command, routine: false, target, cancellationToken).ConfigureAwait(false);
                 if (IsOff(unit, body))
                 {
@@ -738,6 +740,14 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
                 unreadable ??= ExceptionDispatchInfo.Capture(ex);
                 Trace(BoardTraceDirection.None, $"The Tasmota device didn't take the change for {message}", isError: true);
             }
+            catch (Exception ex) when (off.Count > 0 && (IsStop(ex) || ex is BoardNotConnectedException))
+            {
+                // What stops the rest is thrown as it is until something went off. After that, nothing more goes, and
+                // what went off is returned (issue #644).
+                Trace(BoardTraceDirection.None, $"Stopped at {name}, nothing more sent: {ex.Message}", isError: true);
+                stopped = true;
+                break;
+            }
         }
 
         // A rule is taken once every unit behind it went off, also when none is behind it any more. A unit that went off
@@ -753,8 +763,9 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
         }
 
         taken.Value = result;
-        if (Endpoint != target)
+        if (stopped || Endpoint != target)
         {
+            // Stopped partway, the read would meet the same. The poller reads at once instead, the rules included.
             return default;
         }
 

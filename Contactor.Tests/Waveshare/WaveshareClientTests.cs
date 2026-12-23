@@ -736,6 +736,47 @@ public sealed class WaveshareClientTests
         Assert.Contains(run.Traces, t => t.Text.StartsWith("The board didn't take the command for relay 1: ", StringComparison.Ordinal) && t.IsError);
     }
 
+    // The board confirmed relay 1's write, then gave no answer for relay 2's: relay 1 is returned (issue #644), and
+    // relay 3's is never sent.
+    [Fact]
+    public async Task Should_ReturnTheRelaysSetBack_AndSendNoMore_WhenTheBoardStopsAnsweringPartway()
+    {
+        byte[] modes = [0, 1, 0, 1, 0, 1, .. new byte[10]];
+        var written = new System.Collections.Concurrent.ConcurrentQueue<byte>();
+        await using var board = ScriptedBoard.Start(request =>
+        {
+            switch (request[1])
+            {
+                case WaveshareApi.ReadHoldingRegisters:
+                    return WaveshareModbus.WithCrc([1, 3, 16, .. modes]);
+                case WaveshareApi.WriteSingleRegister:
+                    written.Enqueue(request[3]);
+                    if (request[3] == 1)
+                    {
+                        return []; // No answer.
+                    }
+
+                    modes[(2 * request[3]) + 1] = 0;
+                    return WaveshareModbus.WithCrc(request.AsSpan(0, 6));
+                default:
+                    return AllOff(request);
+            }
+        });
+        await using var run = ClientRun.Start(board.Port, WaveshareModels.Relay8B, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        var turnOff = run.Client.TurnOffModesAsync(0b0111, Cancel);
+        await Wait.UntilAsync(() => written.Count == 2 && run.Time.PendingTimers == 2);
+        run.Time.Advance(WaveshareClient.RequestTimeout);
+
+        Assert.Equal(0b0001UL, await turnOff);
+        Assert.Equal<byte>([0, 1], written);
+
+        // The poller reads the board at once, the modes included.
+        await Wait.UntilAsync(() => run.Client.State.Modes?[0] == 0);
+        Assert.Equal(new ushort[] { 0, 1, 1, 0, 0, 0, 0, 0 }, run.Client.State.Modes);
+    }
+
     [Fact]
     public async Task Should_Throw_WhenTheBoardTakesNoModeWrite()
     {

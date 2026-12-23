@@ -402,6 +402,48 @@ public sealed class TasmotaClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], run.Client.State.OwnRules!.ToList());
     }
 
+    // The device turned off relay 1's timer and then stopped answering: what went off is returned (issue #644), and
+    // nothing more is sent. When it never answered, the command throws.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_ReturnWhatWentOff_AndSendNoMore_WhenTheDeviceStopsAnsweringPartway(bool confirmedOne)
+    {
+        await using var simulator = Start(TasmotaModels.TwoRelays);
+        simulator.SetTimersEnabled(true);
+        simulator.SetTimer(new TasmotaSimulatedTimer(1, Enable: true, Output: 1, Action: 1));
+        simulator.SetTimer(new TasmotaSimulatedTimer(2, Enable: true, Output: 2, Action: 1));
+        simulator.SetTimer(new TasmotaSimulatedTimer(3, Enable: true, Output: 2, Action: 0));
+        await using var run = ClientRun.Start(simulator, TasmotaModels.TwoRelays, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        run.Client.Traced += (_, entry) =>
+        {
+            // The client says so after the answer before it, and before it sends the next.
+            if (entry.Direction == BoardTraceDirection.Sent && entry.Text == (confirmedOne ? "Turn off timer 2" : "Turn off timer 1"))
+            {
+                simulator.NoAnswer = true;
+            }
+        };
+
+        var turnOff = run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer)], Cancel);
+        await Wait.UntilAsync(() => simulator.NoAnswer && run.Time.Waits(TasmotaClient.RequestTimeout));
+        run.Time.Advance(TasmotaClient.RequestTimeout);
+
+        if (confirmedOne)
+        {
+            var result = await turnOff;
+            Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.Taken);
+            Assert.Empty(result.PartlyOff);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<BoardNotConnectedException>(() => turnOff);
+        }
+
+        Assert.Equal((!confirmedOne, true, true), (simulator.Timers[0].Enable, simulator.Timers[1].Enable, simulator.Timers[2].Enable));
+        Assert.DoesNotContain(run.Traces, t => t.Text == "Turn off timer 3");
+    }
+
     // The rule sets, the interlock and the pulse timers are read with the timers, and a press turns off what is behind
     // the rules asked, each with its one command, then reads them back; nothing else is sent to them.
     [Fact]

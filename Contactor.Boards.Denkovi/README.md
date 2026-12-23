@@ -217,7 +217,8 @@ The week schedule is the board's own rules (`SmartDenApi.OwnRules`: `Reads`, `Tu
   all took it (`Taken`), and reads the schedule back in the same command. The rows that went off are also returned as
   rules (issue #604): another relay's timer whose rows all went off as `AlsoOff`, and a timer of which only some rows
   went off, asked or not, as `PartlyOff`. So when the board refuses one of a timer's rows, that timer isn't taken, but
-  what did go off is returned instead of an error. Only when no row went off does it throw. A timer whose relay has no rows, as read before and
+  what did go off is returned instead of an error. A write with no answer stops the rest: the rows confirmed before it
+  are returned the same way, and the client reads the board again at once (issue #644). Only when no row went off does it throw. A timer whose relay has no rows, as read before and
   again, is returned with nothing written for it. When the schedule isn't known, it sends nothing.
 - It doesn't read the pulse width of each relay (0x6000 to 0x600F): the board turns a relay off again after that time,
   but never on, so it isn't a rule. Nor "Save Outputs" (0x6800), which is what the relays do after a power cut.

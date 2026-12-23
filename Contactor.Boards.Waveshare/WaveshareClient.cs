@@ -168,7 +168,8 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     /// Sets the control mode of the relays in <paramref name="mask"/> (bit 0 = relay 1) back to normal, as a person
     /// asked: one FC 06 per relay, writing 0 to its own register, never the others'. Every relay in the mask is sent
     /// for, also when the board refuses one, and the modes are read back in the same command, so the state after it
-    /// shows what the board did. A relay whose write the board echoed is no longer kept in linkage mode while the modes
+    /// shows what the board did. When the board stops answering partway, nothing more is sent, the relays it confirmed
+    /// before that are returned, and it is read again at once (issue #644). A relay whose write the board echoed is no longer kept in linkage mode while the modes
     /// can't be read (<see cref="WaveshareStatus.Linkage"/>). Returns the relays the board took; throws as <see cref="TurnOnAsync"/> does when it
     /// took none. Throws <see cref="NotSupportedException"/> on a model without modes, before anything is sent.
     /// </summary>
@@ -349,7 +350,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         foreach (var relay in new ChannelMask(mask).Channels)
         {
             // No answer (IsNoAnswer), also on the new connection ExchangeAsync tries after a broken one, is thrown as it
-            // is and stops the rest: the poller counts it as a failed poll.
+            // is and stops the rest: the poller counts it as a failed poll. For the modes, only until one was taken.
             try
             {
                 var request = requestFor(relay);
@@ -372,6 +373,17 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
                     BoardTraceDirection.None,
                     string.Create(CultureInfo.InvariantCulture, $"The board didn't take the command for relay {relay}: {ex.Message}"),
                     isError: true);
+            }
+            catch (Exception ex) when (readModes && taken.Value != 0 && IsNoAnswer(ex))
+            {
+                // The relays set back to normal are returned (issue #644). The read would meet the same: the poller reads
+                // at once instead, the modes included.
+                Trace(
+                    BoardTraceDirection.None,
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped at relay {relay}, nothing more sent: {ex.Message}"),
+                    isError: true);
+                _modesReadUtc = null;
+                return default;
             }
         }
 

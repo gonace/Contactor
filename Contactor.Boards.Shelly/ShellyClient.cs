@@ -351,7 +351,8 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     /// (<see cref="OwnRulesTurnOff.From"/>, issue #604), also when no rule asked was taken. Throws
     /// <see cref="ArgumentOutOfRangeException"/> for a relay the entry hasn't or another kind of rule, and
     /// <see cref="BoardNotConnectedException"/> without a connection, both before anything is sent; and
-    /// <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
+    /// <see cref="BoardNotConnectedException"/> when nothing went off. When the device stops
+    /// answering partway, nothing more is sent and what it confirmed before that is returned (issue #644).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {
@@ -1022,58 +1023,42 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         string? refusal = null;
         ExceptionDispatchInfo? unreadable = null;
         var sent = false;
+        var confirmed = false;
+        var stopped = false;
         foreach (var job in jobs)
         {
-            EnsureSameDevice(target);
-            sent = true;
-            try
+            if (await SendAsync(
+                string.Create(CultureInfo.InvariantCulture, $"schedule {job.Id}"),
+                id => ShellyJson.WriteScheduleOff(id, job.Id),
+                ShellyTraceText.TurnOffSchedule(job.Id),
+                ShellyTraceText.ScheduleOff(job.Id)).ConfigureAwait(false))
             {
-                var id = NextId();
-                await CallAsync(ShellyJson.WriteScheduleOff(id, job.Id), id, ShellyTraceText.TurnOffSchedule(job.Id), routine: false, target, cancellationToken)
-                    .ConfigureAwait(false);
-                Trace(BoardTraceDirection.Received, ShellyTraceText.ScheduleOff(job.Id));
                 off.Add(job.Id);
-            }
-            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
-            {
-                Refused(string.Create(CultureInfo.InvariantCulture, $"schedule {job.Id}"), ex, ref refusal, ref unreadable);
             }
         }
 
         List<OwnRule> done = [.. timers.Where(r => schedules is not null && schedules.Switching(r.Relay).All(j => off.Contains(j.Id)))];
         foreach (var rule in autoOn)
         {
-            EnsureSameDevice(target);
-            sent = true;
-            try
+            if (await SendAsync(
+                string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-on"),
+                id => ShellyJson.WriteSwitchAutoOnOff(id, rule.Relay),
+                ShellyTraceText.TurnOffAutoOn(rule.Relay),
+                ShellyTraceText.AutoOnOff(rule.Relay)).ConfigureAwait(false))
             {
-                var id = NextId();
-                await CallAsync(ShellyJson.WriteSwitchAutoOnOff(id, rule.Relay), id, ShellyTraceText.TurnOffAutoOn(rule.Relay), routine: false, target, cancellationToken)
-                    .ConfigureAwait(false);
-                Trace(BoardTraceDirection.Received, ShellyTraceText.AutoOnOff(rule.Relay));
                 done.Add(rule);
-            }
-            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
-            {
-                Refused(string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-on"), ex, ref refusal, ref unreadable);
             }
         }
 
         foreach (var rule in autoOff)
         {
-            EnsureSameDevice(target);
-            sent = true;
-            try
+            if (await SendAsync(
+                string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-off"),
+                id => ShellyJson.WriteSwitchAutoOffOff(id, rule.Relay),
+                ShellyTraceText.TurnOffAutoOff(rule.Relay),
+                ShellyTraceText.AutoOffOff(rule.Relay)).ConfigureAwait(false))
             {
-                var id = NextId();
-                await CallAsync(ShellyJson.WriteSwitchAutoOffOff(id, rule.Relay), id, ShellyTraceText.TurnOffAutoOff(rule.Relay), routine: false, target, cancellationToken)
-                    .ConfigureAwait(false);
-                Trace(BoardTraceDirection.Received, ShellyTraceText.AutoOffOff(rule.Relay));
                 done.Add(rule);
-            }
-            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
-            {
-                Refused(string.Create(CultureInfo.InvariantCulture, $"relay {rule.Relay}'s auto-off"), ex, ref refusal, ref unreadable);
             }
         }
 
@@ -1088,19 +1073,13 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         HashSet<int> detached = [];
         foreach (var relay in behind.Values.SelectMany(s => s).Distinct().Order())
         {
-            EnsureSameDevice(target);
-            sent = true;
-            try
+            if (await SendAsync(
+                string.Create(CultureInfo.InvariantCulture, $"relay {relay}'s input"),
+                id => ShellyJson.WriteSwitchInputDetached(id, relay),
+                ShellyTraceText.DetachInput(relay),
+                ShellyTraceText.InputDetached(relay)).ConfigureAwait(false))
             {
-                var id = NextId();
-                await CallAsync(ShellyJson.WriteSwitchInputDetached(id, relay), id, ShellyTraceText.DetachInput(relay), routine: false, target, cancellationToken)
-                    .ConfigureAwait(false);
-                Trace(BoardTraceDirection.Received, ShellyTraceText.InputDetached(relay));
                 detached.Add(relay);
-            }
-            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
-            {
-                Refused(string.Create(CultureInfo.InvariantCulture, $"relay {relay}'s input"), ex, ref refusal, ref unreadable);
             }
         }
 
@@ -1142,8 +1121,9 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         }
 
         taken.Value = result;
-        if (Endpoint != target)
+        if (stopped || Endpoint != target)
         {
+            // Stopped partway, the read would meet the same. The poller reads at once instead, rules included.
             return default;
         }
 
@@ -1157,18 +1137,46 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             return default;
         }
 
-        void Refused(string what, Exception ex, ref string? first, ref ExceptionDispatchInfo? broken)
+        // One change; whether the device confirmed it. What stops the rest (IsStop, or the address moved or the device was
+        // lost) is thrown as it is until something went off. After that, nothing more goes, and what went off is
+        // returned (issue #644).
+        async Task<bool> SendAsync(string what, Func<int, byte[]> write, string text, string confirmation)
         {
-            // Refused with the device's own message, or an answer that can't be read: the change may or may not have
-            // been made. The others still go; the read after them shows the truth.
-            var message = ex is ShellyRpcException { Error: { } error } ? $"{what}: {error}" : $"{what}: {ex.Message}";
-            first ??= message;
-            if (ex is not ShellyRpcException)
+            if (stopped)
             {
-                broken ??= ExceptionDispatchInfo.Capture(ex);
+                return false;
             }
 
-            Trace(BoardTraceDirection.None, $"The Shelly didn't take the change for {message}", isError: true);
+            try
+            {
+                EnsureSameDevice(target);
+                sent = true;
+                var id = NextId();
+                await CallAsync(write(id), id, text, routine: false, target, cancellationToken).ConfigureAwait(false);
+                Trace(BoardTraceDirection.Received, confirmation);
+                confirmed = true;
+                return true;
+            }
+            catch (Exception ex) when (ex is ShellyRpcException or ShellyProtocolException)
+            {
+                // Refused with the device's own message, or an answer that can't be read: the change may or may not have
+                // been made. The others still go; the read after them shows the truth.
+                var message = ex is ShellyRpcException { Error: { } error } ? $"{what}: {error}" : $"{what}: {ex.Message}";
+                refusal ??= message;
+                if (ex is not ShellyRpcException)
+                {
+                    unreadable ??= ExceptionDispatchInfo.Capture(ex);
+                }
+
+                Trace(BoardTraceDirection.None, $"The Shelly didn't take the change for {message}", isError: true);
+                return false;
+            }
+            catch (Exception ex) when (confirmed && (IsStop(ex) || ex is BoardNotConnectedException))
+            {
+                Trace(BoardTraceDirection.None, $"Stopped at {what}, nothing more sent: {ex.Message}", isError: true);
+                stopped = true;
+                return false;
+            }
         }
     }
 

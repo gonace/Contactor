@@ -1677,25 +1677,24 @@ public sealed class ShellyClientTests
     {
         await using var simulator = Start(ShellyModels.OneRelay);
         var first = simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}}]""");
-        var silent = simulator.AddSchedule("""[{"method":"Switch.Toggle","params":{"id":0}}]""");
-        var last = simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":false}}]""");
-        simulator.SilentScheduleUpdates = new HashSet<long> { silent };
+        var second = simulator.AddSchedule("""[{"method":"Switch.Toggle","params":{"id":0}}]""");
+        simulator.SilentScheduleUpdates = new HashSet<long> { first };
         await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay, pollSeconds: 60);
         await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
 
         var turnOff = run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer)], Cancel);
-        await Wait.UntilAsync(() => simulator.Received.Count(r => r == ShellyApi.ScheduleUpdate) == 2 && run.Time.Waits(ShellyClient.RequestTimeout));
+        await Wait.UntilAsync(() => simulator.Received.Contains(ShellyApi.ScheduleUpdate) && run.Time.Waits(ShellyClient.RequestTimeout));
 
         // From here the device answers nothing: the read the poller makes at once after the command fails too.
         simulator.RejectConnections = true;
         run.Time.Advance(ShellyClient.RequestTimeout);
         var failed = await Assert.ThrowsAsync<BoardNotConnectedException>(() => turnOff);
 
-        // No answer stops the rest: the last schedule is never asked.
+        // Nothing was confirmed, and no answer stops the rest: the second schedule is never asked.
         Assert.Equal("The Shelly didn't answer; its rules may not have been turned off.", failed.Message);
         Assert.IsType<TimeoutException>(failed.InnerException);
-        Assert.Equal((false, true, true), (simulator.ScheduleEnabled(first), simulator.ScheduleEnabled(silent), simulator.ScheduleEnabled(last)));
-        Assert.Equal(2, simulator.Received.Count(r => r == ShellyApi.ScheduleUpdate));
+        Assert.Equal((true, true), (simulator.ScheduleEnabled(first), simulator.ScheduleEnabled(second)));
+        Assert.Single(simulator.Received, r => r == ShellyApi.ScheduleUpdate);
 
         // The command counted as one failed poll and the read after it as a second: the next poll is the third, and
         // loses the device.
@@ -1703,6 +1702,35 @@ public sealed class ShellyClientTests
         Assert.True(run.Client.State.IsConnected);
         run.Time.Advance(run.PollInterval);
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
+    }
+
+    // The device confirmed relay 1's schedule and one of relay 2's two, then stopped answering: what went off is returned
+    // (issue #644), and the auto-on asked after them is never sent.
+    [Fact]
+    public async Task Should_ReturnWhatWentOff_AndSendNoMore_WhenTheDeviceStopsAnsweringPartway()
+    {
+        await using var simulator = Start(ShellyModels.TwoRelays);
+        simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}}]""");
+        simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":1,"on":true}}]""");
+        var silent = simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":1,"on":false}}]""");
+        simulator.SetAutoOn(1, true);
+        simulator.SilentScheduleUpdates = new HashSet<long> { silent };
+        await using var run = ClientRun.Start(simulator, ShellyModels.TwoRelays, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        var turnOff = run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer), new OwnRule(2, OwnRuleKind.Timer), new OwnRule(1, OwnRuleKind.AutoOn)], Cancel);
+        await Wait.UntilAsync(() => simulator.Received.Count(r => r == ShellyApi.ScheduleUpdate) == 3 && run.Time.Waits(ShellyClient.RequestTimeout));
+        run.Time.Advance(ShellyClient.RequestTimeout);
+        var result = await turnOff;
+
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.Taken);
+        Assert.Empty(result.AlsoOff);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.Timer)], result.PartlyOff);
+        Assert.DoesNotContain(ShellyApi.SwitchSetConfig, simulator.Received);
+
+        // The poller reads the device at once: the rules left are those the device has.
+        await Wait.UntilAsync(() => run.Client.State.OwnRules?.Contains(new OwnRule(1, OwnRuleKind.Timer)) == false);
+        Assert.True(run.Client.State.IsConnected);
     }
 
     [Fact]
@@ -1726,8 +1754,11 @@ public sealed class ShellyClientTests
             }
         };
 
-        await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer)], Cancel));
+        var result = await run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.Timer)], Cancel);
 
+        // What the first device confirmed is returned (issue #644).
+        Assert.Empty(result.Taken);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], result.PartlyOff);
         Assert.Equal((false, true), (first.ScheduleEnabled(one), first.ScheduleEnabled(two)));
         Assert.Equal(1, first.Received.Count(r => r == ShellyApi.ScheduleUpdate));
         Assert.DoesNotContain(ShellyApi.ScheduleUpdate, second.Received);
