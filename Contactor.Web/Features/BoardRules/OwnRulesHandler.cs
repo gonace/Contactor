@@ -299,7 +299,8 @@ public sealed partial class OwnRulesHandler
     /// went off ("partly", issue #604), as the board reported them (<see cref="OwnRulesTurnOff"/>). Returns null when
     /// sent (or none asked), otherwise the message to show: without a connection, or when nothing went off, nothing is
     /// logged or queued. When the board took none of them but part of them went off, that is logged and the message
-    /// says they weren't turned off. The board's next state shows what is gone, and their rows go then.
+    /// says they weren't turned off. When it took some of them and not the others (refused, or only part of one went
+    /// off), the message says not all went off (issue #646). The board's next state shows what is gone, and their rows go then.
     /// </summary>
     public async Task<string?> TurnOffAsync(int boardId, IReadOnlyCollection<OwnRule> rules, string userEmail, CancellationToken cancellationToken)
     {
@@ -356,7 +357,10 @@ public sealed partial class OwnRulesHandler
         await db.SaveChangesAsync(CancellationToken.None);
 
         // Part of them went off, but the board took none of those asked: the person is told, as when nothing went off.
-        return taken.Count == 0 ? _texts["OwnRules.TurnOff.NotTaken"].Value : null;
+        // Took some, but not every one asked: a rule still on the board, whole or in part, still switches its relay.
+        return taken.Count == 0 ? _texts["OwnRules.TurnOff.NotTaken"].Value
+            : rules.Any(r => !taken.Contains(r)) ? _texts["OwnRules.TurnOff.NotAll"].Value
+            : null;
 
         // Each rule's relay and kind, in relay order; null for none, so the details leave it out.
         static object? Rules(IReadOnlyList<OwnRule> list)

@@ -124,6 +124,23 @@ public sealed class OwnRulesHandlerTests
         Assert.Equal("Erik turned off the board's own timer for relay 5, and part of the timer for relay 3", TestTexts.Events.For(entry, null, "Erik").Text);
     }
 
+    // Asked for two, the board took relay 5's: of relay 3's only part went off, or nothing at all. The person is told
+    // either way that not all went off (issue #646).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_SayNotAllWentOff_WhenTheBoardTookOnlySome(bool partly)
+    {
+        await using var rig = await OwnRulesRig.StartAsync();
+        rig.Board.SetOwnRules(new OwnRules([Timer3, Timer5]));
+        rig.Board.OwnRulesAnswer = new OwnRulesTurnOff([Timer5], [], partly ? [Timer3] : []);
+
+        Assert.Equal("The relay board didn't turn all of them off. Try again.", await rig.Handler.TurnOffAsync(rig.BoardId, [Timer3, Timer5], Erik, Cancel));
+
+        var entry = Assert.Single(await rig.EventsAsync(EventActions.BoardOwnRulesTurnedOff));
+        Assert.StartsWith("""{"relays":[5],"kinds":["timer"]""", entry.Details, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Should_SendNothingAndLogNothing_WhenNoneAreAsked()
     {
