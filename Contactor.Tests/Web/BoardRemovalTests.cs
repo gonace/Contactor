@@ -359,17 +359,36 @@ public sealed class BoardRemovalTests
         Assert.Null(boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId));
     }
 
-    // An OFF failed earlier, and the board has reported nothing since. It takes every OFF of the removal, so nothing is
-    // in doubt: a board that reports only changes doesn't have to say more.
+    // The group's fan is on, but the board hasn't reported it: "All off" sends the group no OFF and gets every other one
+    // confirmed. The state from before that proves nothing, so the board isn't removed on it. Once the board reports, the
+    // fan is turned off, and then the board is removed (issue #703).
     [Fact]
-    public async Task Should_RemoveABoard_ThatTookTheOffItFailedBefore()
+    public async Task Should_NotRemoveABoard_WithAGroupsRelayOnThatItHasNotReported()
     {
-        await using var boards = await TwoBoards.StartAsync();
-        boards.Barn.FailNextOff = true;
-        await Assert.ThrowsAsync<BoardNotConnectedException>(async () =>
-            await boards.App.Services.GetRequiredService<RelayControl>().TurnOffAsync(await RelayIdAsync(boards, boards.BarnId, 4), John, Cancel));
+        var barn = new FakeRelayBoard(relayCount: 4, inputCount: 2) { Time = TimeProvider.System };
+        await using var boards = await TwoBoards.StartAsync(barn);
+        await SeedAsync(boards, boards.BarnId);
+        barn.HoldStatus = true;
+        await barn.TurnOnAsync(ChannelMask.Of(3), Cancel);
 
-        Assert.Null(await boards.App.Services.GetRequiredService<BoardRemoval>().RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel));
+        // Its wait between two looks is on the test's clock.
+        var time = new ManualTimeProvider();
+        var removing = ActivatorUtilities.CreateInstance<BoardRemoval>(boards.App.Services, time).RemoveAsync(boards.BarnId, turnOffFirst: true, John, Cancel);
+        await Wait.UntilAsync(() => removing.IsCompleted || time.PendingTimers == 1);
+
+        Assert.False(removing.IsCompleted);
+        Assert.Equal(ChannelMask.None, barn.State.Relays);
+
+        barn.ReleaseStatus();
+        Assert.True(barn.State.IsOn(3));
+        await Wait.UntilAsync(() =>
+        {
+            time.Advance(BoardRemoval.OffCheck);
+            return removing.IsCompleted;
+        });
+
+        Assert.Null(await removing);
+        Assert.False(barn.State.IsOn(3));
     }
 
     // Relay 4 is on, but the board hasn't shown it, and it stops answering before relay 4's OFF: its state still shows

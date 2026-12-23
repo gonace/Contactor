@@ -276,8 +276,9 @@ public sealed partial class BoardRemoval : IDisposable
                     return (_texts["Boards.Remove.RunsOn", runOn.Name, _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture), name], false);
                 }
 
-                // A state from before an OFF the board didn't take in full proves nothing: a relay may be on unseen.
-                if (stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty && live.ReportedSinceOffs(state))
+                // A state from before the last command proves nothing: a relay may be on unseen.
+                var reported = live.ReportedSinceLastCommand(state);
+                if (reported && stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty)
                 {
                     return (null, false);
                 }
@@ -285,6 +286,12 @@ public sealed partial class BoardRemoval : IDisposable
                 if (now >= deadline)
                 {
                     return (_texts["Boards.Remove.NotOff", name], false);
+                }
+
+                if (!reported)
+                {
+                    // Asked for: a board that reports only changes may have nothing to say by itself.
+                    await live.RefreshAsync(cancellationToken);
                 }
 
                 await Task.Delay(OffCheck, _time, cancellationToken);
