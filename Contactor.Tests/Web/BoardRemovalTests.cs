@@ -419,6 +419,31 @@ public sealed class BoardRemovalTests
         Assert.Equal(reports ? null : "Some of Barn's relays didn't turn off. Nothing was removed. Try again.", await removing);
     }
 
+    // Relay 3 is on, but the board hasn't shown it. Another relay's OFF ends just as the state is read, and the board shows
+    // relay 3 on in its answer. The state read before that is from before the command, so it doesn't count as new.
+    [Fact]
+    public async Task Should_NotCountAStateAsNew_WhenACommandEndsAsItIsRead()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var live = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        boards.Barn.HoldStatus = true;
+        await live.TurnOnAsync(ChannelMask.Of(3), Cancel);
+        Task? off = null;
+        boards.Barn.AfterStateRead = () =>
+        {
+            boards.Barn.AfterStateRead = null;
+            boards.Barn.ReleaseStatus();
+            off = live.TurnOffAsync(ChannelMask.Of(1), Cancel);
+        };
+
+        var (state, sinceLastCommand) = live.ReadReported();
+
+        Assert.True(off!.IsCompletedSuccessfully);
+        Assert.True(boards.Barn.State.IsOn(3));
+        Assert.False(state.IsOn(3));
+        Assert.False(sinceLastCommand);
+    }
+
     // The clock is set back an hour after the last OFF: what the board reports since still counts.
     [Fact]
     public async Task Should_RemoveABoard_AfterTheClockWasSetBack()

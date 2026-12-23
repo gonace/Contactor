@@ -60,7 +60,8 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     private TaskCompletionSource? _onsDone;
 
     // The board's last contact as the last ON, pulse or OFF ended, taken or not; null before the first command
-    // (ReportedSinceLastCommand).
+    // (ReadReported).
+    private readonly Lock _commandLock = new();
     private ContactMark? _atLastCommand;
 
     // What watches this board (its safety services' parts), ended first when it is disposed.
@@ -288,21 +289,27 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     }
 
     /// <summary>
-    /// Whether the board reported <paramref name="state"/> after the last command that switches relays ended: its contact
+    /// The board's state, and whether the board reported it after the last command that switches relays ended: its contact
     /// isn't the one from then (only compared for being another, so a clock that is set back doesn't matter). A state from
     /// before can show a relay off that is on, because the board stopped answering partway (issue #696) or answers
     /// commands but not reads (issue #703). A VM201's command ends when it is sent, so a status the board sent before it
     /// got the command can still count (issue #706).
     /// </summary>
-    internal bool ReportedSinceLastCommand(BoardState state)
+    public (BoardState State, bool SinceLastCommand) ReadReported()
     {
-        ArgumentNullException.ThrowIfNull(state);
-        return Volatile.Read(ref _atLastCommand) is not { } mark || state.LastContactUtc != mark.LastContactUtc;
+        // The contact first: with the state first, a command that ends in between would make that older state look new.
+        var mark = Volatile.Read(ref _atLastCommand);
+        var state = State;
+        return (state, mark is null || state.LastContactUtc != mark.LastContactUtc);
     }
 
     private void CommandEnded()
     {
-        Volatile.Write(ref _atLastCommand, new ContactMark(State.LastContactUtc));
+        // Together, so of two commands that end at once the older contact isn't kept.
+        lock (_commandLock)
+        {
+            Volatile.Write(ref _atLastCommand, new ContactMark(State.LastContactUtc));
+        }
     }
 
     private sealed record ContactMark(DateTimeOffset? LastContactUtc);

@@ -261,9 +261,9 @@ public sealed partial class BoardRemoval : IDisposable
             while (true)
             {
                 // Under the board's group lock: no group step is half done (a trip's OFF sent, its run-on's ON not yet).
-                var (state, (stopping, keptOn)) = await _groups.ExclusiveAsync(
+                var ((state, reported), (stopping, keptOn)) = await _groups.ExclusiveAsync(
                     boardId,
-                    async () => (live.State, await StoppingAsync(live, cancellationToken)),
+                    async () => (live.ReadReported(), await StoppingAsync(live, cancellationToken)),
                     cancellationToken);
 
                 // What it can't turn off: a relay the board controls by itself, and what the interlock keeps on above one
@@ -282,7 +282,6 @@ public sealed partial class BoardRemoval : IDisposable
                 }
 
                 // A state from before the last command proves nothing: a relay may be on unseen.
-                var reported = live.ReportedSinceLastCommand(state);
                 var off = stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty;
                 if (off && reported)
                 {
