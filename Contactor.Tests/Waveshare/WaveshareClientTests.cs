@@ -632,6 +632,35 @@ public sealed class WaveshareClientTests
         Assert.True(second.State.Relays.IsEmpty);
     }
 
+    // The address moves once the board confirmed relay 1's mode: relay 1 is returned, and no board gets relay 2's write.
+    [Fact]
+    public async Task Should_ReturnTheRelaysSetBack_AndSendNothingToTheNewBoard_WhenTheAddressMovesPartway()
+    {
+        await using var first = Started(WaveshareModels.Relay8B);
+        await using var second = Started(WaveshareModels.Relay8B);
+        foreach (var board in new[] { first, second })
+        {
+            await board.SetRelayModeAsync(1, WaveshareApi.ModeLinkage);
+            await board.SetRelayModeAsync(2, WaveshareApi.ModeLinkage);
+        }
+
+        await using var run = ClientRun.Start(first.Port, WaveshareModels.Relay8B, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        run.Client.Traced += (_, entry) =>
+        {
+            if (entry.Text == "Relay 1 set to normal mode")
+            {
+                run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
+            }
+        };
+
+        Assert.Equal(0b0001UL, await run.Client.TurnOffModesAsync(0b0011, Cancel));
+
+        Assert.Equal(new ushort[] { 0, 1, 0, 0, 0, 0, 0, 0 }, first.RelayModes);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(new ushort[] { 1, 1, 0, 0, 0, 0, 0, 0 }, second.RelayModes);
+    }
+
     [Fact]
     public async Task Should_MoveToAnotherBoard_WhenTheAddressChanges()
     {

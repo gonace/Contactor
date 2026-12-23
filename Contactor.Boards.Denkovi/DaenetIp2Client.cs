@@ -232,7 +232,7 @@ public sealed class DaenetIp2Client : IPolledBoard<DaenetIp2Status>, IDisposable
     /// P3, which has no restart pins, and <see cref="BoardNotConnectedException"/> without a connection, both before
     /// anything is sent; and <see cref="BoardNotConnectedException"/> when the firmware isn't known to have the restart
     /// pins (nothing sent), when they can't be read again (nothing written), when the board refuses the write or keeps
-    /// every pin asked, or when it doesn't answer.
+    /// every pin asked, when it doesn't answer, or when its address changes before the write (nothing written).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {

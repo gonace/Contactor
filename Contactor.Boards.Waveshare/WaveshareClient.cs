@@ -168,9 +168,10 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     /// Sets the control mode of the relays in <paramref name="mask"/> (bit 0 = relay 1) back to normal, as a person
     /// asked: one FC 06 per relay, writing 0 to its own register, never the others'. Every relay in the mask is sent
     /// for, also when the board refuses one, and the modes are read back in the same command, so the state after it
-    /// shows what the board did. When the board stops answering partway, nothing more is sent, the relays it confirmed
-    /// before that are returned, and it is read again at once (issue #644). A relay whose write the board echoed is no longer kept in linkage mode while the modes
-    /// can't be read (<see cref="WaveshareStatus.Linkage"/>). Returns the relays the board took; throws as <see cref="TurnOnAsync"/> does when it
+    /// shows what the board did. When the board stops answering or its address changes partway, nothing more
+    /// is sent, the relays it confirmed before that are returned, and the board is read at once (issues #644 and #697).
+    /// A relay whose write the board echoed is no longer kept in linkage mode while the modes can't be read
+    /// (<see cref="WaveshareStatus.Linkage"/>). Returns the relays the board took; throws as <see cref="TurnOnAsync"/> does when it
     /// took none. Throws <see cref="NotSupportedException"/> on a model without modes, before anything is sent.
     /// </summary>
     public Task<ulong> TurnOffModesAsync(ulong mask, CancellationToken cancellationToken = default)
