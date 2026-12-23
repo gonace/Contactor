@@ -184,7 +184,8 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
     /// Throws <see cref="ArgumentOutOfRangeException"/> for another kind of rule or a relay the board doesn't have, and
     /// <see cref="BoardNotConnectedException"/> without a connection, both before anything is sent; and
     /// <see cref="BoardNotConnectedException"/> when the schedule isn't known or couldn't be read again, or every rule's
-    /// rows changed (nothing sent), no row went off or the board didn't answer.
+    /// rows changed (nothing sent), or no row went off. When the board stops answering partway, nothing more is sent and
+    /// the rows it confirmed before that are returned the same way (issue #644).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {

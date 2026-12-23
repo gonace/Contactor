@@ -289,7 +289,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     /// turned off, in relay order, with the other rules those units made (<see cref="OwnRulesTurnOff.From"/>): a rule set or the
     /// interlock is behind several relays' rules. Throws <see cref="ArgumentOutOfRangeException"/> for a relay the entry
     /// hasn't or another kind of rule, and <see cref="BoardNotConnectedException"/> without a connection, both before
-    /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
+    /// anything is sent; and <see cref="BoardNotConnectedException"/> when nothing went off. When the device stops
+    /// answering partway, nothing more is sent and what it confirmed before that is returned (issue #644).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {

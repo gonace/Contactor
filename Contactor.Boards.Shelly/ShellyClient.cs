@@ -351,7 +351,8 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     /// (<see cref="OwnRulesTurnOff.From"/>, issue #604), also when no rule asked was taken. Throws
     /// <see cref="ArgumentOutOfRangeException"/> for a relay the entry hasn't or another kind of rule, and
     /// <see cref="BoardNotConnectedException"/> without a connection, both before anything is sent; and
-    /// <see cref="BoardNotConnectedException"/> when nothing went off or the device didn't answer.
+    /// <see cref="BoardNotConnectedException"/> when nothing went off. When the device stops
+    /// answering partway, nothing more is sent and what it confirmed before that is returned (issue #644).
     /// </summary>
     public async Task<OwnRulesTurnOff> TurnOffOwnRulesAsync(IReadOnlyCollection<OwnRule> rules, CancellationToken cancellationToken = default)
     {
