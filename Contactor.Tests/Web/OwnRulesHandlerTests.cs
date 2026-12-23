@@ -124,6 +124,51 @@ public sealed class OwnRulesHandlerTests
         Assert.Equal("Erik turned off the board's own timer for relay 5, and part of the timer for relay 3", TestTexts.Events.For(entry, null, "Erik").Text);
     }
 
+    // Asked for two, the board took relay 5's: of relay 3's only part went off, or nothing at all. The person is told
+    // either way that not all went off (issue #646).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_SayNotAllWentOff_WhenTheBoardTookOnlySome(bool partly)
+    {
+        await using var rig = await OwnRulesRig.StartAsync();
+        rig.Board.SetOwnRules(new OwnRules([Timer3, Timer5]));
+        rig.Board.OwnRulesAnswer = new OwnRulesTurnOff([Timer5], [], partly ? [Timer3] : []);
+
+        Assert.Equal("The relay board didn't turn all of them off. Try again.", await rig.Handler.TurnOffAsync(rig.BoardId, [Timer3, Timer5], Erik, Cancel));
+
+        var entry = Assert.Single(await rig.EventsAsync(EventActions.BoardOwnRulesTurnedOff));
+        Assert.StartsWith("""{"relays":[5],"kinds":["timer"]""", entry.Details, StringComparison.Ordinal);
+    }
+
+    // The board took relay 5's, and its answer for relay 3's couldn't be read, but its state shows both gone: no message.
+    // While a board is added, that state may come a moment later; one that never comes says not all went off.
+    [Fact]
+    public async Task Should_BelieveTheBoardsState_ForARuleItDidntConfirm()
+    {
+        await using var rig = await OwnRulesRig.StartAsync();
+        rig.Board.OwnRulesAnswer = new OwnRulesTurnOff([Timer5], [], []);
+        rig.Board.SetOwnRules(OwnRules.Empty);
+        Assert.Null(await rig.Handler.TurnOffAsync(rig.BoardId, [Timer3, Timer5], Erik, Cancel));
+
+        rig.Board.SetOwnRules(new OwnRules([Timer3]));
+        var adding = rig.Handler.TurnOffAndConfirmAsync(rig.BoardId, [Timer3, Timer5], Erik, Cancel);
+        await Wait.UntilAsync(() => rig.Board.OwnRulesTurnOffs == 2);
+        Assert.False(adding.IsCompleted);
+        rig.Board.SetOwnRules(OwnRules.Empty);
+        Assert.Null(await adding);
+
+        rig.Board.SetOwnRules(new OwnRules([Timer3]));
+        adding = rig.Handler.TurnOffAndConfirmAsync(rig.BoardId, [Timer3, Timer5], Erik, Cancel);
+        await Wait.UntilAsync(() =>
+        {
+            // The wait is armed after the command: the clock moves until it is over.
+            rig.Time.Advance(TimeSpan.FromSeconds(1));
+            return adding.IsCompleted;
+        });
+        Assert.Equal("The relay board didn't turn all of them off. Try again.", await adding);
+    }
+
     [Fact]
     public async Task Should_SendNothingAndLogNothing_WhenNoneAreAsked()
     {

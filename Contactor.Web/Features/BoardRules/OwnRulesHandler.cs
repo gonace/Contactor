@@ -225,7 +225,8 @@ public sealed partial class OwnRulesHandler
         _registry.OwnRulesChanged += OnChanged;
         try
         {
-            if (await TurnOffAsync(boardId, rules, userEmail, cancellationToken) is { } error)
+            var (error, left) = await SendTurnOffAsync(boardId, rules, userEmail, cancellationToken);
+            if (error is not null)
             {
                 return error;
             }
@@ -257,6 +258,7 @@ public sealed partial class OwnRulesHandler
             cancellationToken.ThrowIfCancellationRequested();
             return gone.Task.IsCompleted || AreGone(board.State, rules)
                 ? null
+                : left.Count > 0 ? _texts["OwnRules.TurnOff.NotAll"].Value
                 : _texts["OwnRules.Step.NotConfirmed" + Plurals.Form(rules.Distinct().Count())].Value;
         }
         finally
@@ -299,15 +301,31 @@ public sealed partial class OwnRulesHandler
     /// went off ("partly", issue #604), as the board reported them (<see cref="OwnRulesTurnOff"/>). Returns null when
     /// sent (or none asked), otherwise the message to show: without a connection, or when nothing went off, nothing is
     /// logged or queued. When the board took none of them but part of them went off, that is logged and the message
-    /// says they weren't turned off. The board's next state shows what is gone, and their rows go then.
+    /// says they weren't turned off. When it took some of them and its state still has another (refused, or only part of
+    /// it went off), the message says not all went off (issue #646). The board's next state shows what is gone, and their rows go then.
     /// </summary>
     public async Task<string?> TurnOffAsync(int boardId, IReadOnlyCollection<OwnRule> rules, string userEmail, CancellationToken cancellationToken)
+    {
+        var (error, left) = await SendTurnOffAsync(boardId, rules, userEmail, cancellationToken);
+        if (error is not null || left.Count == 0)
+        {
+            return error;
+        }
+
+        // One the board didn't take may be gone all the same, e.g. when its answer couldn't be read: its state, which
+        // holds what the command read, tells.
+        return _registry.Find(boardId) is { } board && AreGone(board.State, left) ? null : _texts["OwnRules.TurnOff.NotAll"].Value;
+    }
+
+    // Sends the turn-off and logs what went off. Error: the message to show when none of the rules went off; else null,
+    // and Left has the rules asked that the board didn't take beside those it took.
+    private async Task<(string? Error, IReadOnlyCollection<OwnRule> Left)> SendTurnOffAsync(int boardId, IReadOnlyCollection<OwnRule> rules, string userEmail, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
         if (_registry.Find(boardId) is not { } board)
         {
-            return _texts["Boards.NotChosen"];
+            return (_texts["Boards.NotChosen"], []);
         }
 
         OwnRulesTurnOff result;
@@ -318,22 +336,22 @@ public sealed partial class OwnRulesHandler
         catch (BoardNotConnectedException)
         {
             // Also how a board says it took none of them, while it answers.
-            return board.State.IsConnected ? _texts["OwnRules.TurnOff.NotTaken"] : _texts["OwnRules.TurnOff.NoContact"];
+            return (board.State.IsConnected ? _texts["OwnRules.TurnOff.NotTaken"] : _texts["OwnRules.TurnOff.NoContact"], []);
         }
         catch (BoardRefusedException)
         {
-            return _texts["OwnRules.TurnOff.NotTaken"];
+            return (_texts["OwnRules.TurnOff.NotTaken"], []);
         }
         catch (Exception ex) when (ex is NotSupportedException or ArgumentOutOfRangeException)
         {
             // Rules the board doesn't have, e.g. after it got another model: nothing was sent.
             LogNotSent(ex, boardId);
-            return _texts["OwnRules.TurnOff.NotTaken"];
+            return (_texts["OwnRules.TurnOff.NotTaken"], []);
         }
 
         if (!result.AnyOff)
         {
-            return null;
+            return (null, []);
         }
 
         // What went off: logged also when the page closed meanwhile, with what went with it (none: no "also" or "partly").
@@ -356,7 +374,7 @@ public sealed partial class OwnRulesHandler
         await db.SaveChangesAsync(CancellationToken.None);
 
         // Part of them went off, but the board took none of those asked: the person is told, as when nothing went off.
-        return taken.Count == 0 ? _texts["OwnRules.TurnOff.NotTaken"].Value : null;
+        return taken.Count == 0 ? (_texts["OwnRules.TurnOff.NotTaken"].Value, []) : (null, [.. rules.Except(taken)]);
 
         // Each rule's relay and kind, in relay order; null for none, so the details leave it out.
         static object? Rules(IReadOnlyList<OwnRule> list)

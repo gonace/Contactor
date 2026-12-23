@@ -2451,6 +2451,9 @@
   <data name="OwnRules.TurnOff.NoContact" xml:space="preserve">
     <value>No contact with the relay board. Nothing was turned off.</value>
   </data>
+  <data name="OwnRules.TurnOff.NotAll" xml:space="preserve">
+    <value>The relay board didn't turn all of them off. Try again.</value>
+  </data>
   <data name="OwnRules.TurnOff.NotTaken" xml:space="preserve">
     <value>The relay board didn't turn them off. Try again.</value>
   </data>
