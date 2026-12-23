@@ -267,6 +267,64 @@ public sealed class BoardAddingTests
         Assert.Equal(new BoardLogin("", "private"), registry.All[^1].Login);
     }
 
+    // Back to the first step and another model: what was typed on "Where is the board?" is still there (Issue #416). The
+    // password goes only to a model with the same kind of login, and a port that was only the old model's default isn't
+    // kept, so the new model's applies.
+    [Fact]
+    public async Task Should_KeepWhatWasTyped_WhenTheModelChanges()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var registry = boards.App.Services.GetRequiredService<BoardRegistry>();
+        using var page = await PageRenderer.StartAsync<BoardNew>(boards.App.Services, John, "John");
+        await ChooseAsync(page, "Shelly", "shelly-1");
+        await page.ClickAsync(Button("Next"));
+        await page.TypeAsync(PageRenderer.With("id", "host"), "192.168.1.80");
+        await page.TypeAsync(PageRenderer.With("id", "port"), "8161");
+        await page.TypeAsync(PageRenderer.With("id", "no-login"), false);
+        await page.TypeAsync(PageRenderer.With("id", "password"), "apple");
+
+        await ChangeModelAsync("Shelly", "shelly-2", brandChosen: true);
+        Assert.True(await ShowsAsync("host", "192.168.1.80"));
+        Assert.True(await ShowsAsync("port", "8161"));
+        Assert.True(await ShowsAsync("password", "apple"));
+
+        // Saved, so the field is empty: the new board has it too, and the field says "unchanged".
+        await page.ClickAsync(Button("Go on without a connection"));
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+        await ChangeModelAsync("Shelly", "shelly-3", brandChosen: true);
+        Assert.Equal(("shelly-3", new BoardLogin("", "apple")), (registry.All[^1].Model!.Id, registry.All[^1].Login));
+        Assert.True(await ShowsAsync("password", ""));
+        Assert.True(await page.HasAsync(PageRenderer.With("placeholder", "unchanged")));
+        await page.ClickAsync(Button("Go on without a connection"));
+        Assert.Equal(new BoardLogin("", "apple"), registry.All[^1].Login);
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+
+        // A community is no password.
+        await ChangeModelAsync("Denkovi", "denkovi-daenetip2-v2-8");
+        Assert.True(await ShowsAsync("host", "192.168.1.80"));
+        Assert.True(await ShowsAsync("port", "8161"));
+        Assert.True(await ShowsAsync("password", ""));
+        Assert.True(registry.All[^1].Login.IsNone);
+
+        await page.TypeAsync(PageRenderer.With("id", "port"), "161");
+        await ChangeModelAsync("Velleman", "vm204");
+        Assert.True(await ShowsAsync("host", "192.168.1.80"));
+        Assert.True(await ShowsAsync("port", ""));
+        Assert.Empty(Errors(page));
+
+        async Task ChangeModelAsync(string brand, string model, bool brandChosen = false)
+        {
+            await page.ClickAsync(PageRenderer.With("class", "back"));
+            await ChooseAsync(page, brand, model, brandChosen);
+            await page.ClickAsync(Button("Next"));
+        }
+
+        Task<bool> ShowsAsync(string id, string value)
+        {
+            return page.HasAsync(a => a.GetValueOrDefault("id")?.ToString() == id && (a.GetValueOrDefault("value")?.ToString() ?? "") == value);
+        }
+    }
+
     // Cancel at any step leaves nothing behind: before "Next" nothing was made; after it the board goes again. Back to
     // the first step and another model makes a new board in place of the first.
     [Fact]
