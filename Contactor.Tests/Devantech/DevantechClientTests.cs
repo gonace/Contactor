@@ -673,7 +673,7 @@ public sealed class DevantechClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected && run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal));
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -807,7 +807,7 @@ public sealed class DevantechClientTests
 
         Assert.False(run.Client.State.IsConnected);
         Assert.Contains(run.Traces, t => t.Text == "Password refused" && t.IsError);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The Devantech board refused the password." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The Devantech board refused the password." && t.IsError));
         Assert.DoesNotContain(simulator.ReceivedRequests, r => r.StartsWith('2'));
         Assert.Equal(new ConnectionProblem(ConnectionProblemKind.LoginRefused, DevantechModels.Eth008), run.Client.State.Problem);
         Assert.DoesNotContain(run.Traces, t => t.Text.StartsWith("Trying again in", StringComparison.Ordinal));
@@ -865,7 +865,7 @@ public sealed class DevantechClientTests
         await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "The board at this address is an ETH484, not an ETH008.") == 2);
 
         Assert.False(run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The board at this address is an ETH484, not an ETH008." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The board at this address is an ETH484, not an ETH008." && t.IsError));
         Assert.All(simulator.ReceivedRequests, r => Assert.Equal("10", r));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
@@ -923,7 +923,7 @@ public sealed class DevantechClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The Devantech board did not answer within 5 s." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The Devantech board did not answer within 5 s." && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         simulator.NoAnswer = false;

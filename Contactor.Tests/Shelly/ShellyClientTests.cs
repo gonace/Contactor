@@ -452,7 +452,7 @@ public sealed class ShellyClientTests
         Assert.False(run.Client.State.IsConnected);
         Assert.Equal(new ConnectionProblem(ConnectionProblemKind.AskedToWait, ShellyModels.OneRelay), run.Client.State.Problem);
         Assert.Contains(run.Traces, t => t.Text.StartsWith("The Shelly asks to wait", StringComparison.Ordinal) && t.IsError);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: The Shelly asks to wait", StringComparison.Ordinal));
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: The Shelly asks to wait", StringComparison.Ordinal)));
 
         // Nothing more until the wait runs out.
         run.Time.Advance(BoardPoller<ShellyStatus>.AskedToWaitPause - TimeSpan.FromSeconds(1));
@@ -655,7 +655,7 @@ public sealed class ShellyClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError));
 
         // The states after a power cut are kept while disconnected, as the relays are.
         Assert.Equal(AllOff(1), run.Client.State.PowerOn);

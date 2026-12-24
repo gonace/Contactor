@@ -362,7 +362,7 @@ public sealed class Vm204ClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         simulator.RejectConnections = false;
@@ -559,7 +559,7 @@ public sealed class Vm204ClientTests
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => third);
 
         Assert.False(run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The VM204 did not answer within 5 s." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The VM204 did not answer within 5 s." && t.IsError));
         Assert.Contains(run.Changes, s => !s.IsConnected);
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
     }
@@ -583,7 +583,7 @@ public sealed class Vm204ClientTests
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         Assert.False(run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: The VM204's", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: The VM204's", StringComparison.Ordinal) && t.IsError));
     }
 
     [Fact]

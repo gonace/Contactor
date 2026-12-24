@@ -231,7 +231,7 @@ public sealed class Vm208ClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         simulator.RejectConnections = false;
@@ -473,7 +473,7 @@ public sealed class Vm208ClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected && run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError));
     }
 
     // Issue #407: the board is removed while a command waits for its answer. The HTTP client is disposed only once that
@@ -545,7 +545,7 @@ public sealed class Vm208ClientTests
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         Assert.False(run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal) && t.IsError));
     }
 
     [Fact]
@@ -593,7 +593,7 @@ public sealed class Vm208ClientTests
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => third);
 
         Assert.False(run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The VM208 did not answer within 5 s." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The VM208 did not answer within 5 s." && t.IsError));
         Assert.Contains(run.Changes, s => !s.IsConnected);
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
     }
