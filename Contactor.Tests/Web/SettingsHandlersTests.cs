@@ -212,8 +212,11 @@ public sealed class SettingsHandlersTests
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"User\" RENAME TO UserGone", Cancel);
         var checkbox = PageRenderer.With("id", "debugging");
 
+        Func<IReadOnlyDictionary<string, object?>, bool> ticked = attributes => checkbox(attributes) && attributes.TryGetValue("checked", out var on) && on is true;
+
         await page.TypeAsync(checkbox, true);
 
+        Assert.False(await page.HasAsync(ticked));
         Assert.Contains("Couldn't save. Try again.", await page.TextAsync(), StringComparison.Ordinal);
         Assert.Empty(page.Errors);
 
@@ -222,6 +225,7 @@ public sealed class SettingsHandlersTests
         await page.TypeAsync(checkbox, true);
 
         Assert.True(await debugging.IsOnAsync(John, Cancel));
+        Assert.True(await page.HasAsync(ticked));
         Assert.DoesNotContain("Couldn't save.", await page.TextAsync(), StringComparison.Ordinal);
     }
 

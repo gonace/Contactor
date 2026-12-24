@@ -126,7 +126,7 @@
             <section class="card">
                 <h2>@Texts["Settings.Debugging"]</h2>
                 <label for="debugging" class="check">
-                    <input id="debugging" @key="_debuggingShown" type="checkbox" checked="@_debugging" disabled="@(_user is null)" @onchange="SetDebuggingAsync" />
+                    <input id="debugging" type="checkbox" disabled="@(_user is null)" @bind:get="_debugging" @bind:set="SetDebuggingAsync" />
                     <span>@Texts["Settings.Debugging.Check"]</span>
                 </label>
                 @if (_debuggingError)
@@ -172,7 +172,6 @@
     private bool _debugging;
     private bool _debuggingSaved;
     private bool _debuggingError;
-    private int _debuggingShown;
 
     // Set when the page closes, on the page's own thread: a page closed while it loads doesn't subscribe, and an event
     // already on its way doesn't draw a closed page.
@@ -319,14 +318,13 @@
     }
 
     // Saved at once: a checkbox needs no Save.
-    private async Task SetDebuggingAsync(ChangeEventArgs e)
+    private async Task SetDebuggingAsync(bool on)
     {
         if (_user is null)
         {
             return;
         }
 
-        var on = e.Value is true;
         _debugging = on;
         _debuggingError = false;
         try
@@ -340,9 +338,6 @@
             Log.LogError(ex, "The Debugging setting couldn't be saved");
             _debuggingError = true;
             _debugging = _debuggingSaved;
-
-            // A new checkbox, so it shows what is saved rather than what was pressed.
-            _debuggingShown++;
         }
     }
 
