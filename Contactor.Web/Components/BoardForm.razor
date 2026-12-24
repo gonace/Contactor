@@ -14,19 +14,16 @@
 @inject AppLanguage Language
 @inject IJSRuntime Js
 
-@* One board's card: on Settings with one board ("Relay board"), and on a board's own page ("Board", with its name). *@
+@* One board's card, on its own page: its name, address and login. *@
 <form class="card" @onsubmit="SaveAsync">
-    <h2>@(Title ?? Texts["Common.Screen.RelayBoard"])</h2>
+    <h2>@Texts["Boards.Board"]</h2>
     <p class="hint">@Texts["Boards.ModelLine", Model?.Name ?? Texts["Common.NoModel"], Texts.Plural("Boards.Relays", RelayCount)]</p>
 
-    @if (WithName)
-    {
-        <div class="field">
-            <label for="board-name">@Texts["Boards.Name"]</label>
-            <input id="board-name" type="text" class="name" autocomplete="off" maxlength="@Contactor.Web.Persistence.Board.NameMaxLength"
-                   @bind="_name" @bind:event="oninput" />
-        </div>
-    }
+    <div class="field">
+        <label for="board-name">@Texts["Boards.Name"]</label>
+        <input id="board-name" type="text" class="name" autocomplete="off" maxlength="@Contactor.Web.Persistence.Board.NameMaxLength"
+               @bind="_name" @bind:event="oninput" />
+    </div>
 
     <div class="fields">
         <div class="field">
@@ -172,14 +169,6 @@
     [EditorRequired]
     public int BoardId { get; set; }
 
-    /// <summary>The card's heading; without one, "Relay board".</summary>
-    [Parameter]
-    public string? Title { get; set; }
-
-    /// <summary>Whether the board's name can be changed here too (a board's own page).</summary>
-    [Parameter]
-    public bool WithName { get; set; }
-
     /// <summary>Told the name saved, so the page can show it.</summary>
     [Parameter]
     public EventCallback<string> NameSaved { get; set; }
@@ -208,7 +197,7 @@
         Registry.StateChanged += OnBoardChanged;
     }
 
-    // Loaded for each board it is given: Settings can give it another one when the boards change.
+    // Loaded for each board it is given: the page can go from one board to another.
     protected override async Task OnParametersSetAsync()
     {
         if (_loadedFor == BoardId)
@@ -313,8 +302,8 @@
         try
         {
             // The name first: a name that can't be saved stops the rest, and one saved shows at once.
-            var error = WithName ? await Handler.RenameAsync(BoardId, _name, _user.Email, CancellationToken.None) : null;
-            if (WithName && error is null)
+            var error = await Handler.RenameAsync(BoardId, _name, _user.Email, CancellationToken.None);
+            if (error is null)
             {
                 _name = _name.Trim();
                 await NameSaved.InvokeAsync(_name);

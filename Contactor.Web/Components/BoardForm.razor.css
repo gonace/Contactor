@@ -1,4 +1,4 @@
-/* One board's card, as on Settings. */
+/* One board's card, on its own page. */
 .card {
     display: flex;
     flex-direction: column;

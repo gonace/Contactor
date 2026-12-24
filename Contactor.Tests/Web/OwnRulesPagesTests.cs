@@ -13,8 +13,7 @@ namespace Contactor.Tests.Web;
 
 /// <summary>
 /// A board's own rules on the screens (issue #497): the red warning on Relays with "Turn them all off", a line and
-/// "Turn off the timer" on each relay they can switch (issue #616), and the card on the board's page and on Settings
-/// with one board.
+/// "Turn off the timer" on each relay they can switch (issue #616), and the card on the board's page.
 /// </summary>
 public sealed partial class OwnRulesPagesTests
 {
@@ -278,12 +277,9 @@ public sealed partial class OwnRulesPagesTests
         Assert.DoesNotContain("own-rules-card", await PageAsync(app, $"/board/{BoardId}"), StringComparison.Ordinal);
 
         board.SetConnected(true);
-        foreach (var path in new[] { $"/board/{BoardId}", "/settings" })
-        {
-            var card = RulesCard(await PageAsync(app, path));
-            Assert.Contains(CouldntRead, card, StringComparison.Ordinal);
-            Assert.DoesNotContain("<button", card, StringComparison.Ordinal);
-        }
+        var card = RulesCard(await PageAsync(app, $"/board/{BoardId}"));
+        Assert.Contains(CouldntRead, card, StringComparison.Ordinal);
+        Assert.DoesNotContain("<button", card, StringComparison.Ordinal);
 
         // Nothing is sent to the board, and nothing is noted.
         Assert.Equal(0, board.OwnRulesTurnOffs);
@@ -638,7 +634,7 @@ public sealed partial class OwnRulesPagesTests
         return html[start..end];
     }
 
-    // The board's own rules card on the board's page or Settings.
+    // The board's own rules card on the board's page.
     private static string RulesCard(string html)
     {
         var start = html.IndexOf("own-rules-card", StringComparison.Ordinal);

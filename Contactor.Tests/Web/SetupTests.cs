@@ -128,7 +128,7 @@ public sealed class SetupTests
         await using var app = new TestWebApp("Development", settings);
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);
     }
@@ -140,7 +140,7 @@ public sealed class SetupTests
         await using var app = new TestWebApp("Development", settings);
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("Velleman VM208", html, StringComparison.Ordinal);
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);
@@ -153,7 +153,7 @@ public sealed class SetupTests
         await using var app = new TestWebApp("Development", settings);
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("Waveshare Modbus PoE ETH Relay (B)", html, StringComparison.Ordinal);
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);
@@ -166,7 +166,7 @@ public sealed class SetupTests
         await using var app = new TestWebApp("Development", settings);
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("Denkovi DAEnetIP2 v2 8-relay kit", html, StringComparison.Ordinal);
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);
@@ -179,7 +179,7 @@ public sealed class SetupTests
         await using var app = new TestWebApp("Development", settings);
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("Devantech ETH008-B", html, StringComparison.Ordinal);
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Localization;
 namespace Contactor.Web.Features.Boards;
 
 /// <summary>
-/// Why a board refuses the connection, in words, in the app's language: the long text for the setup guide, Settings and
+/// Why a board refuses the connection, in words, in the app's language: the long text for the setup guide, a board's page and
 /// the Relays page, and the short one for a board's row and the side menu. The board libraries only report the problem
 /// (<see cref="ConnectionProblem"/>). A board with a password alone gets "password" words, one with a user name "login"
 /// words. Never a secret: the texts hold model names only.

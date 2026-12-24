@@ -184,7 +184,7 @@ public sealed class SettingsHandlersTests
 
         var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
 
-        foreach (var text in new[] { "Relay board", "The board has no login", "People", John, "Backups", "No copy yet.", "Make a copy now" })
+        foreach (var text in new[] { "Relay board", "Tap the board to change its name, address or login, or to remove it.", "People", John, "Backups", "No copy yet.", "Make a copy now" })
         {
             Assert.Contains(text, html, StringComparison.Ordinal);
         }

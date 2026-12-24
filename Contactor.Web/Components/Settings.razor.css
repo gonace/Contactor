@@ -41,16 +41,6 @@ h2 {
     font-weight: 600;
 }
 
-.fields {
-    display: grid;
-    grid-template-columns: 1fr 96px;
-    gap: 10px;
-}
-
-.fields.login {
-    grid-template-columns: 1fr 1fr;
-}
-
 .check {
     display: flex;
     align-items: center;
@@ -176,24 +166,6 @@ button:disabled {
     color: var(--muted);
 }
 
-.status {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-}
-
-.status.online {
-    color: var(--muted);
-}
-
-.status.offline {
-    font-weight: 600;
-    color: var(--danger-ink);
-}
-
 .dot {
     width: 10px;
     height: 10px;
@@ -216,36 +188,10 @@ button:disabled {
     color: var(--danger-ink);
 }
 
-.save {
-    height: 52px;
-    border-radius: 12px;
-    border: none;
-    background: var(--ink);
-    color: var(--on-ink);
-    font: inherit;
-    font-size: 17px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.save:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
-}
-
 /* The desktop's two columns. On a phone and a tablet they aren't boxes of their own: their cards are the page's, in
    one column, in the markup's order. */
 .column {
     display: contents;
-}
-
-/* With two or more boards: a row per board, opening its page. */
-/* One board: its card, and "Add a board" under it, as one stack in the desktop's left column. */
-.board-stack {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
 }
 
 /* "Find devices on the network": big, above "+ Add a board by its address". */
@@ -284,6 +230,7 @@ button:disabled {
     gap: 8px;
 }
 
+/* A row per board, opening its page. */
 .board-rows {
     display: flex;
     flex-direction: column;
