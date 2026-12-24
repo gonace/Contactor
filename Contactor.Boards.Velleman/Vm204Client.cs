@@ -217,9 +217,9 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         byte started = 0;
         await RunOnBoardAsync(
             mask,
-            async (key, token) =>
+            async (target, key, token) =>
             {
-                var before = ReadStatusAnswer(await SendAsync($"{Vm204Api.StatusPath}?key={key}", routine: false, token).ConfigureAwait(false), key);
+                var before = ReadStatusAnswer(await SendAsync(target, $"{Vm204Api.StatusPath}?key={key}", routine: false, token).ConfigureAwait(false), key);
                 var free = before.Pulses is { } running ? (byte)(mask & ~before.Relays & ~running) : (byte)0;
                 if (free == 0)
                 {
@@ -228,9 +228,9 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
                         : $"{Vm204TraceText.Channels("relay", mask, Vm204Api.RelayCount)} {(System.Numerics.BitOperations.PopCount(mask) == 1 ? "is" : "are")} on already or pulsing; no pulse was sent.");
                 }
 
-                var target = Endpoint;
+                EnsureSameBoard(target);
                 var after = ReadStatusAnswer(
-                    await SendAsync($"{Vm204Api.RelayPulsePath}?key={key}&relay={Vm204TraceText.RelayParameter(free)}{time}", routine: false, token).ConfigureAwait(false),
+                    await SendAsync(target, $"{Vm204Api.RelayPulsePath}?key={key}&relay={Vm204TraceText.RelayParameter(free)}{time}", routine: false, token).ConfigureAwait(false),
                     key);
                 started = after.Pulses is { } now ? (byte)(free & now) : (byte)0;
                 RememberOwnPulses(started, target, _timeProvider.GetTimestamp(), length);
@@ -278,15 +278,15 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
     // The poller calls these one at a time, never while a command runs.
     Task IPolledBoard<Vm204Status>.ConnectAsync(CancellationToken cancellationToken)
     {
-        return LogInAsync(cancellationToken);
+        return LogInAsync(Endpoint, cancellationToken);
     }
 
     async Task<Vm204Status> IPolledBoard<Vm204Status>.ReadAsync(CancellationToken cancellationToken)
     {
         // The key is dropped when the board refuses it (someone made a new one on its web page): log in again.
-        var key = Volatile.Read(ref _key) ?? await LogInAsync(cancellationToken).ConfigureAwait(false);
         var target = Endpoint;
-        var answer = await SendAsync($"{Vm204Api.StatusPath}?key={key}", routine: true, cancellationToken).ConfigureAwait(false);
+        var key = Volatile.Read(ref _key) ?? await LogInAsync(target, cancellationToken).ConfigureAwait(false);
+        var answer = await SendAsync(target, $"{Vm204Api.StatusPath}?key={key}", routine: true, cancellationToken).ConfigureAwait(false);
         return WithOwnRules(ReadStatusAnswer(answer, key), target);
     }
 
@@ -379,12 +379,11 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         // is dropped: the poll the poller asks for at once logs in again.
         return RunOnBoardAsync(
             mask,
-            async (key, token) =>
+            async (target, key, token) =>
             {
-                var target = Endpoint;
                 return WithOwnRules(
                     ReadStatusAnswer(
-                        await SendAsync($"{path}?key={key}&relay={Vm204TraceText.RelayParameter(mask)}", routine: false, token).ConfigureAwait(false),
+                        await SendAsync(target, $"{path}?key={key}&relay={Vm204TraceText.RelayParameter(mask)}", routine: false, token).ConfigureAwait(false),
                         key),
                     target);
             },
@@ -451,13 +450,16 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
 
     // A command for relays 1–4 through the poller: at once or BoardNotConnectedException, never queued; nothing for none.
     // What it returns is the board's status right after it, the confirmation.
-    private async Task RunOnBoardAsync(byte mask, Func<string, CancellationToken, Task<Vm204Status>> command, CancellationToken cancellationToken)
+    private async Task RunOnBoardAsync(byte mask, Func<BoardEndpoint, string, CancellationToken, Task<Vm204Status>> command, CancellationToken cancellationToken)
     {
         if (mask > (1 << Vm204Api.RelayCount) - 1)
         {
             throw new ArgumentOutOfRangeException(nameof(mask), mask, "The VM204 has relays 1–4 only.");
         }
 
+        // The address the whole command goes to, read before the state (BoardPoller.Forget): one that moves while it runs
+        // gets nothing more (EnsureSameBoard), and each request is made for it.
+        var target = Endpoint;
         if (!State.IsConnected)
         {
             throw new BoardNotConnectedException();
@@ -474,13 +476,14 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
             await _poller.RunCommandAsync(
                 async token =>
                 {
+                    EnsureSameBoard(target);
                     if (Volatile.Read(ref _key) is not { } key)
                     {
                         // Logged out (a refused key, a new login): the poll the poller asks for at once logs in again.
                         throw new BoardNotConnectedException("The VM204 is logging in again; the command was not sent.");
                     }
 
-                    return await command(key, token).ConfigureAwait(false);
+                    return await command(target, key, token).ConfigureAwait(false);
                 },
                 cancellationToken).ConfigureAwait(false);
         }
@@ -497,6 +500,16 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         }
     }
 
+    // Another board may be at a new address: once the address moved from target, where the command began, or the board
+    // was lost, nothing more of the command is sent (issue #699).
+    private void EnsureSameBoard(BoardEndpoint target)
+    {
+        if (Endpoint != target || !_poller.State.IsConnected)
+        {
+            throw new BoardNotConnectedException("The VM204's address changed, or it was lost: nothing more was sent.");
+        }
+    }
+
     // A request that got no answer at all.
     private static bool IsNoAnswer(Exception exception)
     {
@@ -504,10 +517,11 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
     }
 
     // Called one at a time, by the poller. Returns the key.
-    private async Task<string> LogInAsync(CancellationToken cancellationToken)
+    private async Task<string> LogInAsync(BoardEndpoint target, CancellationToken cancellationToken)
     {
         var login = Login;
         var answer = await SendAsync(
+            target,
             $"{Vm204Api.AuthPath}?user={login.Username}&password={login.Password}",
             routine: false,
             cancellationToken,
@@ -525,8 +539,7 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         EnsureOk(answer);
         var key = Vm204Json.ReadKey(answer.Body);
         Volatile.Write(ref _key, key);
-        var endpoint = Endpoint;
-        Vm204Log.LoggedIn(_logger, endpoint.Host, endpoint.Port);
+        Vm204Log.LoggedIn(_logger, target.Host, target.Port);
         return key;
     }
 
@@ -559,7 +572,7 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
     /// One GET to the board, with a timeout, and its answer read up to <see cref="Vm204Api.MaxResponseBytes"/>. Traces
     /// the request; a 200 status answer is traced by the caller, which knows what it says.
     /// </summary>
-    private async Task<Answer> SendAsync(string pathAndQuery, bool routine, CancellationToken cancellationToken, bool hideAnswer = false)
+    private async Task<Answer> SendAsync(BoardEndpoint target, string pathAndQuery, bool routine, CancellationToken cancellationToken, bool hideAnswer = false)
     {
         if (!Vm204Api.QueryFits(pathAndQuery))
         {
@@ -571,7 +584,7 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         Trace(BoardTraceDirection.Sent, Vm204TraceText.Request(pathAndQuery), shown, isRoutine: routine);
         try
         {
-            return await SendCoreAsync(pathAndQuery, hideAnswer, cancellationToken).ConfigureAwait(false);
+            return await SendCoreAsync(target, pathAndQuery, hideAnswer, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or Vm204ProtocolException or UriFormatException)
         {
@@ -581,13 +594,13 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
         }
     }
 
-    private async Task<Answer> SendCoreAsync(string pathAndQuery, bool hideAnswer, CancellationToken cancellationToken)
+    private async Task<Answer> SendCoreAsync(BoardEndpoint target, string pathAndQuery, bool hideAnswer, CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(RequestTimeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"http://{Endpoint}{pathAndQuery}"))
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"http://{target}{pathAndQuery}"))
             {
                 Version = HttpVersion.Version11,
                 VersionPolicy = HttpVersionPolicy.RequestVersionExact,

@@ -214,6 +214,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             return [];
         }
 
+        var target = Endpoint;
         if (!State.IsConnected)
         {
             throw new BoardNotConnectedException();
@@ -222,7 +223,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         try
         {
             var taken = new StrongBox<IReadOnlyList<OwnRule>>([]);
-            await _poller.RunSwitchesAsync(token => TurnOffSchedulesAndReadAsync([.. asked.OrderBy(r => r.Relay)], taken, token), cancellationToken)
+            await _poller.RunSwitchesAsync(token => TurnOffSchedulesAndReadAsync(target, [.. asked.OrderBy(r => r.Relay)], taken, token), cancellationToken)
                 .ConfigureAwait(false);
             return taken.Value ?? [];
         }
@@ -311,7 +312,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     {
         for (var attempt = 0; ; attempt++)
         {
-            var answer = await SendAsync(method, pathAndQuery, form, routine, quietErrors: false, cancellationToken).ConfigureAwait(false);
+            var answer = await SendAsync(target, method, pathAndQuery, form, routine, quietErrors: false, cancellationToken).ConfigureAwait(false);
             var willRetry = attempt < Vm208Api.BusyRetries;
             try
             {
@@ -420,6 +421,9 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             throw new ArgumentOutOfRangeException(nameof(mask), mask, "The VM208 has relays 1–4 only.");
         }
 
+        // The address the whole command goes to, read before the state (BoardPoller.Forget): one that moves while it runs
+        // gets nothing more (EnsureSameBoard), and each request is made for it.
+        var target = Endpoint;
         if (!State.IsConnected)
         {
             throw new BoardNotConnectedException();
@@ -436,7 +440,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         try
         {
             var taken = new StrongBox<byte>();
-            await _poller.RunCommandAsync(token => SwitchEachAsync(mask, turnOn, taken, token), cancellationToken).ConfigureAwait(false);
+            await _poller.RunCommandAsync(token => SwitchEachAsync(target, mask, turnOn, taken, token), cancellationToken).ConfigureAwait(false);
             return taken.Value;
         }
         catch (Exception ex) when (IsNoAnswer(ex) || ex is UriFormatException)
@@ -453,11 +457,10 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
 
     // Under the poller's lock. Returns the last status the board answered with, which the poller takes as a poll's, and
     // puts the relays whose answer it could read in <paramref name="taken"/>.
-    private async Task<Vm208Status> SwitchEachAsync(byte mask, bool turnOn, StrongBox<byte> taken, CancellationToken cancellationToken)
+    private async Task<Vm208Status> SwitchEachAsync(BoardEndpoint target, byte mask, bool turnOn, StrongBox<byte> taken, CancellationToken cancellationToken)
     {
         Vm208Status? status = null;
         string? refusal = null;
-        var target = Endpoint;
         for (var relay = 1; relay <= Vm208Api.RelayCount; relay++)
         {
             if ((mask & (1 << (relay - 1))) == 0)
@@ -527,7 +530,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             {
                 // Never to another board: the poll that began it was for this address.
                 EnsureSameBoard(target, command: false);
-                schedules[relay - 1] = await ReadScheduleAsync(relay, routine: true, before?[relay - 1], quietErrors: _schedulesFailed, wasUnreadable ? UnreadableSchedule.UnknownAgain : UnreadableSchedule.Unknown, cancellationToken).ConfigureAwait(false);
+                schedules[relay - 1] = await ReadScheduleAsync(target, relay, routine: true, before?[relay - 1], quietErrors: _schedulesFailed, wasUnreadable ? UnreadableSchedule.UnknownAgain : UnreadableSchedule.Unknown, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsNoAnswer(ex) || ex is Vm208ProtocolException or UriFormatException or BoardNotConnectedException)
             {
@@ -565,19 +568,21 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     // Vm208ProtocolException for an answer that isn't 200 or isn't a schedule. A toast only when it differs from before,
     // and for a failure only unless quietErrors (one that already showed).
     private async Task<IReadOnlyList<Vm208Alarm>> GetScheduleAsync(
+        BoardEndpoint target,
         int relay,
         bool routine,
         IReadOnlyList<Vm208Alarm>? before,
         bool quietErrors,
         CancellationToken cancellationToken)
     {
-        var alarms = await ReadScheduleAsync(relay, routine, before, quietErrors, UnreadableSchedule.Throws, cancellationToken).ConfigureAwait(false);
+        var alarms = await ReadScheduleAsync(target, relay, routine, before, quietErrors, UnreadableSchedule.Throws, cancellationToken).ConfigureAwait(false);
         return alarms ?? throw new UnreachableException();
     }
 
     // GetScheduleAsync, but a 200 whose schedule can't be read is as unreadable says: it throws, or returns null (that
     // relay's schedule alone is unknown), traced with a toast unless it showed already.
     private async Task<IReadOnlyList<Vm208Alarm>?> ReadScheduleAsync(
+        BoardEndpoint target,
         int relay,
         bool routine,
         IReadOnlyList<Vm208Alarm>? before,
@@ -585,7 +590,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         UnreadableSchedule unreadable,
         CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(HttpMethod.Get, $"{Vm208Api.AlarmsPath}?{Vm208Api.AlarmsQuery(relay)}", form: null, routine, quietErrors, cancellationToken).ConfigureAwait(false);
+        var answer = await SendAsync(target, HttpMethod.Get, $"{Vm208Api.AlarmsPath}?{Vm208Api.AlarmsQuery(relay)}", form: null, routine, quietErrors, cancellationToken).ConfigureAwait(false);
         if (answer.StatusCode != HttpStatusCode.OK)
         {
             throw new Vm208ProtocolException(string.Create(CultureInfo.InvariantCulture, $"The VM208 answered {(int)answer.StatusCode}."));
@@ -664,11 +669,11 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     // be read is left, and the others still go; no answer at all stops the rest. A relay with a run, or every relay
     // while the runs can't be read, gets nothing; when that leaves none, nothing was sent but the status.
     private async Task<CommandReading<Vm208Status>> TurnOffSchedulesAndReadAsync(
+        BoardEndpoint target,
         IReadOnlyList<OwnRule> asked,
         StrongBox<IReadOnlyList<OwnRule>> taken,
         CancellationToken cancellationToken)
     {
-        var target = Endpoint;
         EnsureSameBoard(target, command: true);
         try
         {
@@ -702,11 +707,11 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             {
                 // Only to the board the command began with, while it counts as connected.
                 EnsureSameBoard(target, command: true);
-                var alarms = await GetScheduleAsync(relay, routine: false, before: null, quietErrors: false, cancellationToken).ConfigureAwait(false);
+                var alarms = await GetScheduleAsync(target, relay, routine: false, before: null, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 EnsureSameBoard(target, command: true);
                 var form = Vm208Api.ScheduleForm(relay, [.. alarms.Select(a => a with { Enabled = false })]);
                 posted = true;
-                var answer = await SendAsync(HttpMethod.Post, Vm208Api.ScheduleSetPath, form, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
+                var answer = await SendAsync(target, HttpMethod.Post, Vm208Api.ScheduleSetPath, form, routine: false, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 if (answer.StatusCode != HttpStatusCode.OK)
                 {
                     // Traced by SendCoreAsync with the board's answer: a 400 has no body.
@@ -743,7 +748,7 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
             try
             {
                 EnsureSameBoard(target, command: true);
-                var after = await GetScheduleAsync(relay, routine: false, before: null, quietErrors: false, cancellationToken).ConfigureAwait(false);
+                var after = await GetScheduleAsync(target, relay, routine: false, before: null, quietErrors: false, cancellationToken).ConfigureAwait(false);
                 if (_schedules is { } known)
                 {
                     var schedules = (IReadOnlyList<Vm208Alarm>?[])known.Clone();
@@ -839,14 +844,14 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     /// <paramref name="quietErrors"/> a failure is traced as routine, without a toast: one that already showed, and
     /// shows again only after a read that worked.
     /// </summary>
-    private async Task<Answer> SendAsync(HttpMethod method, string pathAndQuery, string? form, bool routine, bool quietErrors, CancellationToken cancellationToken)
+    private async Task<Answer> SendAsync(BoardEndpoint target, HttpMethod method, string pathAndQuery, string? form, bool routine, bool quietErrors, CancellationToken cancellationToken)
     {
         var parts = pathAndQuery.Split('?', 2);
         var path = parts[0];
         Trace(BoardTraceDirection.Sent, Vm208TraceText.Request(method.Method, path, form, parts.Length > 1 ? parts[1] : null), Vm208TraceText.RequestBytes(method.Method, pathAndQuery, form), isRoutine: routine);
         try
         {
-            return await SendCoreAsync(method, pathAndQuery, form, quietErrors, cancellationToken).ConfigureAwait(false);
+            return await SendCoreAsync(target, method, pathAndQuery, form, quietErrors, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or UriFormatException)
         {
@@ -862,13 +867,13 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
         }
     }
 
-    private async Task<Answer> SendCoreAsync(HttpMethod method, string pathAndQuery, string? form, bool quietErrors, CancellationToken cancellationToken)
+    private async Task<Answer> SendCoreAsync(BoardEndpoint target, HttpMethod method, string pathAndQuery, string? form, bool quietErrors, CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(RequestTimeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            using var request = new HttpRequestMessage(method, new Uri($"http://{Endpoint}{pathAndQuery}"))
+            using var request = new HttpRequestMessage(method, new Uri($"http://{target}{pathAndQuery}"))
             {
                 Version = HttpVersion.Version11,
                 VersionPolicy = HttpVersionPolicy.RequestVersionExact,
