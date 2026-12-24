@@ -96,6 +96,7 @@
             <BoardModelPicker @ref="_picker" @bind-Type="_type" Busy="Busy" OpenChanged="OnListOpened" OnlyAbove="_finding">
                 <Above>
                     <DeviceFinder InGuide="true" UserEmail="@_user?.Email" ActiveChanged="finding => _finding = finding"
+                                  BusyChanged="busy => _stepBusy = busy"
                                   SetUp="SetUpFoundAsync" SetUpDone="FoundSetUp" />
                     @if (!_finding)
                     {

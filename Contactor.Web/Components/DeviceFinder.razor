@@ -253,6 +253,13 @@ else
     [Parameter]
     public Func<GuideDevice, Task<string?>>? SetUp { get; set; }
 
+    /// <summary>
+    /// Told when the guide's board begins to be set up from what was found (true) and when that ends (false): the guide
+    /// lets nobody leave the step meanwhile, or the set-up would go on and take the place of a board chosen after it.
+    /// </summary>
+    [Parameter]
+    public EventCallback<bool> BusyChanged { get; set; }
+
     /// <summary>The guide's board is set up and every other ticked device added: on to the guide's next step.</summary>
     [Parameter]
     public EventCallback SetUpDone { get; set; }
@@ -534,6 +541,7 @@ else
         _busy = true;
         _error = null;
         var done = false;
+        await BusyChanged.InvokeAsync(true);
         try
         {
             var ticked = Ticked;
@@ -581,6 +589,7 @@ else
         finally
         {
             _busy = false;
+            await BusyChanged.InvokeAsync(false);
         }
 
         if (done)

@@ -1,11 +1,13 @@
 using System.Net;
 using Contactor.Boards;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Tests.Boards;
 using Contactor.Web;
 using Contactor.Web.Features.Access;
 using Contactor.Web.Features.BoardRules;
 using Contactor.Web.Features.Boards;
+using Contactor.Web.Features.Discovery;
 using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Groups;
 using Contactor.Web.Features.Languages;
@@ -1297,7 +1299,7 @@ public sealed class SetupTests
         Assert.Equal(what == "turn off" ? 1 : 0, board.OwnRulesTurnOffs);
     }
 
-    // Issue #721: "Back" during the device search (or from what it found) leaves the search, so "Next" shows the whole
+    // Issue #721: "Back" from the device search (here once it has ended) leaves it, so "Next" shows the whole
     // step again. The search asks one port on this machine where nothing answers, as the demo's limit does.
     [Fact]
     public async Task Should_ShowTheWholeBoardStep_AfterBackFromTheDeviceSearch()
@@ -1325,6 +1327,42 @@ public sealed class SetupTests
         Assert.Empty(page.Errors);
     }
 
+    // While a found device is read and set up, "Back" does nothing: the set-up would go on, and take the place of a board
+    // chosen by hand after it. When the device doesn't answer, "Back" works again.
+    [Fact]
+    public async Task Should_StayOnTheBoardStep_WhileAFoundDeviceIsSetUp()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.OneRelay, "joker", NullLogger.Instance);
+        device.Start();
+        var time = new ManualTimeProvider();
+        await using var app = SignedInNotSetUp(
+            services => services.AddSingleton(new DeviceSearch(time, NullLogger<DeviceSearch>.Instance)),
+            ("Boards:OnlyHost", "127.0.0.1"),
+            ("Boards:OnlyPorts", $"{device.Port}-{device.Port}"));
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/setup", Cancel);
+        }
+
+        using var page = await PageRenderer.StartAsync<Contactor.Web.Components.SetupGuide>(app.Services, "john@example.com", "John");
+        await page.ClickAsync(Button("Next"));
+        await page.ClickAsync(Button("Find devices on the network"));
+        await page.TypeAsync(PageRenderer.With("type", "password"), "joker");
+
+        // The device takes the request and never answers, and the search's clock stands still: held until its power is cut.
+        device.AnswerDelay = TimeSpan.FromDays(1);
+        var setUp = page.ClickAsync(PageRenderer.With("class", "finish"));
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+        Assert.DoesNotContain("About you", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.False(setUp.IsCompleted);
+
+        await device.CutPowerAsync();
+        await setUp;
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+        Assert.Contains("About you", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(page.Errors);
+    }
+
     // A button by its words: only buttons have a type.
     private static Func<IReadOnlyDictionary<string, object?>, bool> Button(string text)
     {
@@ -1333,6 +1371,11 @@ public sealed class SetupTests
 
     // Part 1 done (Cloudflare and Cloudflare Access, which the test app answers for as John), the guide not yet.
     private static TestWebApp SignedInNotSetUp(params (string Key, string Value)[] more)
+    {
+        return SignedInNotSetUp(null, more);
+    }
+
+    private static TestWebApp SignedInNotSetUp(Action<IServiceCollection>? configureServices, params (string Key, string Value)[] more)
     {
         var settings = new Dictionary<string, string?>(AccessTokens.Settings);
         foreach (var (key, value) in John)
@@ -1345,7 +1388,7 @@ public sealed class SetupTests
             settings[key] = value;
         }
 
-        var app = new TestWebApp("Development", settings, setUp: false);
+        var app = new TestWebApp("Development", settings, configureServices: configureServices, setUp: false);
         app.SaveBeforeStart(new Installation { AccessType = "cloudflare", SignInType = "cloudflare-access" });
         return app;
     }
