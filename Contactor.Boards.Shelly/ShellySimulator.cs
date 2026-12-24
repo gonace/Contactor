@@ -198,10 +198,13 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     public byte UnreadableConfigRelays { get; set; }
 
     /// <summary>
-    /// For tests: <c>Switch.GetConfig</c> leaves <c>auto_on</c> and <c>auto_off</c> (and their delays) out for these relays
-    /// (bit 0 = relay 1), which the docs don't say a device does. The app then can't tell its own rules.
+    /// For tests: <c>Switch.GetConfig</c> leaves <c>auto_on</c> (and its delay) out for these relays (bit 0 = relay 1),
+    /// which the docs don't say a device does. The app then can't tell its own rules.
     /// </summary>
-    public byte ConfigWithoutAutoRelays { get; set; }
+    public byte ConfigWithoutAutoOnRelays { get; set; }
+
+    /// <summary>For tests: as <see cref="ConfigWithoutAutoOnRelays"/>, for <c>auto_off</c>.</summary>
+    public byte ConfigWithoutAutoOffRelays { get; set; }
 
     /// <summary>
     /// The relays whose <c>Switch.GetConfig</c> the device never answers, holding the connection until the simulator
@@ -1450,10 +1453,14 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
                 writer.WriteString(ShellyApi.InputMode, inputMode);
                 writer.WriteBoolean(ShellyApi.InputLocked, inputLocked);
                 writer.WriteString(ShellyApi.InitialState, initialState);
-                if ((ConfigWithoutAutoRelays & bit) == 0)
+                if ((ConfigWithoutAutoOnRelays & bit) == 0)
                 {
                     writer.WriteBoolean(ShellyApi.AutoOn, autoOn);
                     writer.WriteNumber("auto_on_delay", 60);
+                }
+
+                if ((ConfigWithoutAutoOffRelays & bit) == 0)
+                {
                     writer.WriteBoolean(ShellyApi.AutoOff, autoOff);
                     writer.WriteNumber("auto_off_delay", 60);
                 }

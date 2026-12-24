@@ -117,7 +117,7 @@ public static class DemoPages
     // plug's password is the demo's own, not a secret.
     private static readonly string PlugsHint = WebUtility.HtmlEncode(string.Create(
         CultureInfo.InvariantCulture,
-        $"Two plugs are waiting to be found. {VisitorCopies.HallwayPlugName}'s password: {VisitorCopies.HallwayPlugPassword}"));
+        $"Two plugs are waiting to be found in Settings. {VisitorCopies.HallwayPlugName}'s password: {VisitorCopies.HallwayPlugPassword}"));
 
     public static string Busy()
     {

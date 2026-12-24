@@ -41,8 +41,8 @@ public sealed record SearchUpdate(int Asked, int Total, FoundDevice? Found);
 /// (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for
 /// every search together (it is one for the app), each request timing out after <see cref="RequestTimeout"/> on the
 /// app's <see cref="TimeProvider"/>. Only reads, never a password, never anything that switches a relay or changes a
-/// setting. Asks Tasmota first; Shelly only when something
-/// answered that isn't Tasmota, as an address where nothing answers has no web server at all.
+/// setting. Asks Tasmota first; Shelly only when something answered that isn't Tasmota, as an address where nothing
+/// answers has no web server at all.
 /// </summary>
 public sealed partial class DeviceSearch : IDisposable
 {
@@ -218,8 +218,8 @@ public sealed partial class DeviceSearch : IDisposable
     /// <summary>
     /// Asks every address, at most <see cref="MaxAtOnce"/> at a time together with every other search running, and
     /// reports each address asked and each device found to <paramref name="report"/>, one report at a time. Ends when
-    /// every address is asked, or at once when <paramref name="cancellationToken"/> is cancelled ("Stop", or the page closed): then throws
-    /// <see cref="OperationCanceledException"/>, and nothing more is reported.
+    /// every address is asked, or at once when <paramref name="cancellationToken"/> is cancelled ("Stop", or the page
+    /// closed): then throws <see cref="OperationCanceledException"/>, and nothing more is reported.
     /// </summary>
     public async Task SearchAsync(IReadOnlyList<SearchAddress> addresses, Action<SearchUpdate> report, CancellationToken cancellationToken)
     {

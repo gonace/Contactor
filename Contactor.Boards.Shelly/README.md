@@ -317,7 +317,7 @@ than 64 kB, no answer in 3 s) is no Shelly. Nothing that switches a relay or cha
 for the VM204.
 
 Each request has its own connection. One without any answer is aborted (`TcpRequestStream`), so a command stuck in the
-network never reaches the device after the app gave up on it (issue #711).
+network isn't sent on after the app gave up on it (issue #711).
 
 On each new connection, the client:
 

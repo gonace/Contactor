@@ -96,7 +96,7 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `support_command.ino`, `CmndSwitchMode` | `SwitchMode0` answers `{"SwitchMode":[…]}`, one mode for each of `MAX_SWITCHES_SET` (32) switches, its own example `{"SwitchMode":[2,2,2,2,2,2,2,2,2,2,0,0,…]}`; `SwitchMode<x>` `{"SwitchMode<x>":<n>}`. A value from 0 to `MAX_SWITCH_OPTION` - 1 (16) sets it |
 | `tasmota_support/support_button_v4.ino`, `ButtonHandler` | Drivers that take a press first (`XdrvCall(FUNC_BUTTON_PRESSED)`, before `SetOption73` is looked at) can still switch relays: the shutter driver's `ShutterButton` does (`xdrv_27_shutter.ino`; on an ESP32 `xdrv_27_esp32_shutter.ino`, which also sets `SetOption73` 1 itself). Apart from them, with `SetOption73` 1 no button switches a relay itself. Otherwise a single press toggles relay `button`; `Button1`'s 2 to 5 presses toggle relays 2 to 5 (`MAX_RELAY_BUTTON1`), unless `SetOption13` (single press only); with `SetOption11` and a `ButtonTopic`, a double press sends `SendKey` for the next button number. A hold, with `SetOption1` 0, can reset the device or start `WifiConfig`, never a relay |
 | `tasmota_support/support_switch_v4.ino`, `SwitchHandler` | With `SetOption114` 1 no switch switches a relay. Otherwise switch `x` sends `ExecuteCommandPower(x, …)` by its `SwitchMode`: 0, 7 and 8 toggle at each change; 1 and 9 follow, 2 and 10 follow inverted; 3 to 6, 11 and 12 toggle at a press; 13 and 14 turn on at a press; 15 and 16 send only a message |
-| `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>`. `SendKey` takes the device's group topic as its own, and the device listens on both |
+| `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>`. `SendKey` takes the device's group topic as its own, and the device listens on its own topic, on every group topic set (`GroupTopic1` to `GroupTopic4`) and on its fallback topic (`xdrv_02_9_mqtt.ino`, `MqttConnected`, when `FullTopic` holds `%topic%`) |
 | `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
 | `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
 | `support_command.ino`, `CmndStatus` | `Status` without a value (index 1, payload -99; `CommandHandler` gives `Status1` the same) answers only `{"Status":{"Module":<n>,"DeviceName":"<name>","FriendlyName":[…],"Topic":…,"ButtonTopic":…,"Power":"<binary>","PowerLock":"<binary>","PowerOnState":<n>,"LedState":<n>,"LedMask":"<hex>","SaveData":<n>,"SaveState":<n>,"SwitchTopic":…,"SwitchMode":[32 numbers],"ButtonRetain":…,"SwitchRetain":…,"SensorRetain":…,"PowerRetain":…,"InfoRetain":…,"StateRetain":…,"StatusRetain":…}}`. `FriendlyName` has one name per device (`devices_present`, at most `MAX_FRIENDLYNAMES` 8), and `Power` counts lights too, so the relays are counted from `State`, as the client does; only `DeviceName` is taken from it |
@@ -216,9 +216,9 @@ The client reads an answer as follows:
 - Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
   Dual's button, Berry), and Berry scripts. A shutter's buttons (`ShutterButton`), which the shutter driver handles
   whatever `SetOption73` says: "Turn off" then doesn't stop them, and on an ESP32 the driver sets `SetOption73` 1 itself,
-  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic or its
-  group topic, and a switch detached with `SetOption114` 1 whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay,
-  through the broker.
+  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic, one of
+  its group topics (`GroupTopic1` to `GroupTopic4`) or its fallback topic, and a switch detached with `SetOption114` 1
+  whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay, through the broker.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
   person can still choose off, as before or on. Choosing it on one relay's page sets it for every relay, and the page
@@ -267,8 +267,8 @@ switches a relay or changes a setting.
   a poll or a reconnect.
 - A command: one `Power<x>` per relay of the mask, then `State` at once. Nothing is queued: without a connection it
   fails at once.
-- A request without any answer has its connection aborted (`TcpRequestStream`), so a command stuck in the network never
-  reaches the device after the app gave up on it (issue #711).
+- A request without any answer has its connection aborted (`TcpRequestStream`), so a command stuck in the network isn't
+  sent on after the app gave up on it (issue #711).
 - Every request times out after 5 s (`RequestTimeout`), on the injected `TimeProvider`.
 - After 3 failed polls the device counts as lost, and the client connects again with a growing wait. A refused password
   isn't tried again until a new one is saved or a person checks again.
@@ -282,10 +282,10 @@ and the Settings screen set the address and the password.
 
 `TasmotaSimulator` is a small HTTP/1.1 server on the loopback interface that answers as the firmware's source above
 does: `State` (`MqttShowState`'s object, byte for byte), `Power<x>`, `PowerOnState`, `Timers` and `Timer<x>` (with
-`USE_SUNRISE`: clear, copy and JSON, `Invalid JSON`), `Rule<x>`, `Interlock` and `PulseTime<x>`, `Status` and `Status1`
-without a value (`CmndStatus`'s object, byte for byte, with `DeviceName`, which a test may set; other `Status` values answer
-`Command` `Error`, as they aren't simulated), the 401, the 404 page, `Command` `Error` and `Unknown`, each
-chunked with the device's headers. The tests and `Contactor.Simulator` use it.
+`USE_SUNRISE`: clear, copy and JSON, `Invalid JSON`), `Rule<x>`, `Interlock` and `PulseTime<x>`, `Status` without a
+value, with any index but 0 (`CmndStatus`'s object, byte for byte, with `DeviceName`, which a test may set; `Status0`
+and `Status` with a value answer `Command` `Error`, as they aren't simulated), the 401, the 404 page, `Command` `Error`
+and `Unknown`, each chunked with the device's headers. The tests and `Contactor.Simulator` use it.
 
 - `UseIndexes` is `SetOption26`: a one-relay device names its relay `POWER1`.
 - `SetPowerOnState` sets `PowerOnState` 0 to 5 "at the device"; 3 at start. 4 turns every relay on and holds it on.

@@ -962,11 +962,14 @@ public sealed class ShellyClientTests
         Assert.DoesNotContain(run.Traces, t => t.Text.StartsWith("Connection lost", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Should_NotTellItsOwnRules_WhenASwitchsAutoOnAndAutoOffAreMissing()
+    [Theory]
+    [InlineData(0b10, 0)]
+    [InlineData(0, 0b10)]
+    public async Task Should_NotTellItsOwnRules_WhenASwitchsAutoOnOrAutoOffIsMissing(byte withoutAutoOn, byte withoutAutoOff)
     {
         await using var simulator = Start(ShellyModels.TwoRelays);
-        simulator.ConfigWithoutAutoRelays = 0b10;
+        simulator.ConfigWithoutAutoOnRelays = withoutAutoOn;
+        simulator.ConfigWithoutAutoOffRelays = withoutAutoOff;
         await using var run = ClientRun.Start(simulator, ShellyModels.TwoRelays);
 
         await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));

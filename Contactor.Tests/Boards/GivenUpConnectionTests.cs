@@ -16,8 +16,8 @@ namespace Contactor.Tests.Boards;
 
 /// <summary>
 /// A connection the app gives up on is aborted, so a command that is stuck in the network can't reach the board and switch
-/// a relay later (issue #709; the boards with a connection per request, issue #711). An abort shows as a reset at the other end; a normal close, after which the system goes on
-/// sending, shows as the end of the stream.
+/// a relay later (issue #709; the boards with a connection per request, issue #711). An abort shows as a reset at the
+/// other end; a normal close, after which the system goes on sending, shows as the end of the stream.
 /// </summary>
 public sealed class GivenUpConnectionTests
 {

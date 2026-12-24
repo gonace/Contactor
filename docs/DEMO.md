@@ -126,7 +126,7 @@ The demo's limits are settings, under `environment:` of the `demo` service in `c
 | `Demo__IdleTimeout` | `00:15:00` | Time without a click or a key before the page asks whether the visitor is still there. |
 | `Demo__IdleWarning` | `00:02:00` | How long the page counts down before the copy ends. |
 | `Demo__MaxLifetime` | `02:00:00` | How long a copy lasts at most. |
-| `Demo__MaxBoards` | `20` | Boards per visitor in the simulator, the VM201 and the two plugs it starts with included, so at least 2. `Demo__MaxVisitors` times (`Demo__MaxBoards` + 1) is at most 10000. |
+| `Demo__MaxBoards` | `20` | Boards per visitor in the simulator, with the VM201 and the two plugs it starts with. The visitor's block of `Demo__MaxBoards` + 1 ports must hold those three, so at least 2. A visitor can add `Demo__MaxBoards` − 3 (none at 2). `Demo__MaxVisitors` times (`Demo__MaxBoards` + 1) is at most 10000. |
 | `Demo__TunnelAddress` | `172.30.60.2` (in `compose.yml`) | The forwarder's address on the demo's network: only it may say that the visitor came in over HTTPS. |
 
 With more visitors, give the container more memory too (`mem_limit`, about 250 MB per visitor and 500 MB more).
