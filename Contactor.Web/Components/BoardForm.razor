@@ -152,6 +152,9 @@
     private DateTimeOffset _savedAt;
     private bool _focusLogin;
 
+    // A password was saved from its field, which still shows it.
+    private bool _emptyPassword;
+
     private enum AfterSave
     {
         // Nothing to wait for.
@@ -220,6 +223,7 @@
         _host = endpoint.Host;
         _port = endpoint.Port > 0 ? endpoint.Port.ToString(CultureInfo.InvariantCulture) : "";
         await LoadLoginAsync();
+        _newPassword = "";
     }
 
     public void Dispose()
@@ -232,10 +236,20 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_emptyPassword)
+        {
+            _emptyPassword = false;
+            if (!await Js.EmptySavedAsync(_passwordField))
+            {
+                _newPassword = "";
+                StateHasChanged();
+            }
+        }
+
         if (_focusLogin)
         {
             _focusLogin = false;
-            await Js.FocusLoginAsync(Model is { PasswordOnly: false } ? _usernameField : _passwordField);
+            await Js.FocusFieldAsync(Model is { PasswordOnly: false } ? _usernameField : _passwordField);
         }
     }
 
@@ -279,7 +293,6 @@
         _username = login.Username;
         _hasPassword = login.HasPassword;
         _noLogin = Model is not { LoginRequired: true } && login.Username.Length == 0 && !login.HasPassword;
-        _newPassword = "";
     }
 
     private async Task SaveAsync()
@@ -321,6 +334,16 @@
             if (error is null)
             {
                 await LoadLoginAsync();
+                if (Model is { HasLogin: true } && !_noLogin)
+                {
+                    // By the browser, once this is drawn: the person may be typing a new one already.
+                    _emptyPassword = true;
+                }
+                else
+                {
+                    _newPassword = "";
+                }
+
                 var moved = Live is { } live && endpoint is not null && login is not null && BoardContact.HasMoved(live, endpoint, login);
                 _afterSave = moved && State.IsConnected ? AfterSave.Drop : AfterSave.Answer;
                 _savedAt = Time.GetUtcNow();

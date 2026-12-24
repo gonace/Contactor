@@ -67,6 +67,9 @@ internal sealed class PageRenderer : Renderer
     /// </summary>
     public int PageRenders => Volatile.Read(ref _pageRenders);
 
+    /// <summary>What the person has typed in the password's field since they pressed the button, when the app would empty it.</summary>
+    public string? TypedSincePress { get; set; }
+
     /// <summary>What went wrong inside the page, which would have ended its live connection.</summary>
     public IReadOnlyList<Exception> Errors => _errors;
 
@@ -360,8 +363,16 @@ internal sealed class PageRenderer : Renderer
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
+            if (identifier == "contactorEmptySaved" && args is [ElementReference saved])
+            {
+                // As phone.js does, through the field's own oninput: emptied, or left with what the person typed since.
+                var id = Page._referenceIds.GetValueOrDefault(saved.Id) ?? throw new InvalidOperationException("The field has no id.");
+                _ = Page.TypeAsync(With("id", id), Page.TypedSincePress ?? "");
+                return ValueTask.FromResult<TValue>(default!);
+            }
+
             // Blazor's own, or phone.js's: a name the browser doesn't have would fail there.
-            if (identifier is not ("Blazor._internal.domWrapper.focus" or "contactorFocusHeading" or "contactorFocusLogin"))
+            if (identifier is not ("Blazor._internal.domWrapper.focus" or "contactorFocusHeading" or "contactorFocusField"))
             {
                 throw new InvalidOperationException($"The browser has no {identifier}.");
             }

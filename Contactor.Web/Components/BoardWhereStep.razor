@@ -157,6 +157,9 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
 
     // A login problem that just appeared: the login fields take the focus once they are drawn.
     private bool _focusLogin;
+
+    // A password was saved from its field, which still shows it.
+    private bool _emptyPassword;
     private bool _busy;
     private int _watched;
 
@@ -240,7 +243,18 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         await ErrorChanged.InvokeAsync(null);
         try
         {
-            return Values.Host.Trim().Length == 0 || await SaveAsync();
+            if (Values.Host.Trim().Length == 0)
+            {
+                return true;
+            }
+
+            if (!await SaveAsync())
+            {
+                return false;
+            }
+
+            Values.NewPassword = "";
+            return true;
         }
         catch (Exception ex)
         {
@@ -255,10 +269,20 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_emptyPassword)
+        {
+            _emptyPassword = false;
+            if (!await Js.EmptySavedAsync(_password))
+            {
+                Values.NewPassword = "";
+                StateHasChanged();
+            }
+        }
+
         if (_focusLogin)
         {
             _focusLogin = false;
-            await Js.FocusLoginAsync(Model.PasswordOnly ? _password : _username);
+            await Js.FocusFieldAsync(Model.PasswordOnly ? _password : _username);
         }
     }
 
@@ -316,7 +340,14 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
             _checking = false;
             _notFound = !found;
             ShowProblem(result.Problem);
-            return found && goOn;
+            if (found && goOn)
+            {
+                // The page leaves the step, and its fields with it: nothing is kept in them.
+                Values.NewPassword = "";
+                return true;
+            }
+
+            return false;
         }
         catch (Exception ex)
         {
@@ -376,7 +407,16 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
 
         Values.Moving = BoardContact.HasMoved(Board, endpoint, login);
         Values.HasPassword = (await Address.GetLoginAsync(Board.BoardId, CancellationToken.None)).HasPassword;
-        Values.NewPassword = "";
+        if (Model.HasLogin && (Model.LoginRequired || !Values.NoLogin))
+        {
+            // By the browser, once this is drawn: the person may be typing a new one already.
+            _emptyPassword = true;
+        }
+        else
+        {
+            Values.NewPassword = "";
+        }
+
         return true;
     }
 

@@ -26,12 +26,24 @@ const isField = (element) => element instanceof Element && element.matches("inpu
 // may stay in a field when a button is tapped, and Enter saves a form from inside one. A tap or a key in the field that
 // has the focus already counts too (Enter's own key comes before the click it makes).
 let inFieldSincePress = false;
+
+// The fields typed in since then: a new value the person is on their way to.
+const typedSincePress = new Set();
+
+// The app empties a field itself: not the person typing.
+let emptying = false;
 for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
-    document.addEventListener(type, (e) => { inFieldSincePress ||= isField(e.target); }, true);
+    document.addEventListener(type, (e) => { inFieldSincePress ||= !emptying && isField(e.target); }, true);
 }
+document.addEventListener("input", (e) => {
+    if (!emptying && isField(e.target)) {
+        typedSincePress.add(e.target);
+    }
+}, true);
 document.addEventListener("click", (e) => {
     if (e.target instanceof Element && e.target.closest("button")) {
         inFieldSincePress = false;
+        typedSincePress.clear();
     }
 }, true);
 
@@ -42,9 +54,25 @@ window.contactorFocusHeading = (heading) => {
     }
 };
 
-// The login's first field, when the board refused the login.
-window.contactorFocusLogin = (field) => {
+// The field to go on in after a button, e.g. the login's first field when the board refused the login.
+window.contactorFocusField = (field) => {
     if (!inFieldSincePress || !isField(document.activeElement)) {
         field?.focus();
+    }
+};
+
+// A password just saved leaves its field, unless the person has typed in it since they pressed the button (issue #724).
+// The server can't tell: what they type is still on its way there. Its own copy is emptied by the event.
+window.contactorEmptySaved = (field) => {
+    if (!field || typedSincePress.has(field)) {
+        return;
+    }
+
+    emptying = true;
+    try {
+        field.value = "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+    } finally {
+        emptying = false;
     }
 };

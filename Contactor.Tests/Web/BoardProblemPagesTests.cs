@@ -102,6 +102,42 @@ public sealed class BoardProblemPagesTests
         Assert.Empty(page.Errors);
     }
 
+    // Issue #724: a new password begun right after "Next" or "Save" stays in its field, and is the one saved next.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_KeepAPasswordBegunAfterThePress(bool settings)
+    {
+        await using var simulator = Started(DevantechModels.Eth008, "apple");
+        await using var boards = await TwoBoards.StartAsync();
+        var registry = boards.App.Services.GetRequiredService<BoardRegistry>();
+        using var add = await PageRenderer.StartAsync<BoardNew>(boards.App.Services, John, "John");
+        await ChooseAsync(add, "Devantech", "devantech-eth008");
+        await add.ClickAsync(Button("Next"));
+        await AtAsync(add, simulator.Port);
+        await add.ClickAsync(Button("Next"));
+        var board = registry.All[^1];
+        using var form = await PageRenderer.StartAsync<BoardForm>(boards.App.Services, John, "John", new Dictionary<string, object?> { [nameof(BoardForm.BoardId)] = board.BoardId });
+        var page = settings ? form : add;
+        Task PressAsync() => settings ? page.SubmitAsync(PageRenderer.With("class", "card")) : page.ClickAsync(Button("Next"));
+        if (settings)
+        {
+            await page.SubmitAsync(PageRenderer.With("class", "card"));
+        }
+
+        await page.TypeAsync(PageRenderer.With("id", "password"), "pear");
+        page.TypedSincePress = "apple";
+        await PressAsync();
+        await BoardTestRig.WaitUntilAsync(() => board.State.Problem is { Kind: ConnectionProblemKind.LoginRefused });
+        Assert.True(await page.HasAsync(a => PageRenderer.With("id", "password")(a) && PageRenderer.With("value", "apple")(a)));
+
+        page.TypedSincePress = null;
+        await PressAsync();
+        await BoardTestRig.WaitUntilAsync(() => board.State.IsConnected);
+        Assert.False(await page.HasAsync(PageRenderer.With("value", "apple")));
+        Assert.Empty(page.Errors);
+    }
+
     // Settings: a login problem opens the login fields and takes the cursor only after the person's own Save, once
     // for each Save.
     [Fact]
