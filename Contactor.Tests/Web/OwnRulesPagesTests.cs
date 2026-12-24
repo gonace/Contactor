@@ -13,8 +13,7 @@ namespace Contactor.Tests.Web;
 
 /// <summary>
 /// A board's own rules on the screens (issue #497): the red warning on Relays with "Turn them all off", a line and
-/// "Turn off the timer" on each relay they can switch (issue #616), and the card on the board's page and on Settings
-/// with one board.
+/// "Turn off the timer" on each relay they can switch (issue #616), and the card on the board's page.
 /// </summary>
 public sealed partial class OwnRulesPagesTests
 {
@@ -635,7 +634,7 @@ public sealed partial class OwnRulesPagesTests
         return html[start..end];
     }
 
-    // The board's own rules card on the board's page or Settings.
+    // The board's own rules card on the board's page.
     private static string RulesCard(string html)
     {
         var start = html.IndexOf("own-rules-card", StringComparison.Ordinal);

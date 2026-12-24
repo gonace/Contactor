@@ -13,7 +13,7 @@ namespace Contactor.Tests.Web;
 
 /// <summary>
 /// Why the app can't connect to a board, on every screen that says so: the setup guide's and "Add a board"'s step
-/// "Where is the board?" (against the simulators), Settings with one board and each board's page, the boards' rows on
+/// "Where is the board?" (against the simulators), each board's page, the boards' rows on
 /// Settings and the desktop's side menu, and the Relays page's red box. A board that doesn't answer at all keeps its
 /// texts.
 /// </summary>
@@ -138,10 +138,10 @@ public sealed class BoardProblemPagesTests
         Assert.Empty(page.Errors);
     }
 
-    // Settings: a login problem opens the login fields and takes the cursor only after the person's own Save, once
+    // A board's page: a login problem opens the login fields and takes the cursor only after the person's own Save, once
     // for each Save.
     [Fact]
-    public async Task Should_OpenTheLogin_OnlyAfterTheirOwnSave_OnSettings()
+    public async Task Should_OpenTheLogin_OnlyAfterTheirOwnSave_OnTheBoardsPage()
     {
         await using var simulator = Started(DevantechModels.Eth008, "apple");
         await using var app = new TestWebApp(
@@ -206,9 +206,9 @@ public sealed class BoardProblemPagesTests
         Assert.Empty(page.Errors);
     }
 
-    // On Settings, Save with the same password is the person's "Check again": it sends the password again.
+    // On a board's page, Save with the same password is the person's "Check again": it sends the password again.
     [Fact]
-    public async Task Should_SendTheRefusedPasswordAgain_WhenTheSameIsSavedOnSettings()
+    public async Task Should_SendTheRefusedPasswordAgain_WhenTheSameIsSavedOnTheBoardsPage()
     {
         await using var simulator = new ShellySimulator(ShellyModels.OneRelay, "apple", NullLogger.Instance);
         simulator.Start();
@@ -240,7 +240,7 @@ public sealed class BoardProblemPagesTests
         Assert.Empty(page.Errors);
     }
 
-    // Issue #538: Settings' "Check again" shows only while the board's connection waits for a person, after a refused
+    // Issue #538: the board's page's "Check again" shows only while the board's connection waits for a person, after a refused
     // login or "asked to wait". Not for a connected board, other problems or no problem at all.
     [Theory]
     [InlineData(false, ConnectionProblemKind.LoginRefused, true)]
@@ -309,9 +309,9 @@ public sealed class BoardProblemPagesTests
         Assert.Empty(page.Errors);
     }
 
-    // Against the simulator: "Check again" on Settings sends the refused password once more.
+    // Against the simulator: "Check again" on the board's page sends the refused password once more.
     [Fact]
-    public async Task Should_SendTheRefusedPasswordAgain_WhenCheckAgainIsPressedOnSettings()
+    public async Task Should_SendTheRefusedPasswordAgain_WhenCheckAgainIsPressedOnTheBoardsPage()
     {
         await using var simulator = new ShellySimulator(ShellyModels.OneRelay, "apple", NullLogger.Instance);
         simulator.Start();

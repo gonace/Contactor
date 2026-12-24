@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Contactor.Tests.Web;
 
 /// <summary>
-/// Settings with two boards, a list of them, and a board's own page (<c>/board/{id}</c>): its name, address and login,
-/// and "Remove", which asks first. With one board Settings is as it always was (SettingsPageTests).
+/// Settings with two boards, a list of them (one board is a row too), and a board's own page (<c>/board/{id}</c>): its name, address and login,
+/// and "Remove", which asks first.
 /// </summary>
 public sealed class BoardPagesTests
 {

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Localization;
 namespace Contactor.Web.Features.BoardRules;
 
 /// <summary>
-/// The words about a board's own rules on Relays, the board's page and Settings (issue #497). Each text is keyed by
+/// The words about a board's own rules on Relays and the board's page (issue #497). Each text is keyed by
 /// the rules' kind: "Timer", "Linkage", "Toggle", "Edge" or "AutoOn" when all are of that kind, "Input" for a mix of
 /// input kinds, and "Rule" for any other mix, so a board with other kinds only adds keys. The restart pulse
 /// (<see cref="OwnRuleKind.Restart"/>, issue #515), the interlock (<see cref="OwnRuleKind.Interlock"/>) and the auto-off
