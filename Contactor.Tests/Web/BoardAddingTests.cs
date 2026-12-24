@@ -326,9 +326,12 @@ public sealed class BoardAddingTests
     }
 
     // The database fails just as the saved password is moved to the new board: "Next" again asks for it, and never says it
-    // is unchanged, as the new board has none (Issue #693).
-    [Fact]
-    public async Task Should_AskForThePassword_WhenMovingItFailed()
+    // is unchanged, as the new board has none (Issue #693). Also back at the first model, whose new board isn't the one the
+    // password was saved for, when its fields can't be loaded at once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_AskForThePassword_WhenMovingItFailed(bool backToTheFirstModel)
     {
         var failing = new FailingQueries();
         await using var app = new TestWebApp("Development", new Dictionary<string, string?> { [TestWebApp.SignedInAs] = John }, failing.AddTo);
@@ -348,11 +351,20 @@ public sealed class BoardAddingTests
         await page.ClickAsync(Button("Next"));
         Assert.Equal(1, failing.Failures);
         Assert.Contains("Something went wrong", await page.TextAsync(), StringComparison.Ordinal);
+        if (backToTheFirstModel)
+        {
+            // Only the load after the board is made, not a query of the making.
+            failing.Fail(sql => registry.All[^1].Model!.Id == "shelly-1" && sql.Contains("FROM \"RelayGroupMember\"", StringComparison.Ordinal), () => new InvalidOperationException("The database failed."));
+            await ChooseAsync(page, "Shelly", "shelly-1", brandChosen: true);
+            await page.ClickAsync(Button("Next"));
+            Assert.Equal(2, failing.Failures);
+        }
+
         failing.Stop();
         await page.ClickAsync(Button("Next"));
 
         Assert.Contains("Where is the board?", await page.TextAsync(), StringComparison.Ordinal);
-        Assert.Equal(("shelly-2", true), (registry.All[^1].Model!.Id, registry.All[^1].Login.IsNone));
+        Assert.Equal((backToTheFirstModel ? "shelly-1" : "shelly-2", true), (registry.All[^1].Model!.Id, registry.All[^1].Login.IsNone));
         Assert.True(await page.HasAsync(a => a.GetValueOrDefault("id")?.ToString() == "host" && a.GetValueOrDefault("value")?.ToString() == "192.168.1.80"));
         Assert.True(await page.HasAsync(PageRenderer.With("id", "password")));
         Assert.False(await page.HasAsync(PageRenderer.With("placeholder", "unchanged")));
