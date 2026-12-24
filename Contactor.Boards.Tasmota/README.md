@@ -267,6 +267,8 @@ switches a relay or changes a setting.
   a poll or a reconnect.
 - A command: one `Power<x>` per relay of the mask, then `State` at once. Nothing is queued: without a connection it
   fails at once.
+- A request without any answer has its connection aborted (`TcpRequestStream`), so a command stuck in the network never
+  reaches the device after the app gave up on it (issue #711).
 - Every request times out after 5 s (`RequestTimeout`), on the injected `TimeProvider`.
 - After 3 failed polls the device counts as lost, and the client connects again with a growing wait. A refused password
   isn't tried again until a new one is saved or a person checks again.

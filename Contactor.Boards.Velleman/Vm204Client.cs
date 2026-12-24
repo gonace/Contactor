@@ -79,6 +79,9 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
             MaxConnectionsPerServer = 1,
             MaxResponseHeadersLength = MaxResponseHeadersKilobytes,
             PooledConnectionLifetime = TimeSpan.Zero,
+
+            // A command the app gave up on isn't delivered later.
+            ConnectCallback = new TcpBoardLine().ConnectAsync,
         })
         {
             // The requests time out with _timeProvider instead, see SendAsync.
