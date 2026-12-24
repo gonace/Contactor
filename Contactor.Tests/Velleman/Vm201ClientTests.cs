@@ -351,23 +351,23 @@ public sealed class Vm201ClientTests
         simulator.Start();
         var changed = 0;
         var problemsAfter = 0;
-        Vm201Client? client = null;
-        await using var run = ClientRun.Start(simulator, username: "admin", password: "wrong", traced: (_, entry) =>
+        await using var run = ClientRun.Start(simulator, username: "admin", password: "wrong", traced: (sender, entry) =>
         {
-            // The refusal's trace comes before the client records it: the login changes right there.
-            if (Volatile.Read(ref client) is { } watched && entry.Detail == "The board rejected the user name or password." && Interlocked.Exchange(ref changed, 1) == 0)
+            // The refusal's trace comes before the client records it: the login changes right there. The client is the
+            // sender: the refusal can come before Start has returned it.
+            if (entry.Detail == "The board rejected the user name or password." && Interlocked.Exchange(ref changed, 1) == 0)
             {
-                watched.SetLogin(Vm201Login.TryCreate("admin", "secret", out LoginProblem? _)!);
+                var client = (Vm201Client)sender!;
+                client.StateChanged += (_, state) =>
+                {
+                    if (state.Problem is not null)
+                    {
+                        Interlocked.Increment(ref problemsAfter);
+                    }
+                };
+                client.SetLogin(Vm201Login.TryCreate("admin", "secret", out LoginProblem? _)!);
             }
         });
-        run.Client.StateChanged += (_, state) =>
-        {
-            if (Volatile.Read(ref changed) == 1 && state.Problem is not null)
-            {
-                Interlocked.Increment(ref problemsAfter);
-            }
-        };
-        Volatile.Write(ref client, run.Client);
 
         await WaitUntilAsync(() => run.Client.State.IsConnected);
 

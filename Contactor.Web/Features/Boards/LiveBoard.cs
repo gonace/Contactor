@@ -60,9 +60,9 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     private TaskCompletionSource? _onsDone;
 
     // The board's last contact as the last ON, pulse or OFF ended, taken or not; null before the first command
-    // (ReadReported).
-    private readonly Lock _commandLock = new();
+    // (ReadReported). Written under _commandLock.
     private ContactMark? _atLastCommand;
+    private readonly Lock _commandLock = new();
 
     // What watches this board (its safety services' parts), ended first when it is disposed.
     private readonly List<IAsyncDisposable> _watches = [];

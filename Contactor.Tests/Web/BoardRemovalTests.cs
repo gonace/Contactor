@@ -431,7 +431,6 @@ public sealed class BoardRemovalTests
         Task? off = null;
         boards.Barn.AfterStateRead = () =>
         {
-            boards.Barn.AfterStateRead = null;
             boards.Barn.ReleaseStatus();
             off = live.TurnOffAsync(ChannelMask.Of(1), Cancel);
         };

@@ -12,6 +12,10 @@ internal sealed class FakeRelayBoard : IRelayBoard
     private BoardState _state;
     private Action? _afterStateRead;
 
+    // Set in the flow of the test that sets AfterStateRead, and so in what it calls; the app's background services don't
+    // have it.
+    private readonly AsyncLocal<bool> _ownRead = new();
+
     public FakeRelayBoard(int relayCount = 8, bool connected = true, int inputCount = 1, PulseAbility? pulse = null, AnalogAbility? analog = null, OwnRulesAbility? ownRules = null, PowerOnAbility? powerOn = null)
     {
         Capabilities = new BoardCapabilities(relayCount, inputCount, ReportsChanges: true, analog, pulse, ownRules, powerOn);
@@ -86,7 +90,7 @@ internal sealed class FakeRelayBoard : IRelayBoard
                 state = _state;
             }
 
-            if (Interlocked.Exchange(ref _afterStateRead, null) is { } after)
+            if (_ownRead.Value && Interlocked.Exchange(ref _afterStateRead, null) is { } after)
             {
                 after();
             }
@@ -96,13 +100,18 @@ internal sealed class FakeRelayBoard : IRelayBoard
     }
 
     /// <summary>
-    /// Runs once, after the next read of <see cref="State"/> took the state and before it returns it: a status that
-    /// comes just after someone read the state, e.g. <see cref="SetRelay"/>.
+    /// Runs once, after the next read of <see cref="State"/> by the test, or by what it calls, took the state and before
+    /// it returns it: a status that comes just after the state was read, e.g. <see cref="SetRelay"/>. A background
+    /// service's read doesn't count.
     /// </summary>
     public Action? AfterStateRead
     {
         get => Volatile.Read(ref _afterStateRead);
-        set => Volatile.Write(ref _afterStateRead, value);
+        set
+        {
+            _ownRead.Value = true;
+            Volatile.Write(ref _afterStateRead, value);
+        }
     }
 
     public Task<ChannelMask> TurnOnAsync(ChannelMask relays, CancellationToken cancellationToken = default)
