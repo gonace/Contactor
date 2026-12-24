@@ -25,6 +25,7 @@
 @inject AppLanguage Language
 @inject ILogger<SetupGuide> Log
 @inject SetupText SetupText
+@inject IJSRuntime Js
 
 <PageTitle>@(Texts["Common.PageTitle", Texts["Common.Screen.Setup"]])</PageTitle>
 
@@ -611,7 +612,7 @@
         return (options.FirstOrDefault(o => o.Recommended) ?? options.FirstOrDefault(o => o.Allowed))?.Method.Id ?? "";
     }
 
-    // A new step's heading takes the focus, so a screen reader reads where it is.
+    // A new step's heading takes the focus, so a screen reader reads where it is (HeadingFocus).
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_moved)
@@ -623,7 +624,7 @@
                 StepWhere when _where is not null => _where.FocusAsync(),
                 StepRules when _rulesStep is not null => _rulesStep.FocusAsync(),
                 StepRelays when _relaysStep is not null => _relaysStep.FocusAsync(),
-                _ => _heading.FocusAsync(),
+                _ => Js.FocusHeadingAsync(_heading),
             });
         }
     }

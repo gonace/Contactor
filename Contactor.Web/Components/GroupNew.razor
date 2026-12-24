@@ -14,6 +14,7 @@
 @inject GroupPlanText Plan
 @inject RelayPowerOnHandler PowerOn
 @inject BoardsText BoardsText
+@inject IJSRuntime Js
 
 <PageTitle>@(Texts["Common.PageTitle", Texts["Common.Screen.NewGroup"]])</PageTitle>
 
@@ -285,13 +286,13 @@
         _candidates = await Groups.CandidatesAsync(CancellationToken.None);
     }
 
-    // A new step's heading takes the focus, so a screen reader reads where it is.
+    // A new step's heading takes the focus, so a screen reader reads where it is (HeadingFocus).
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_moved)
         {
             _moved = false;
-            await _heading.FocusAsync();
+            await Js.FocusHeadingAsync(_heading);
         }
     }
 

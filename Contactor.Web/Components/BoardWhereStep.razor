@@ -13,6 +13,7 @@
 @inject BoardLoginText LoginText
 @inject BoardProblemText ProblemText
 @inject AppLanguage Language
+@inject IJSRuntime Js
 
 @* "Where is the board?": its address, port and login, saved through BoardAddressHandler; "Next" waits up to 10 s for
    the board (BoardContact). Shared by the setup guide (the first board) and "Add a board" (BoardNew); the page has the
@@ -212,10 +213,10 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         return before.HasLogin && next.HasLogin && before.PasswordOnly == next.PasswordOnly && before.LoginRequired == next.LoginRequired;
     }
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is.</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
-        return _heading.FocusAsync();
+        return Js.FocusHeadingAsync(_heading);
     }
 
     /// <summary>"Next": saves the address and login, then waits for the board. True once it answers.</summary>

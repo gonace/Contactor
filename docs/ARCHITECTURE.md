@@ -521,6 +521,7 @@ Mobile first (390 px), and it uses the space on a tablet and a desktop. The UI i
 - A short buzz on ON/OFF and "All off" (`data-vibrate`, `phone.js`; Android only, iOS gives web pages no vibration).
 - The manifest locks the installed app to portrait (Android) and has a fixed `id`. `viewport-fit=cover`, with the content kept clear of the notch and the home indicator.
 - **Reconnecting:** when the live connection drops (the phone slept, an update restarted the Pi), a bar in the app's style replaces Blazor's own dialog: "Reconnecting…", and "No connection to the app." with "Try again" when it gives up; it tries again by itself when the page is looked at. A page the server no longer knows reloads by itself (`wwwroot/reconnect.js`).
+- A new step's heading in the setup guide, "Add a board" and "New group" takes the focus, so a screen reader reads where it is, but not from a field: on a slow connection the person may already be typing there (`contactorFocusHeading` in `phone.js`, `HeadingFocus`, Issue #563).
 - `phone.js` and `reconnect.js` are the app's only JavaScript of its own.
 
 ### Screens
