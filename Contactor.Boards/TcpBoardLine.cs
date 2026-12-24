@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 
 namespace Contactor.Boards;
@@ -44,6 +45,36 @@ public sealed class TcpBoardLine
             tcp.Dispose();
             return new TcpClient { NoDelay = true };
         }
+    }
+
+    /// <summary>
+    /// The connection of one HTTP request, as a <see cref="SocketsHttpHandler.ConnectCallback"/>: closed without an answer,
+    /// it is aborted (<see cref="TcpRequestStream"/>).
+    /// </summary>
+    public async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var tcp = Create();
+        try
+        {
+            await tcp.ConnectAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, cancellationToken).ConfigureAwait(false);
+            return new TcpRequestStream(this, tcp);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Closes a connection the board answered on the normal way. It takes connections, so none it lost the end of is in the
+    /// way, and the next one is from any port.
+    /// </summary>
+    internal void Close(TcpClient tcp)
+    {
+        Volatile.Write(ref _port, 0);
+        tcp.Dispose();
     }
 
     /// <summary>Aborts the connection and disposes <paramref name="tcp"/>; what the board hasn't got is thrown away.</summary>

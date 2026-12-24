@@ -177,6 +177,9 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             MaxConnectionsPerServer = 1,
             MaxResponseHeadersLength = MaxResponseHeadersKilobytes,
             PooledConnectionLifetime = TimeSpan.Zero,
+
+            // A command the app gave up on isn't delivered later.
+            ConnectCallback = new TcpBoardLine().ConnectAsync,
         })
         {
             // The requests time out with _timeProvider instead, see PostAsync.

@@ -4,6 +4,8 @@ using Contactor.Boards;
 using Contactor.Boards.Advantech;
 using Contactor.Boards.Denkovi;
 using Contactor.Boards.Devantech;
+using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 using Contactor.Tests.Web;
@@ -14,7 +16,7 @@ namespace Contactor.Tests.Boards;
 
 /// <summary>
 /// A connection the app gives up on is aborted, so a command that is stuck in the network can't reach the board and switch
-/// a relay later (issue #709). An abort shows as a reset at the other end; a normal close, after which the system goes on
+/// a relay later (issue #709; the boards with a connection per request, issue #711). An abort shows as a reset at the other end; a normal close, after which the system goes on
 /// sending, shows as the end of the stream.
 /// </summary>
 public sealed class GivenUpConnectionTests
@@ -27,6 +29,10 @@ public sealed class GivenUpConnectionTests
     [InlineData("waveshare")]
     [InlineData("devantech")]
     [InlineData("vm201")]
+    [InlineData("shelly")]
+    [InlineData("tasmota")]
+    [InlineData("vm204")]
+    [InlineData("vm208")]
     public async Task Should_AbortTheConnection_WhenTheBoardStopsAnswering(string type)
     {
         var time = new ManualTimeProvider();
@@ -189,6 +195,38 @@ public sealed class GivenUpConnectionTests
                     var client = new DevantechClient(Options.Create(new DevantechOptions { Host = host, Port = port }), DevantechModels.Eth008, time, NullLogger<DevantechClient>.Instance);
                     return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
                 });
+            case "shelly":
+                var shelly = new ShellySimulator(ShellyModels.TwoRelays);
+                shelly.Start();
+                return new TestBoard(shelly, shelly.Port, port =>
+                {
+                    var client = new ShellyClient(Options.Create(new ShellyOptions { Host = host, Port = port }), ShellyModels.TwoRelays, time, NullLogger<ShellyClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "tasmota":
+                var tasmota = new TasmotaSimulator(TasmotaModels.TwoRelays);
+                tasmota.Start();
+                return new TestBoard(tasmota, tasmota.Port, port =>
+                {
+                    var client = new TasmotaClient(Options.Create(new TasmotaOptions { Host = host, Port = port }), TasmotaModels.TwoRelays, time, NullLogger<TasmotaClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "vm204":
+                var vm204 = new Vm204Simulator();
+                vm204.Start();
+                return new TestBoard(vm204, vm204.Port, port =>
+                {
+                    var client = new Vm204Client(Options.Create(new Vm204Options { Host = host, Port = port }), time, NullLogger<Vm204Client>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "vm208":
+                var vm208 = new Vm208Simulator();
+                vm208.Start();
+                return new TestBoard(vm208, vm208.Port, port =>
+                {
+                    var client = new Vm208Client(Options.Create(new Vm208Options { Host = host, Port = port }), time, NullLogger<Vm208Client>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
             default:
                 var vm201 = new Vm201Simulator();
                 vm201.Start();
@@ -224,18 +262,16 @@ public sealed class GivenUpConnectionTests
 
     /// <summary>
     /// The network between the app and the board: passes everything on until <see cref="Stall"/>, and then nothing more. It
-    /// tells how the app ended its first connection.
+    /// tells how the app ended the first connection something was stuck in or, without a stall, the last one.
     /// </summary>
     private sealed class Line : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stopping = new();
+        private readonly Lock _lock = new();
         private readonly Task _run;
-        private NetworkStream? _board;
-        private volatile bool _boardClosed;
         private volatile bool _stalled;
-        private volatile bool _ended;
-        private volatile bool _reset;
+        private End? _end;
 
         public Line(int boardPort)
         {
@@ -246,81 +282,123 @@ public sealed class GivenUpConnectionTests
 
         public int Port { get; }
 
-        /// <summary>What came from the app after <see cref="Stall"/> and wasn't passed on, in hexadecimal.</summary>
-        public string Held { get; private set; } = "";
+        public bool Ended => Volatile.Read(ref _end) is not null;
+
+        public bool Reset => Volatile.Read(ref _end)!.Reset;
 
         /// <summary>Whether the board had closed the connection when the app ended it.</summary>
-        public bool BoardClosedFirst { get; private set; }
+        public bool BoardClosedFirst => Volatile.Read(ref _end)!.BoardClosedFirst;
 
-        public bool Ended => _ended;
-
-        public bool Reset => _reset;
+        /// <summary>What came from the app after <see cref="Stall"/> and wasn't passed on, in hexadecimal.</summary>
+        public string Held => Volatile.Read(ref _end)!.Held;
 
         public void Stall()
         {
-            _stalled = true;
+            lock (_lock)
+            {
+                _stalled = true;
+                _end = null;
+            }
         }
 
         public async ValueTask DisposeAsync()
         {
             await _stopping.CancelAsync();
-            _listener.Stop();
             await _run;
             _listener.Dispose();
             _stopping.Dispose();
         }
 
-        // Only the first connection: the ones the client tries after it wait in the listener's queue.
         private async Task RunAsync(int boardPort)
         {
+            var connections = new List<Task>();
             try
             {
-                using var app = await _listener.AcceptTcpClientAsync(_stopping.Token);
-                using var board = new TcpClient();
+                while (true)
+                {
+                    connections.Add(PassOnAsync(await _listener.AcceptTcpClientAsync(_stopping.Token), boardPort));
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+            {
+                // Stopped.
+            }
+
+            await Task.WhenAll(connections);
+        }
+
+        private async Task PassOnAsync(TcpClient accepted, int boardPort)
+        {
+            using var app = accepted;
+            using var board = new TcpClient();
+            try
+            {
                 await board.ConnectAsync(IPAddress.Loopback, boardPort, _stopping.Token);
-                _board = board.GetStream();
-                var back = PassOnAsync(board.GetStream(), app.GetStream());
+
+                // Taken once: a socket that one end has closed gives no stream any more, but the one it gave still reads.
+                var appStream = app.GetStream();
+                var boardStream = board.GetStream();
+                var boardClosed = false;
+                var back = PassBackAsync();
+                var held = "";
+                var reset = false;
+                var buffer = new byte[1024];
                 try
                 {
-                    await PassOnAsync(app.GetStream(), board.GetStream());
+                    int read;
+                    while ((read = await appStream.ReadAsync(buffer, _stopping.Token)) > 0)
+                    {
+                        if (_stalled)
+                        {
+                            held += Convert.ToHexString(buffer, 0, read);
+                        }
+                        else
+                        {
+                            await boardStream.WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
+                        }
+                    }
                 }
                 catch (IOException ex) when (ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
                 {
-                    _reset = true;
+                    reset = true;
                 }
 
-                BoardClosedFirst = _boardClosed;
-                _ended = true;
+                lock (_lock)
+                {
+                    if (!_stalled || (_end is null && held.Length > 0))
+                    {
+                        Volatile.Write(ref _end, new End(reset, Volatile.Read(ref boardClosed), held));
+                    }
+                }
+
                 board.Client.Shutdown(SocketShutdown.Send);
                 await back;
+
+                async Task PassBackAsync()
+                {
+                    var answer = new byte[1024];
+                    int read;
+                    while ((read = await boardStream.ReadAsync(answer, _stopping.Token)) > 0)
+                    {
+                        if (!_stalled)
+                        {
+                            await appStream.WriteAsync(answer.AsMemory(0, read), _stopping.Token);
+                        }
+                    }
+
+                    Volatile.Write(ref boardClosed, true);
+                    if (!_stalled)
+                    {
+                        app.Client.Shutdown(SocketShutdown.Send);
+                    }
+                }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or InvalidOperationException)
             {
-                // Stopped, or the other end is gone.
+                // Stopped, or an end is gone, also before the connection was looked at.
             }
         }
 
-        private async Task PassOnAsync(NetworkStream from, NetworkStream to)
-        {
-            var buffer = new byte[1024];
-            int read;
-            while ((read = await from.ReadAsync(buffer, _stopping.Token)) > 0)
-            {
-                if (!_stalled)
-                {
-                    await to.WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
-                }
-                else if (to == _board)
-                {
-                    Held += Convert.ToHexString(buffer, 0, read);
-                }
-            }
-
-            _boardClosed |= from == _board;
-            if (!_stalled)
-            {
-                to.Socket.Shutdown(SocketShutdown.Send);
-            }
-        }
+        private sealed record End(bool Reset, bool BoardClosedFirst, string Held);
     }
 }
