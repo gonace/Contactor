@@ -407,15 +407,15 @@
     <value>The user name or password is wrong.</value>
   </data>
   <data name="Boards.Problem.WrongModel" xml:space="preserve">
-    <value>The board at this address is an {0}, not an {1}.</value>
+    <value>The board at this address is a different model: {0}, not {1}.</value>
     <comment>{0} is the model found at the address, {1} the model chosen, both as the board list names them, e.g. "ETH484-B".</comment>
   </data>
   <data name="Boards.Problem.WrongModel.AddAgain" xml:space="preserve">
-    <value>Add it again as an {0} with '{1}', then remove this one.</value>
+    <value>Add it again as {0} with '{1}', then remove this one.</value>
     <comment>{0} is the model found at the address; {1} is Common.AddBoard.</comment>
   </data>
   <data name="Boards.Problem.WrongModel.Unknown" xml:space="preserve">
-    <value>The board at this address is another model, not the {0}.</value>
+    <value>The board at this address is a different model, not {0}.</value>
     <comment>{0} is the model chosen, e.g. "ETH008-B".</comment>
   </data>
   <data name="Boards.Problem.WrongPassword" xml:space="preserve">

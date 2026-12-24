@@ -171,6 +171,9 @@
 
     // The model _whereFields was typed for; null before the first board is made.
     private BoardModel? _whereModel;
+
+    // The board _whereFields and _relays were loaded for; null before the first.
+    private int? _loadedBoardId;
     private List<BoardRelaysStep.Row> _relays = [];
 
     // The board these steps made, from "Next" on the first step; null before. Cancel removes it again. It stays
@@ -326,6 +329,13 @@
                 return;
             }
 
+            // Making it failed before its fields were loaded, e.g. as the password was moved: they are still those of a
+            // board taken out, maybe of the same model, and would say that a password is saved (Issue #693).
+            if (_loadedBoardId != made.BoardId)
+            {
+                await LoadStepsAsync(made, model);
+            }
+
             Move(StepWhere);
             return;
         }
@@ -348,16 +358,24 @@
             await Address.SaveLoginAsync(board.BoardId, saved.Username, saved.Password, none: false, _user.Email, CancellationToken.None);
         }
 
+        await LoadStepsAsync(board, model);
+        Move(StepWhere);
+    }
+
+    // The fields of the board just made, with what was typed for the one before it kept. All or nothing, so
+    // _loadedBoardId says which board they are for.
+    private async Task LoadStepsAsync(LiveBoard board, BoardModel model)
+    {
         var fields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
         if (_whereModel is { } before)
         {
             BoardWhereStep.Keep(_whereFields, before, fields, model);
         }
 
+        _relays = await BoardRelaysStep.LoadAsync(Setup, board.BoardId, CancellationToken.None);
         _whereFields = fields;
         _whereModel = model;
-        _relays = await BoardRelaysStep.LoadAsync(Setup, board.BoardId, CancellationToken.None);
-        Move(StepWhere);
+        _loadedBoardId = board.BoardId;
     }
 
     private async Task GoOnWithoutConnectionAsync()

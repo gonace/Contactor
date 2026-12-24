@@ -379,13 +379,13 @@
     <value>Användarnamnet eller lösenordet är fel.</value>
   </data>
   <data name="Boards.Problem.WrongModel" xml:space="preserve">
-    <value>Kortet på den här adressen är ett {0}, inte ett {1}.</value>
+    <value>Kortet på den här adressen är en annan modell: {0}, inte {1}.</value>
   </data>
   <data name="Boards.Problem.WrongModel.AddAgain" xml:space="preserve">
-    <value>Lägg till det igen som ett {0} med "{1}" och ta sedan bort det här.</value>
+    <value>Lägg till det igen som {0} med "{1}" och ta sedan bort det här.</value>
   </data>
   <data name="Boards.Problem.WrongModel.Unknown" xml:space="preserve">
-    <value>Kortet på den här adressen är en annan modell, inte ett {0}.</value>
+    <value>Kortet på den här adressen är en annan modell, inte {0}.</value>
   </data>
   <data name="Boards.Problem.WrongPassword" xml:space="preserve">
     <value>Lösenordet är fel.</value>

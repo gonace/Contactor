@@ -72,8 +72,8 @@ public sealed record ConnectionProblem(
         return Kind switch
         {
             ConnectionProblemKind.WrongModel when FoundRelayCount is { } count => $"The board at this address has {count} relay{(count == 1 ? "" : "s")}, not {Expected.Capabilities.RelayCount}.",
-            ConnectionProblemKind.WrongModel when Found is not null => $"The board at this address is an {Found.ModelName}, not an {Expected.ModelName}.",
-            ConnectionProblemKind.WrongModel => $"The board at this address is another model, not an {Expected.ModelName}.",
+            ConnectionProblemKind.WrongModel when Found is not null => $"The board at this address is a different model: {Found.ModelName}, not {Expected.ModelName}.",
+            ConnectionProblemKind.WrongModel => $"The board at this address is a different model, not {Expected.ModelName}.",
             ConnectionProblemKind.LoginNeeded => Expected.PasswordOnly
                 ? $"The {Expected.ModelName} asks for a password."
                 : $"The {Expected.ModelName} asks for a login.",

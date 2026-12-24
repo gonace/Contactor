@@ -873,7 +873,7 @@ public sealed class DevantechClientTests
         var problem = new ConnectionProblem(ConnectionProblemKind.WrongModel, DevantechModels.Eth008, DevantechModels.Eth484);
         Assert.Equal(problem, run.Client.State.Problem);
         Assert.Single(run.Changes, c => c.Problem is not null);
-        Assert.Equal("The board at this address is an ETH484-B, not an ETH008-B.", problem.ToString());
+        Assert.Equal("The board at this address is a different model: ETH484-B, not ETH008-B.", problem.ToString());
     }
 
     [Fact]
