@@ -295,7 +295,7 @@ try {
         ['schedule', 'schedule/1', null, false],
         ['events', 'events', null, false],
         // Just tall enough for the People card to end above the tab bar, with Location not yet showing.
-        ['settings', 'settings', null, false, 876],
+        ['settings', 'settings', null, false, 882],
     ];
     await shoot(browser, 'light', shots);
     await shoot(browser, 'dark', shots.filter(([name]) => name === 'relays'));

@@ -63,36 +63,24 @@ h2 {
     gap: 6px;
 }
 
+.person-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
 .person label {
-    font-family: var(--font-mono);
-    font-size: 12px;
+    min-width: 0;
+    font-size: 14px;
     font-weight: 500;
     color: var(--muted);
     overflow-wrap: anywhere;
 }
 
-.row {
-    display: flex;
-    gap: 8px;
-}
-
-.row input {
-    flex: 1;
-    min-width: 0;
+.person input {
     font-family: var(--font-sans) !important;
     font-weight: 600 !important;
-}
-
-.small {
-    min-height: 52px;
-    padding: 0 16px;
-    border-radius: 12px;
-    border: 1.5px solid var(--line-strong);
-    background: var(--card);
-    color: var(--ink);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
 }
 
 .latest {
