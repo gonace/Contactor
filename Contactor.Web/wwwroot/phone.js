@@ -40,18 +40,35 @@ for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
 }
 
 // The first key after the press takes the whole old password away, so the new one is never added to it, nor short of room
-// beside it (a VM201's is 8 characters). Not once the server has answered: on a slow connection it is typed before that.
+// beside it (a VM201's is 8 characters). The browser does it, as the server's answer may come after the first letters.
+const selectSaved = (field) => {
+    if (savedIn.has(field)) {
+        field.select();
+    }
+};
+
+// An iPhone has chosen where the letter goes by "beforeinput", so its key selects the old text; the tap does it for a
+// paste from the menu. Other keyboards may not name the key: "beforeinput" is for them.
+document.addEventListener("keydown", (e) => {
+    const letter = e.key?.length === 1 && ((!e.ctrlKey && !e.metaKey) || e.key.toLowerCase() === "v");
+    if (letter || e.key === "Backspace" || e.key === "Delete") {
+        selectSaved(e.target);
+    }
+}, true);
 document.addEventListener("beforeinput", (e) => {
-    if (/^(insert|delete)/.test(e.inputType) && savedIn.delete(e.target)) {
-        e.target.select();
+    if (/^(insert|delete)/.test(e.inputType)) {
+        selectSaved(e.target);
+        savedIn.delete(e.target);
     }
 }, true);
 document.addEventListener("input", (e) => {
     if (!emptying && isField(e.target)) {
         typedSincePress.add(e.target);
+        savedIn.delete(e.target);
     }
 }, true);
 document.addEventListener("click", (e) => {
+    selectSaved(e.target);
     const button = e.target instanceof Element ? e.target.closest("button") : null;
     if (!button) {
         return;
