@@ -11,6 +11,7 @@
 @inject RelayChanges Changes
 @inject ILogger<BoardRelaysStep> Log
 @inject AppLanguage Language
+@inject IJSRuntime Js
 
 @* "Name your relays": a name and "In use" for each relay of the board, and "Try". Shared by the setup guide (the first
    board) and "Add a board" (BoardNew); the page keeps the rows (LoadAsync) and saves them (SaveAsync). *@
@@ -108,10 +109,10 @@
         return setup.SaveRelaysAsync(rows.Select(r => new SetupRelayChoice(r.Id, r.Name, r.IsActive)), userEmail, cancellationToken);
     }
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is.</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
-        return _heading.FocusAsync();
+        return Js.FocusHeadingAsync(_heading);
     }
 
     protected override void OnParametersSet()

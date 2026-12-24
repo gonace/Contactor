@@ -17,3 +17,11 @@ document.addEventListener("click", (e) => {
         navigator.vibrate(15);
     }
 });
+
+// A new step's heading takes the focus (HeadingFocus.cs), but never from a field: the call comes from the server, so on a
+// slow connection the person may already be typing in the step.
+window.contactorFocusHeading = (heading) => {
+    if (!document.activeElement?.matches("input, select, textarea")) {
+        heading?.focus();
+    }
+};

@@ -2,6 +2,7 @@
 @using Contactor.Web.Features.Setup
 @using Contactor.Web.Features.Languages
 @inject SetupText SetupText
+@inject IJSRuntime Js
 
 @* "Which relay board?": "Brand", then "Model". Each field opens a list from the bottom of the screen on a phone, and a
    dropdown under the field on a tablet or desktop. Shared by the setup guide (the first board) and "Add a board"
@@ -118,10 +119,10 @@
     /// <summary>Whether a list is open.</summary>
     public bool IsOpen => _sheet != Sheet.None;
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is.</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
-        return _heading.FocusAsync();
+        return Js.FocusHeadingAsync(_heading);
     }
 
     protected override void OnInitialized()

@@ -9,6 +9,7 @@
 @inject OwnRulesText Words
 @inject ILogger<BoardOwnRulesStep> Log
 @inject AppLanguage Language
+@inject IJSRuntime Js
 
 @* "This board has timers of its own" (issue #497): the board's own rules it reports now, after "Where is the board?".
    Shared by the setup guide and "Add a board" (BoardNew); the page has the buttons ("Turn them off", "Keep them") and
@@ -93,10 +94,10 @@
         return board is { State.IsConnected: true } && handler.ToAsk(board.BoardId).Count > 0;
     }
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is.</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
-        return _heading.FocusAsync();
+        return Js.FocusHeadingAsync(_heading);
     }
 
     protected override void OnParametersSet()

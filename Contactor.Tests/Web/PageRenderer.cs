@@ -32,10 +32,16 @@ internal sealed class PageRenderer : Renderer
     private int _rootId;
 
     private PageRenderer(AsyncServiceScope scope)
-        : base(scope.ServiceProvider, NullLoggerFactory.Instance)
+        : this(scope, new FocusRecorder())
+    {
+    }
+
+    private PageRenderer(AsyncServiceScope scope, FocusRecorder focus)
+        : base(new PageServices(scope.ServiceProvider, focus), NullLoggerFactory.Instance)
     {
         _scope = scope;
-        ElementReferenceContext = new WebElementReferenceContext(new FocusRecorder(this));
+        focus.Page = this;
+        ElementReferenceContext = new WebElementReferenceContext(focus);
     }
 
     /// <summary>The <c>id</c> of each element the page put the cursor in, in order; null for one without an id.</summary>
@@ -329,23 +335,36 @@ internal sealed class PageRenderer : Renderer
 
     private sealed record Element(IReadOnlyDictionary<string, object?> Attributes, IReadOnlyDictionary<string, ulong> Handlers);
 
-    // The browser's side of ElementReference.FocusAsync: notes which element, on the page's dispatcher.
+    // The app's services, with the browser's side played by the recorder.
+    private sealed class PageServices : IServiceProvider
+    {
+        private readonly IServiceProvider _services;
+        private readonly FocusRecorder _focus;
+
+        public PageServices(IServiceProvider services, FocusRecorder focus)
+        {
+            _services = services;
+            _focus = focus;
+        }
+
+        public object? GetService(Type serviceType)
+        {
+            return serviceType == typeof(IJSRuntime) ? _focus : _services.GetService(serviceType);
+        }
+    }
+
+    // The browser's side of ElementReference.FocusAsync and HeadingFocus: notes which element, on the page's dispatcher.
     private sealed class FocusRecorder : IJSRuntime
     {
-        private readonly PageRenderer _page;
-
-        public FocusRecorder(PageRenderer page)
-        {
-            _page = page;
-        }
+        public PageRenderer Page { get; set; } = null!;
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
             if (args is [ElementReference element, ..])
             {
-                lock (_page._focused)
+                lock (Page._focused)
                 {
-                    _page._focused.Add(_page._referenceIds.GetValueOrDefault(element.Id));
+                    Page._focused.Add(Page._referenceIds.GetValueOrDefault(element.Id));
                 }
             }
 
