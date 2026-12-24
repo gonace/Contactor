@@ -198,7 +198,7 @@ public sealed class DaenetIp2ClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == $"Connection lost: {NoAnswer}" && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == $"Connection lost: {NoAnswer}" && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         // The board answers again: the next try finds it.
