@@ -277,8 +277,8 @@ public sealed class DeviceSearchTests
     }
 
     // Where the app may use only one host's ports (Boards:OnlyHost and Boards:OnlyPorts, the public demo), the search asks
-    // that host at those ports and nothing else: no network, no other host, no port outside, never more than MaxPorts,
-    // and not the boards saved there. Without the limit, nothing.
+    // that host at those ports and nothing else: no network, no other host, no port outside, and not the boards saved
+    // there.
     [Fact]
     public void Should_AskOnlyTheAllowedPorts_WhereTheAppMayUseOnlySome()
     {
@@ -289,7 +289,17 @@ public sealed class DeviceSearchTests
         Assert.Equal([.. Enumerable.Range(10001, 20).Where(p => p != 10005)], addresses.Select(a => a.Endpoint.Port));
         Assert.All(addresses, a => Assert.Equal(("127.0.0.1", IPAddress.Loopback), (a.Endpoint.Host, a.Address)));
         Assert.All(addresses, a => Assert.True(limit.Allows(a.Endpoint)));
+    }
+
+    [Fact]
+    public void Should_AskAtMostMaxPorts_WhereTheAppMayUseMore()
+    {
         Assert.Equal(DeviceSearch.MaxPorts, DeviceSearch.LimitedAddresses(Limit("127.0.0.1", "1-65535"), []).Count);
+    }
+
+    [Fact]
+    public void Should_AskNoPort_WithoutALimit_OrWithAHostItCantRead()
+    {
         Assert.Empty(DeviceSearch.LimitedAddresses(BoardAddressLimit.None, []));
         Assert.Empty(DeviceSearch.LimitedAddresses(Limit("not-an-address", "10000-10020"), []));
     }
@@ -468,7 +478,8 @@ public sealed class DeviceSearchTests
     {
         for (var attempt = 0; ; attempt++)
         {
-            var port = Random.Shared.Next(20000, 32000);
+            // No other test's: the demo's ports end at 32767 (LoopbackPorts), and Linux's random ones at 60999.
+            var port = Random.Shared.Next(61000, 65000);
             var before = new TasmotaSimulator(TasmotaModels.OneRelay);
             var after = new TasmotaSimulator(TasmotaModels.OneRelay);
             var boards = new SimulatedBoards(
@@ -484,8 +495,9 @@ public sealed class DeviceSearchTests
                     return (port + 1, before, after, boards);
                 }
             }
-            catch (SocketException) when (attempt < 50)
+            catch (SocketException)
             {
+                // Taken: closed below, and another five are tried.
             }
 
             await boards.DisposeAsync();

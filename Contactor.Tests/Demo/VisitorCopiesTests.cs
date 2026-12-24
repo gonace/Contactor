@@ -71,11 +71,13 @@ public sealed class VisitorCopiesTests : IAsyncDisposable
         await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Start(_copies).Started));
 
         List<Contactor.Boards.PortRange> blocks = [];
-        foreach (var (app, simulator) in _starter.RunsOf("app").Zip(_starter.RunsOf("simulator"), (a, s) => (a.Start, s.Start)))
+        foreach (var app in _starter.RunsOf("app").Select(r => r.Start))
         {
             Assert.True(Contactor.Boards.PortRange.TryParse(app.Environment["Boards__OnlyPorts"], out var block));
             Assert.Equal("127.0.0.1", app.Environment["Boards__OnlyHost"]);
-            Assert.Equal(block.ToString(), simulator.Environment["Simulator__Ports"]);
+
+            // The copy's own simulator, found by its block: the copies start at the same time, in any order.
+            var simulator = Assert.Single(_starter.RunsOf("simulator"), r => r.Start.Environment["Simulator__Ports"] == block.ToString()).Start;
             Assert.Equal(block.First.ToString(System.Globalization.CultureInfo.InvariantCulture), app.Environment["Vm201__Port"]);
             Assert.Equal(block.First.ToString(System.Globalization.CultureInfo.InvariantCulture), simulator.Environment["Simulator__Boards__0__Port"]);
             Assert.Equal(21, block.Count);

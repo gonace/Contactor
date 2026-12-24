@@ -51,7 +51,8 @@ public sealed class DemoOptions
 
     /// <summary>
     /// How many boards a visitor may have in their simulator (<c>Simulator:MaxBoards</c>), the VM201 and the two Tasmota
-    /// plugs it starts with included. At least 2, so the block of <c>MaxBoards</c> + 1 ports holds those three.
+    /// plugs it starts with included, so the visitor can add <c>MaxBoards</c> − 3 (none at 2). At least 2, as the block of
+    /// <c>MaxBoards</c> + 1 ports must hold those three.
     /// </summary>
     public int MaxBoards { get; set; } = 20;
 
