@@ -334,6 +334,10 @@ public sealed class GivenUpConnectionTests
             try
             {
                 await board.ConnectAsync(IPAddress.Loopback, boardPort, _stopping.Token);
+
+                // Taken once: a socket that one end has closed gives no stream any more, but the one it gave still reads.
+                var appStream = app.GetStream();
+                var boardStream = board.GetStream();
                 var boardClosed = false;
                 var back = PassBackAsync();
                 var held = "";
@@ -342,7 +346,7 @@ public sealed class GivenUpConnectionTests
                 try
                 {
                     int read;
-                    while ((read = await app.GetStream().ReadAsync(buffer, _stopping.Token)) > 0)
+                    while ((read = await appStream.ReadAsync(buffer, _stopping.Token)) > 0)
                     {
                         if (_stalled)
                         {
@@ -350,7 +354,7 @@ public sealed class GivenUpConnectionTests
                         }
                         else
                         {
-                            await board.GetStream().WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
+                            await boardStream.WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
                         }
                     }
                 }
@@ -374,11 +378,11 @@ public sealed class GivenUpConnectionTests
                 {
                     var answer = new byte[1024];
                     int read;
-                    while ((read = await board.GetStream().ReadAsync(answer, _stopping.Token)) > 0)
+                    while ((read = await boardStream.ReadAsync(answer, _stopping.Token)) > 0)
                     {
                         if (!_stalled)
                         {
-                            await app.GetStream().WriteAsync(answer.AsMemory(0, read), _stopping.Token);
+                            await appStream.WriteAsync(answer.AsMemory(0, read), _stopping.Token);
                         }
                     }
 
