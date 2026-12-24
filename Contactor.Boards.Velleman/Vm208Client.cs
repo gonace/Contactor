@@ -140,15 +140,14 @@ public sealed class Vm208Client : IPolledBoard<Vm208Status>, IDisposable, IAsync
     public void SetEndpoint(BoardEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        if (Interlocked.Exchange(ref _endpoint, endpoint) == endpoint)
+        if (Endpoint == endpoint)
         {
             return;
         }
 
-        Vm208Log.EndpointChanged(_logger, endpoint.Host, endpoint.Port);
-
         // Another board may be at the new address: nothing is known about it until it answers.
-        _poller.Forget();
+        _poller.Forget(() => Volatile.Write(ref _endpoint, endpoint));
+        Vm208Log.EndpointChanged(_logger, endpoint.Host, endpoint.Port);
         _poller.Restart();
     }
 

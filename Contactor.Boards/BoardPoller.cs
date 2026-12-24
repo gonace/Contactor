@@ -255,24 +255,30 @@ public sealed class BoardPoller<TReading> : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Forgets the board's state, as when the app starts: another board is at a new address, and what the old one
-    /// read says nothing about it. An answer from before still on its way is dropped. Call it before
-    /// <see cref="Restart"/>.
+    /// Moves to another address: <paramref name="setAddress"/> puts the new one in use, and the board's state is forgotten
+    /// with it, as when the app starts, since what the old board read says nothing about the one there now. An answer
+    /// from before still on its way is dropped. A command that reads the address first and <see cref="State"/> after it
+    /// never sees the new address with the old board's "connected" (issue #699). Call it before <see cref="Restart"/>.
     /// </summary>
-    public void Forget()
+    /// <param name="setAddress">Quick, and never calls the poller: it runs under the state's lock.</param>
+    public void Forget(Action setAddress)
     {
+        ArgumentNullException.ThrowIfNull(setAddress);
         lock (_stateLock)
         {
-            _generation++;
             var state = new PolledState<TReading>(false, default, null);
-            if (Equals(_state, state))
-            {
-                // Already nothing known, e.g. the saved address set at start: no change to report.
-                return;
-            }
+            var changed = !Equals(_state, state);
 
+            // The state before the address: a command reads them without the lock, the other way round.
             Volatile.Write(ref _state, state);
-            _board.OnStateChanged(state);
+            setAddress();
+            _generation++;
+
+            // Already nothing known, e.g. the saved address set at start: no change to report.
+            if (changed)
+            {
+                _board.OnStateChanged(state);
+            }
         }
     }
 

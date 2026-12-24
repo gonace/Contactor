@@ -139,16 +139,18 @@ public sealed class Vm204Client : IPolledBoard<Vm204Status>, IDisposable, IAsync
     public void SetEndpoint(BoardEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        if (Interlocked.Exchange(ref _endpoint, endpoint) == endpoint)
+        if (Endpoint == endpoint)
         {
             return;
         }
 
-        Vm204Log.EndpointChanged(_logger, endpoint.Host, endpoint.Port);
-        Volatile.Write(ref _key, null);
-
         // Another board may be at the new address: nothing is known about it until it answers.
-        _poller.Forget();
+        _poller.Forget(() =>
+        {
+            Volatile.Write(ref _endpoint, endpoint);
+            Volatile.Write(ref _key, null);
+        });
+        Vm204Log.EndpointChanged(_logger, endpoint.Host, endpoint.Port);
         _poller.Restart();
     }
 
