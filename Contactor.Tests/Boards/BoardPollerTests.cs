@@ -674,6 +674,7 @@ public sealed class BoardPollerTests
         time.Advance(Interval);
         await WaitUntilAsync(() => !poller.State.IsConnected);
         Assert.Equal(4, board.Reads);
+        await WaitUntilAsync(() => board.Steps.Any(s => s.Kind == BoardPollStep.Lost));
         Assert.Equal([(BoardPollStep.Lost, "poll")], board.Steps.Where(s => s.Kind == BoardPollStep.Lost));
         await stop.CancelAsync();
         await run;

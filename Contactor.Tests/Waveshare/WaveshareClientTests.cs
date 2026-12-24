@@ -311,7 +311,7 @@ public sealed class WaveshareClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected && run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
-        Assert.Contains(run.Traces, t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal));
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text.StartsWith("Connection lost: ", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -383,7 +383,7 @@ public sealed class WaveshareClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == "Connection lost: The Waveshare board did not answer within 5 s." && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == "Connection lost: The Waveshare board did not answer within 5 s." && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         simulator.NoAnswer = false;

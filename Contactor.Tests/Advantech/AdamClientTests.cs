@@ -227,7 +227,7 @@ public sealed class AdamClientTests
         }
 
         await Wait.UntilAsync(() => !run.Client.State.IsConnected);
-        Assert.Contains(run.Traces, t => t.Text == $"Connection lost: {noAnswer}" && t.IsError);
+        await Wait.UntilAsync(() => run.Traces.Any(t => t.Text == $"Connection lost: {noAnswer}" && t.IsError));
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
 
         simulator.NoAnswer = false;
