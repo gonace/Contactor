@@ -1297,6 +1297,34 @@ public sealed class SetupTests
         Assert.Equal(what == "turn off" ? 1 : 0, board.OwnRulesTurnOffs);
     }
 
+    // Issue #721: "Back" during the device search (or from what it found) leaves the search, so "Next" shows the whole
+    // step again. The search asks one port on this machine where nothing answers, as the demo's limit does.
+    [Fact]
+    public async Task Should_ShowTheWholeBoardStep_AfterBackFromTheDeviceSearch()
+    {
+        await using var app = SignedInNotSetUp(("Boards:OnlyHost", "127.0.0.1"), ("Boards:OnlyPorts", "1-1"));
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/setup", Cancel);
+        }
+
+        using var page = await PageRenderer.StartAsync<Contactor.Web.Components.SetupGuide>(app.Services, "john@example.com", "John");
+        await page.ClickAsync(Button("Next"));
+        Assert.True(await page.HasAsync(PageRenderer.With("aria-labelledby", "brand-label brand-value")));
+        await page.ClickAsync(Button("Find devices on the network"));
+        Assert.False(await page.HasAsync(PageRenderer.With("aria-labelledby", "brand-label brand-value")));
+
+        await page.ClickAsync(PageRenderer.With("class", "back"));
+        Assert.Contains("About you", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.False(await page.HasAsync(PageRenderer.With("class", "next hidden")));
+        await page.ClickAsync(Button("Next"));
+
+        Assert.Contains("Which relay board?", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.True(await page.HasAsync(PageRenderer.With("aria-labelledby", "brand-label brand-value")));
+        Assert.False(await page.HasAsync(PageRenderer.With("class", "next hidden")));
+        Assert.Empty(page.Errors);
+    }
+
     // A button by its words: only buttons have a type.
     private static Func<IReadOnlyDictionary<string, object?>, bool> Button(string text)
     {
@@ -1304,10 +1332,15 @@ public sealed class SetupTests
     }
 
     // Part 1 done (Cloudflare and Cloudflare Access, which the test app answers for as John), the guide not yet.
-    private static TestWebApp SignedInNotSetUp()
+    private static TestWebApp SignedInNotSetUp(params (string Key, string Value)[] more)
     {
         var settings = new Dictionary<string, string?>(AccessTokens.Settings);
         foreach (var (key, value) in John)
+        {
+            settings[key] = value;
+        }
+
+        foreach (var (key, value) in more)
         {
             settings[key] = value;
         }

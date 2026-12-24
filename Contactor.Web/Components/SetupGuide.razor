@@ -647,6 +647,9 @@
             // skipped ("Go on without a connection", no rules then) stays skipped, so the count never jumps.
             _step = _step == StepRelays && !(_throughRules && BoardOwnRulesStep.ShouldAsk(Chosen, OwnRules)) ? StepWhere : _step - 1;
             _sheetOpen = false;
+
+            // The device search ends with its step: back on it, the whole step shows (Issue #721).
+            _finding = false;
             _error = null;
             _moved = true;
         }
