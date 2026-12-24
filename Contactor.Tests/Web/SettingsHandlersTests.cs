@@ -6,6 +6,7 @@ using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Identity;
 using Contactor.Web.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Contactor.Tests.Web;
@@ -165,6 +166,65 @@ public sealed class SettingsHandlersTests
         Assert.Contains("Saved.", await page.TextAsync(), StringComparison.Ordinal);
     }
 
+    // Issue #735: the first name is still being saved when the second is typed and the field left. The last one stays.
+    [Fact]
+    public async Task Should_SaveTheLastName_WhenItIsChangedDuringASave()
+    {
+        using var save = new HeldSave();
+        await using var app = new TestWebApp("Development", new Dictionary<string, string?> { [TestWebApp.SignedInAs] = John }, save.AddTo);
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/", Cancel);
+        }
+
+        var users = app.Services.GetRequiredService<UsersHandler>();
+        using var page = await PageRenderer.StartAsync<Settings>(app.Services, John, "John");
+        var name = PageRenderer.With("id", "name-0");
+        await page.TypeAsync(name, "Johnny");
+        save.HoldNext();
+        var first = page.LeaveAsync(name);
+        await save.Reached.WaitAsync(Cancel);
+
+        await page.TypeAsync(name, "Johnny B");
+        await page.LeaveAsync(name);
+        Assert.DoesNotContain("Saved.", await page.TextAsync(), StringComparison.Ordinal);
+        save.Release();
+        await first;
+
+        Assert.Equal([new UserView(John, "Johnny B")], await users.ListAsync(Cancel));
+        Assert.Contains("Saved.", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(page.Errors);
+    }
+
+    // Issue #734: the database can't take the checkbox. The page says so and stays, and the next press saves it.
+    [Fact]
+    public async Task Should_SayThatDebuggingWasntSaved_AndSaveItTheNextTime()
+    {
+        await using var app = CreateApp();
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/", Cancel);
+        }
+
+        var debugging = app.Services.GetRequiredService<BoardTrafficSetting>();
+        using var page = await PageRenderer.StartAsync<Settings>(app.Services, John, "John");
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"User\" RENAME TO UserGone", Cancel);
+        var checkbox = PageRenderer.With("id", "debugging");
+
+        await page.TypeAsync(checkbox, true);
+
+        Assert.Contains("Couldn't save. Try again.", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(page.Errors);
+
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE UserGone RENAME TO \"User\"", Cancel);
+        Assert.False(await debugging.IsOnAsync(John, Cancel));
+        await page.TypeAsync(checkbox, true);
+
+        Assert.True(await debugging.IsOnAsync(John, Cancel));
+        Assert.DoesNotContain("Couldn't save.", await page.TextAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Should_DownloadTheNewestBackup()
     {
@@ -254,5 +314,51 @@ public sealed class SettingsHandlersTests
     private static TestWebApp CreateApp()
     {
         return new TestWebApp("Development", new Dictionary<string, string?> { [TestWebApp.SignedInAs] = John });
+    }
+
+    /// <summary>Holds one save to the database until it is released. Disposing it releases it.</summary>
+    private sealed class HeldSave : SaveChangesInterceptor, IDisposable
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _hold;
+
+        /// <summary>Done once a save is held.</summary>
+        public Task Reached => _reached.Task;
+
+        public void AddTo(IServiceCollection services)
+        {
+            services.ConfigureDbContext<ContactorDbContext>(options => options.AddInterceptors(this));
+        }
+
+        public void HoldNext()
+        {
+            Volatile.Write(ref _hold, 1);
+        }
+
+        public void Release()
+        {
+            _released.TrySetResult();
+        }
+
+        public void Dispose()
+        {
+            Release();
+        }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            // Only a person's save: the app's background services save too.
+            if (eventData.Context is { } context && context.ChangeTracker.Entries<User>().Any() && Interlocked.Exchange(ref _hold, 0) == 1)
+            {
+                _reached.TrySetResult();
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+
+            return result;
+        }
     }
 }

@@ -662,6 +662,9 @@
     <value>No model chosen</value>
     <comment>A board whose model isn't chosen yet, where the model's name goes.</comment>
   </data>
+  <data name="Common.NotSaved" xml:space="preserve">
+    <value>Couldn't save. Try again.</value>
+  </data>
   <data name="Common.PageTitle" xml:space="preserve">
     <value>{0} · Contactor</value>
     <comment>The browser tab's title: {0} is the screen's name.</comment>
@@ -3215,9 +3218,6 @@
   </data>
   <data name="Settings.People.NameTooLong" xml:space="preserve">
     <value>The name can be at most {0} characters.</value>
-  </data>
-  <data name="Settings.People.NotSaved" xml:space="preserve">
-    <value>Couldn't save. Try again.</value>
   </data>
   <data name="Settings.Relays_One" xml:space="preserve">
     <value>{0} relay</value>
