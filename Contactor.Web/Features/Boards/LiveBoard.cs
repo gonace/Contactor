@@ -293,7 +293,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     /// isn't the one from then (only compared for being another, so a clock that is set back doesn't matter). A state from
     /// before can show a relay off that is on, because the board stopped answering partway (issue #696) or answers
     /// commands but not reads (issue #703). A VM201's command ends when it is sent, so a status the board sent before it
-    /// got the command can still count (issue #706).
+    /// got the command can still count; an ON still stuck in the network then is thrown away as the board goes (issue #706).
     /// </summary>
     public (BoardState State, bool SinceLastCommand) ReadReported()
     {

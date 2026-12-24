@@ -1,0 +1,326 @@
+using System.Net;
+using System.Net.Sockets;
+using Contactor.Boards;
+using Contactor.Boards.Advantech;
+using Contactor.Boards.Denkovi;
+using Contactor.Boards.Devantech;
+using Contactor.Boards.Velleman;
+using Contactor.Boards.Waveshare;
+using Contactor.Tests.Web;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Contactor.Tests.Boards;
+
+/// <summary>
+/// A connection the app gives up on is aborted, so a command that is stuck in the network can't reach the board and switch
+/// a relay later (issue #709). An abort shows as a reset at the other end; a normal close, after which the system goes on
+/// sending, shows as the end of the stream.
+/// </summary>
+public sealed class GivenUpConnectionTests
+{
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("adam")]
+    [InlineData("smartden")]
+    [InlineData("waveshare")]
+    [InlineData("devantech")]
+    [InlineData("vm201")]
+    public async Task Should_AbortTheConnection_WhenTheBoardStopsAnswering(string type)
+    {
+        var time = new ManualTimeProvider();
+        await using var board = Start(type, time);
+        await using var line = new Line(board.Port);
+        var client = board.Connect(line.Port);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+        var run = client.Run(stop.Token);
+        await Wait.UntilAsync(client.IsConnected);
+
+        line.Stall();
+        var command = client.TurnOn();
+        await Wait.UntilAsync(() =>
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            return line.Ended;
+        });
+
+        Assert.True(line.Reset);
+        Assert.Equal(ChannelMask.None, board.Relays());
+
+        // The VM201's command ends when it is sent; the others say that the board didn't answer.
+        if (type != "vm201")
+        {
+            await Assert.ThrowsAsync<BoardNotConnectedException>(() => command);
+        }
+
+        await stop.CancelAsync();
+        await run;
+    }
+
+    // The app stops while the board answers: the VM201 gets what was sent and the goodbye before the connection ends.
+    [Fact]
+    public async Task Should_LetTheVm201HaveEverythingSent_WhenTheAppStops()
+    {
+        await using var simulator = new Vm201Simulator();
+        simulator.Start();
+        await using var line = new Line(simulator.Port);
+
+        // The clock stands still, so the goodbye waits for the board and not for its second to pass.
+        var client = Vm201(line.Port, new ManualTimeProvider());
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+        var run = client.RunAsync(stop.Token);
+        await Wait.UntilAsync(() => client.State.IsConnected);
+
+        await client.TurnOffAsync(Vm201Channel.All, Cancel);
+        await stop.CancelAsync();
+        await run;
+
+        await Wait.UntilAsync(() => line.Ended);
+        Assert.True(line.BoardClosedFirst);
+        Assert.Contains(simulator.ReceivedCommands, c => c.Command == Vm201Command.Off);
+    }
+
+    // An ON the board hasn't shown may be stuck in the network. The goodbye would give it a second more to arrive, as the
+    // app stops or after the board was removed (issue #706).
+    [Fact]
+    public async Task Should_AbortTheVm201AtOnce_WhenAnOnMayBeStuck()
+    {
+        await using var simulator = new Vm201Simulator();
+        simulator.Start();
+        await using var line = new Line(simulator.Port);
+        var client = Vm201(line.Port, TimeProvider.System);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+        var run = client.RunAsync(stop.Token);
+        await Wait.UntilAsync(() => client.State.IsConnected);
+
+        line.Stall();
+        await client.TurnOnAsync(Vm201Channel.All, Cancel);
+        await stop.CancelAsync();
+        await run;
+
+        await Wait.UntilAsync(() => line.Ended);
+        Assert.True(line.Reset);
+        Assert.DoesNotContain(Convert.ToHexString(Vm201PacketCodec.Encode(Vm201Command.Closed)), line.Held);
+    }
+
+    // From the same port, a board that lost the abort lets the old connection go. When the board closed the connection
+    // itself it knows, and it may keep that port closed for a while.
+    [Fact]
+    public async Task Should_ConnectFromTheSamePort_OnlyAfterTheAppGaveUp()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var line = new TcpBoardLine();
+
+        // Another program can take the port in between, and the line then uses a new one: so it gets some tries.
+        var samePort = false;
+        for (var i = 0; i < 20 && !samePort; i++)
+        {
+            var givenUp = await ConnectAsync();
+            line.End(givenUp.App);
+            var next = await ConnectAsync();
+            samePort = next.Port == givenUp.Port;
+            line.End(next.App);
+            givenUp.Board.Dispose();
+            next.Board.Dispose();
+        }
+
+        Assert.True(samePort);
+
+        // From the port of the connection given up last, or from a new one.
+        var first = await ConnectAsync();
+        first.Board.Dispose();
+        await Wait.UntilAsync(() => first.App.Client.Poll(0, SelectMode.SelectRead));
+        line.End(first.App);
+        var second = await ConnectAsync();
+
+        Assert.NotEqual(first.Port, second.Port);
+        second.Board.Dispose();
+        line.End(second.App);
+
+        async Task<(TcpClient App, TcpClient Board, int Port)> ConnectAsync()
+        {
+            var app = line.Create();
+            await app.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, Cancel);
+            return (app, await listener.AcceptTcpClientAsync(Cancel), ((IPEndPoint)app.Client.LocalEndPoint!).Port);
+        }
+    }
+
+    private static Vm201Client Vm201(int port, TimeProvider time)
+    {
+        return new Vm201Client(Options.Create(new Vm201Options { Host = "127.0.0.1", Port = port }), time, NullLogger<Vm201Client>.Instance);
+    }
+
+    private static TestBoard Start(string type, TimeProvider time)
+    {
+        const string host = "127.0.0.1";
+        switch (type)
+        {
+            case "adam":
+                var adam = new AdamSimulator(AdamModels.Adam6060);
+                adam.Start();
+                return new TestBoard(adam, adam.Port, port =>
+                {
+                    var client = new AdamClient(Options.Create(new AdamOptions { Host = host, Port = port }), AdamModels.Adam6060, time, NullLogger<AdamClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "smartden":
+                var smartDen = new SmartDenSimulator();
+                smartDen.Start();
+                return new TestBoard(smartDen, smartDen.Port, port =>
+                {
+                    var client = new SmartDenClient(Options.Create(new SmartDenOptions { Host = host, Port = port }), SmartDenModels.Ip16RMt, time, NullLogger<SmartDenClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "waveshare":
+                var waveshare = new WaveshareSimulator(WaveshareModels.Relay8);
+                waveshare.Start();
+                return new TestBoard(waveshare, waveshare.Port, port =>
+                {
+                    var client = new WaveshareClient(Options.Create(new WaveshareOptions { Host = host, Port = port }), WaveshareModels.Relay8, time, NullLogger<WaveshareClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            case "devantech":
+                var devantech = new DevantechSimulator(DevantechModels.Eth008, null, NullLogger.Instance);
+                devantech.Start();
+                return new TestBoard(devantech, devantech.Port, port =>
+                {
+                    var client = new DevantechClient(Options.Create(new DevantechOptions { Host = host, Port = port }), DevantechModels.Eth008, time, NullLogger<DevantechClient>.Instance);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+            default:
+                var vm201 = new Vm201Simulator();
+                vm201.Start();
+                return new TestBoard(vm201, vm201.Port, port =>
+                {
+                    var client = Vm201(port, time);
+                    return new TestClient(client.RunAsync, () => client.State.IsConnected, () => client.TurnOnAsync(1, Cancel));
+                });
+        }
+    }
+
+    private sealed record TestClient(Func<CancellationToken, Task> Run, Func<bool> IsConnected, Func<Task> TurnOn);
+
+    private sealed class TestBoard(ISimulatedBoard simulator, int port, Func<int, TestClient> connect) : IAsyncDisposable
+    {
+        public int Port => port;
+
+        public TestClient Connect(int linePort)
+        {
+            return connect(linePort);
+        }
+
+        public ChannelMask Relays()
+        {
+            return simulator.State.Relays;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            return simulator.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The network between the app and the board: passes everything on until <see cref="Stall"/>, and then nothing more. It
+    /// tells how the app ended its first connection.
+    /// </summary>
+    private sealed class Line : IAsyncDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stopping = new();
+        private readonly Task _run;
+        private NetworkStream? _board;
+        private volatile bool _boardClosed;
+        private volatile bool _stalled;
+        private volatile bool _ended;
+        private volatile bool _reset;
+
+        public Line(int boardPort)
+        {
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _run = RunAsync(boardPort);
+        }
+
+        public int Port { get; }
+
+        /// <summary>What came from the app after <see cref="Stall"/> and wasn't passed on, in hexadecimal.</summary>
+        public string Held { get; private set; } = "";
+
+        /// <summary>Whether the board had closed the connection when the app ended it.</summary>
+        public bool BoardClosedFirst { get; private set; }
+
+        public bool Ended => _ended;
+
+        public bool Reset => _reset;
+
+        public void Stall()
+        {
+            _stalled = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stopping.CancelAsync();
+            _listener.Stop();
+            await _run;
+            _listener.Dispose();
+            _stopping.Dispose();
+        }
+
+        // Only the first connection: the ones the client tries after it wait in the listener's queue.
+        private async Task RunAsync(int boardPort)
+        {
+            try
+            {
+                using var app = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                using var board = new TcpClient();
+                await board.ConnectAsync(IPAddress.Loopback, boardPort, _stopping.Token);
+                _board = board.GetStream();
+                var back = PassOnAsync(board.GetStream(), app.GetStream());
+                try
+                {
+                    await PassOnAsync(app.GetStream(), board.GetStream());
+                }
+                catch (IOException ex) when (ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+                {
+                    _reset = true;
+                }
+
+                BoardClosedFirst = _boardClosed;
+                _ended = true;
+                board.Client.Shutdown(SocketShutdown.Send);
+                await back;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+            {
+                // Stopped, or the other end is gone.
+            }
+        }
+
+        private async Task PassOnAsync(NetworkStream from, NetworkStream to)
+        {
+            var buffer = new byte[1024];
+            int read;
+            while ((read = await from.ReadAsync(buffer, _stopping.Token)) > 0)
+            {
+                if (!_stalled)
+                {
+                    await to.WriteAsync(buffer.AsMemory(0, read), _stopping.Token);
+                }
+                else if (to == _board)
+                {
+                    Held += Convert.ToHexString(buffer, 0, read);
+                }
+            }
+
+            _boardClosed |= from == _board;
+            if (!_stalled)
+            {
+                to.Socket.Shutdown(SocketShutdown.Send);
+            }
+        }
+    }
+}

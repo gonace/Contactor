@@ -45,6 +45,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
     private string _password;
 
     // The connection; only used under the poller's lock (a connect, a poll or a command), and by Dispose.
+    private readonly TcpBoardLine _line = new();
     private TcpClient? _tcp;
     private NetworkStream? _stream;
     private DevantechStatus? _lastTraced;
@@ -776,7 +777,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         Close();
         ThrowIfDisposed();
         var endpoint = Endpoint;
-        var tcp = new TcpClient { NoDelay = true };
+        var tcp = _line.Create();
         using (var timeout = new CancellationTokenSource(RequestTimeout, _timeProvider))
         using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
         {
@@ -887,11 +888,15 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
             isError: true);
     }
 
+    // Nothing the board hasn't got is sent later: a command the app gave up on never switches a relay afterwards.
     private void Close()
     {
         var tcp = Interlocked.Exchange(ref _tcp, null);
         _stream = null;
-        tcp?.Dispose();
+        if (tcp is not null)
+        {
+            _line.End(tcp);
+        }
     }
 
     // The first status after a new connection always gets a toast.

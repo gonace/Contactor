@@ -215,6 +215,9 @@ Then:
   does this only when no byte of the answer came, and never for the commands that check and unlock a new connection.
   Each command the client sends has the same result when done twice: 0x10, 0x7A, 0x24, 0x25, 0x32 and 0x34 read, 0x20 and 0x21
   switch one relay or start its pulse again, and 0x79 unlocks.
+- The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
+  after the app gave up on it (issue #709). The next connection first tries the same local port, so a board that didn't
+  get the abort lets the old connection go.
 - Bytes that wait before a command were not asked for. The client drops them and shows them on the Debug screen.
 - `BoardPoller` does the polls, the reconnects and the count of failures, as for the VM204, the VM208 and the
   Waveshare boards.
@@ -321,3 +324,6 @@ When `Host` is empty, the setup guide asks for the address.
 - How many TCP clients the board accepts. The documents say five.
 - That the board never sends data that the app did not ask for.
 - How the board handles a poll every 2 s for days, and if it closes a connection that is idle, and after how long.
+- That it lets go of a connection the app aborted, also when the abort was lost in the network: pull the network cable for
+  30 s, press a relay's ON meanwhile, and put the cable back. The relay should stay off, and the app should connect
+  again within a minute (issue #709).

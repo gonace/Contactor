@@ -107,6 +107,9 @@ Frames from the wiki, unit 1:
   only when no byte of the answer came. Each request the client sends has the same result when done twice: reading the
   relays, the inputs or the modes, switching one relay, starting its pulse again, and setting one relay's mode to
   normal.
+- The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
+  after the app gave up on it (issue #709). The next connection first tries the same local port, so a board that didn't
+  get the abort lets the old connection go.
 - Bytes that wait before a request were not asked for. The client drops them and shows them on the Debug screen.
 - `BoardPoller` does the polls, the reconnects and the count of failures, as for the VM204 and the VM208.
 
@@ -231,3 +234,6 @@ events it logged then (`board-relay-modes-reset`, `board-relay-modes-not-reset`)
 - That the board never sends data that the app did not ask for.
 - That the 16CH has no inputs, and that the 16CH and the 30CH answer as above.
 - How the board handles a poll every 2 s for days, and if it closes a connection that is idle, and after how long.
+- That it lets go of a connection the app aborted, also when the abort was lost in the network: pull the network cable for
+  30 s, press a relay's ON meanwhile, and put the cable back. The relay should stay off, and the app should connect
+  again within a minute (issue #709).
