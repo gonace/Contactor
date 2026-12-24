@@ -116,7 +116,7 @@ public sealed class BoardPollerTests
             },
             Cancel);
         await started.Task;
-        poller.Forget();
+        poller.Forget(() => { });
 
         answer.SetResult(11);
         await command;
@@ -929,7 +929,7 @@ public sealed class BoardPollerTests
         var run = poller.RunAsync(stop.Token);
         await WaitForConnectWaitAsync(board, time, TimeSpan.FromSeconds(1));
 
-        poller.Forget();
+        poller.Forget(() => { });
 
         Assert.Equal(new PolledState<int>(false, 0, null), poller.State);
         Assert.Equal(poller.State, board.Changes[^1]);
@@ -1003,7 +1003,7 @@ public sealed class BoardPollerTests
         {
             await WaitUntilAsync(() => board.Connects == 1);
 
-            poller.Forget();
+            poller.Forget(() => { });
             connect.SetException(new ProblemException(Mismatch));
             await WaitUntilAsync(() => board.Steps.Any(s => s.Kind == BoardPollStep.Lost));
 
@@ -1283,14 +1283,17 @@ public sealed class BoardPollerTests
             Cancel);
         await started.Task;
 
-        poller.Forget();
+        // Forgotten before the new address is in use, so no command sees it with the old board's "connected" (issue #699).
         var forgotten = new PolledState<int>(false, 0, null);
+        PolledState<int>? asTheAddressIsSet = null;
+        poller.Forget(() => asTheAddressIsSet = poller.State);
+        Assert.Equal(forgotten, asTheAddressIsSet);
         Assert.Equal(forgotten, poller.State);
         Assert.Equal(forgotten, board.Changes[^1]);
 
         // Forgotten again, e.g. a second move before an answer: nothing new to report.
         var reported = board.Changes.Count;
-        poller.Forget();
+        poller.Forget(() => { });
         Assert.Equal(reported, board.Changes.Count);
 
         answer.SetResult(7);

@@ -119,15 +119,14 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     public void SetEndpoint(BoardEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        if (Interlocked.Exchange(ref _endpoint, endpoint) == endpoint)
+        if (Endpoint == endpoint)
         {
             return;
         }
 
-        _logger.EndpointChanged(endpoint.Host, endpoint.Port);
-
         // Another board may be at the new address: nothing is known about it until it answers.
-        _poller.Forget();
+        _poller.Forget(() => Volatile.Write(ref _endpoint, endpoint));
+        _logger.EndpointChanged(endpoint.Host, endpoint.Port);
         _poller.Restart();
     }
 
@@ -311,6 +310,9 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
             throw new ArgumentOutOfRangeException(nameof(mask), mask, $"The {_model.Name} has relays 1–{_model.Capabilities.RelayCount} only.");
         }
 
+        // The address the whole command goes to, read before the state (BoardPoller.Forget): one that moves while it runs
+        // gets nothing more (EnsureSameBoard).
+        var target = Endpoint;
         if (!State.IsConnected)
         {
             throw new BoardNotConnectedException();
@@ -324,8 +326,6 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
         // A poll under way gives way. The board switches one relay per request, and the whole mask goes out, as one
         // command on a board that takes a mask would: a group's interlock and "All off" rely on every OFF being sent.
         // Only a request that gets no answer at all, also on a new connection (the board is gone), stops it.
-        // The address the whole command goes to: one that moves while it runs gets nothing more (EnsureSameBoard).
-        var target = Endpoint;
         try
         {
             var taken = new StrongBox<ulong>();
