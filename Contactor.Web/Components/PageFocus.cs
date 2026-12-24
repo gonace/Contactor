@@ -17,7 +17,7 @@ internal static class PageFocus
     /// </summary>
     public static ValueTask FocusHeadingAsync(this IJSRuntime js, ElementReference heading)
     {
-        return Ignored(js.TryInvokeAsync("contactorFocusHeading", heading));
+        return FocusAsync(js, "contactorFocusHeading", heading);
     }
 
     /// <summary>
@@ -27,35 +27,41 @@ internal static class PageFocus
     /// </summary>
     public static ValueTask FocusFieldAsync(this IJSRuntime js, ElementReference field)
     {
-        return Ignored(js.TryInvokeAsync("contactorFocusField", field));
+        return FocusAsync(js, "contactorFocusField", field);
     }
 
     /// <summary>
-    /// After a password was saved: empties its field, unless the person has typed in it since they pressed the button
-    /// (Issue #724). Emptying it from here would take what they type meanwhile. False when the browser couldn't: the
-    /// caller empties it.
+    /// After a password was saved: takes it out of its field, and leaves what the person has typed there since they
+    /// pressed the button (Issue #724). Emptying the field from here would take that too. False when the browser couldn't
+    /// or the field isn't there: the caller empties its own copy.
     /// </summary>
-    public static ValueTask<bool> EmptySavedAsync(this IJSRuntime js, ElementReference field)
+    public static async ValueTask<bool> EmptySavedAsync(this IJSRuntime js, ElementReference field)
     {
-        return js.TryInvokeAsync("contactorEmptySaved", field);
+        try
+        {
+            return await js.InvokeAsync<bool>("contactorEmptySaved", field);
+        }
+        catch (Exception ex) when (IsBrowserGone(ex))
+        {
+            return false;
+        }
     }
 
-    private static async ValueTask Ignored(ValueTask<bool> done)
-    {
-        // Only a nicety: the page works all the same.
-        await done;
-    }
-
-    private static async ValueTask<bool> TryInvokeAsync(this IJSRuntime js, string function, ElementReference element)
+    private static async ValueTask FocusAsync(IJSRuntime js, string function, ElementReference element)
     {
         try
         {
             await js.InvokeVoidAsync(function, element);
-            return true;
         }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        catch (Exception ex) when (IsBrowserGone(ex))
         {
-            return false;
+            // Only a nicety: the page works all the same.
         }
+    }
+
+    // No such function, no connection, or no answer in time (a phone asleep).
+    private static bool IsBrowserGone(Exception ex)
+    {
+        return ex is JSException or JSDisconnectedException or TaskCanceledException;
     }
 }

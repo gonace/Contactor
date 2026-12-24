@@ -365,10 +365,7 @@ internal sealed class PageRenderer : Renderer
         {
             if (identifier == "contactorEmptySaved" && args is [ElementReference saved])
             {
-                // As phone.js does, through the field's own oninput: emptied, or left with what the person typed since.
-                var id = Page._referenceIds.GetValueOrDefault(saved.Id) ?? throw new InvalidOperationException("The field has no id.");
-                _ = Page.TypeAsync(With("id", id), Page.TypedSincePress ?? "");
-                return ValueTask.FromResult<TValue>(default!);
+                return new ValueTask<TValue>(EmptySavedAsync<TValue>(saved));
             }
 
             // Blazor's own, or phone.js's: a name the browser doesn't have would fail there.
@@ -386,6 +383,20 @@ internal sealed class PageRenderer : Renderer
             }
 
             return ValueTask.FromResult<TValue>(default!);
+        }
+
+        // As phone.js does, through the field's own oninput: emptied, or left with what the person typed since. Whether the
+        // field was there.
+        private async Task<TValue> EmptySavedAsync<TValue>(ElementReference saved)
+        {
+            var id = Page._referenceIds.GetValueOrDefault(saved.Id) ?? throw new InvalidOperationException("The field has no id.");
+            var there = await Page.HasAsync(With("id", id));
+            if (there)
+            {
+                await Page.TypeAsync(With("id", id), Page.TypedSincePress ?? "");
+            }
+
+            return (TValue)(object)there;
         }
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)

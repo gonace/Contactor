@@ -30,11 +30,20 @@ let inFieldSincePress = false;
 // The fields typed in since then: a new value the person is on their way to.
 const typedSincePress = new Set();
 
+// What was left of a password's old text, before and after the cursor, when the person began to type a new one since then.
+const oldAround = new Map();
+
 // The app empties a field itself: not the person typing.
 let emptying = false;
 for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
     document.addEventListener(type, (e) => { inFieldSincePress ||= !emptying && isField(e.target); }, true);
 }
+document.addEventListener("beforeinput", (e) => {
+    const field = e.target;
+    if (isField(field) && field.type === "password" && !typedSincePress.has(field) && e.inputType.startsWith("insert")) {
+        oldAround.set(field, [field.value.slice(0, field.selectionStart), field.value.slice(field.selectionEnd)]);
+    }
+}, true);
 document.addEventListener("input", (e) => {
     if (!emptying && isField(e.target)) {
         typedSincePress.add(e.target);
@@ -44,6 +53,7 @@ document.addEventListener("click", (e) => {
     if (e.target instanceof Element && e.target.closest("button")) {
         inFieldSincePress = false;
         typedSincePress.clear();
+        oldAround.clear();
     }
 }, true);
 
@@ -61,18 +71,33 @@ window.contactorFocusField = (field) => {
     }
 };
 
-// A password just saved leaves its field, unless the person has typed in it since they pressed the button (issue #724).
-// The server can't tell: what they type is still on its way there. Its own copy is emptied by the event.
+// A password just saved leaves its field; what the person has typed there since they pressed the button stays (issue
+// #724). The server can't tell them apart: what they type is still on its way there. Its own copy follows by the event.
+// False when the field isn't there.
 window.contactorEmptySaved = (field) => {
-    if (!field || typedSincePress.has(field)) {
-        return;
+    if (!field) {
+        return false;
     }
 
+    let typed = "";
+    if (typedSincePress.has(field)) {
+        const [before, after] = oldAround.get(field) ?? ["", ""];
+        const old = before.length + after.length;
+        if (old === 0 || field.value.length < old || !field.value.startsWith(before) || !field.value.endsWith(after)) {
+            return true;
+        }
+
+        typed = field.value.slice(before.length, field.value.length - after.length);
+    }
+
+    oldAround.delete(field);
     emptying = true;
     try {
-        field.value = "";
+        field.value = typed;
         field.dispatchEvent(new Event("input", { bubbles: true }));
     } finally {
         emptying = false;
     }
+
+    return true;
 };
