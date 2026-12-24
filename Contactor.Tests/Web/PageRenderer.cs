@@ -360,6 +360,12 @@ internal sealed class PageRenderer : Renderer
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
+            // Blazor's own, or phone.js's: a name the browser doesn't have would fail there.
+            if (identifier is not ("Blazor._internal.domWrapper.focus" or "contactorFocusHeading"))
+            {
+                throw new InvalidOperationException($"The browser has no {identifier}.");
+            }
+
             if (args is [ElementReference element, ..])
             {
                 lock (Page._focused)
