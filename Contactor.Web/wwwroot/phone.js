@@ -23,9 +23,10 @@ document.addEventListener("click", (e) => {
 const isField = (element) => element instanceof Element && element.matches("input, select, textarea");
 
 // Whether a field was gone into or typed in since a button was last pressed. Not only where the focus is: on an iPhone it
-// may stay in a field when a button is tapped, and Enter saves a form from inside one.
+// may stay in a field when a button is tapped, and Enter saves a form from inside one. A tap or a key in the field that
+// has the focus already counts too (Enter's own key comes before the click it makes).
 let inFieldSincePress = false;
-for (const type of ["focusin", "input"]) {
+for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
     document.addEventListener(type, (e) => { inFieldSincePress ||= isField(e.target); }, true);
 }
 document.addEventListener("click", (e) => {
