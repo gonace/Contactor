@@ -18,10 +18,33 @@ document.addEventListener("click", (e) => {
     }
 });
 
-// A new step's heading takes the focus (HeadingFocus.cs), but never from a field: the call comes from the server, so on a
-// slow connection the person may already be typing in the step.
+// The app moves the focus for the person (PageFocus.cs), but never from under their fingers: the call comes from the
+// server, so on a slow connection, or with a slow board, the person may already be typing.
+const isField = (element) => element instanceof Element && element.matches("input, select, textarea");
+
+// Whether a field was gone into or typed in since a button was last pressed. Not only where the focus is: on an iPhone it
+// may stay in a field when a button is tapped, and Enter saves a form from inside one. A tap or a key in the field that
+// has the focus already counts too (Enter's own key comes before the click it makes).
+let inFieldSincePress = false;
+for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
+    document.addEventListener(type, (e) => { inFieldSincePress ||= isField(e.target); }, true);
+}
+document.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest("button")) {
+        inFieldSincePress = false;
+    }
+}, true);
+
+// A new step's heading.
 window.contactorFocusHeading = (heading) => {
-    if (!document.activeElement?.matches("input, select, textarea")) {
+    if (!isField(document.activeElement)) {
         heading?.focus();
+    }
+};
+
+// The login's first field, when the board refused the login.
+window.contactorFocusLogin = (field) => {
+    if (!inFieldSincePress || !isField(document.activeElement)) {
+        field?.focus();
     }
 };

@@ -119,7 +119,7 @@
     /// <summary>Whether a list is open.</summary>
     public bool IsOpen => _sheet != Sheet.None;
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
         return Js.FocusHeadingAsync(_heading);

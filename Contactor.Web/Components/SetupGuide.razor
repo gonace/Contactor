@@ -612,7 +612,7 @@
         return (options.FirstOrDefault(o => o.Recommended) ?? options.FirstOrDefault(o => o.Allowed))?.Method.Id ?? "";
     }
 
-    // A new step's heading takes the focus, so a screen reader reads where it is (HeadingFocus).
+    // A new step's heading takes the focus, so a screen reader reads where it is (PageFocus).
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_moved)
