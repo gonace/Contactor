@@ -12,6 +12,7 @@
 @inject NavigationManager Navigation
 @inject RelayStatusText StatusText
 @inject AppLanguage Language
+@inject IJSRuntime Js
 @inject ILogger<AnalogInputDetail> Log
 
 <PageTitle>@(Texts["Common.PageTitle", _input?.Name ?? Texts["Common.Screen.AnalogInput"].Value])</PageTitle>
@@ -254,7 +255,7 @@
         if (_focusValue is { } point)
         {
             _focusValue = null;
-            await _valueFields[point].FocusAsync();
+            await Js.FocusFieldAsync(_valueFields[point]);
         }
     }
 
