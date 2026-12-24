@@ -177,6 +177,17 @@ internal sealed class PageRenderer : Renderer
         });
     }
 
+    /// <summary>Leaves the first field whose attributes match, through its <c>onblur</c>.</summary>
+    public async Task LeaveAsync(Func<IReadOnlyDictionary<string, object?>, bool> match)
+    {
+        await Dispatcher.InvokeAsync(async () =>
+        {
+            var element = Find(_rootId, match) ?? throw new InvalidOperationException("No such element on the page.");
+            var handler = element.Handlers.TryGetValue("onblur", out var id) ? id : throw new InvalidOperationException("It has no onblur.");
+            await DispatchEventAsync(handler, null, new FocusEventArgs());
+        });
+    }
+
     /// <summary>Types <paramref name="value"/> into the first field whose attributes match, through its <c>oninput</c> or <c>onchange</c>.</summary>
     public async Task TypeAsync(Func<IReadOnlyDictionary<string, object?>, bool> match, object value)
     {
