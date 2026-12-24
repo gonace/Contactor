@@ -268,6 +268,12 @@ internal sealed class FakeRelayBoard : IRelayBoard
             return Task.CompletedTask;
         }
 
+        lock (_lock)
+        {
+            // While a status is held, what it reports is still from before.
+            _state = HoldStatus ? _state : Stamp(_state);
+        }
+
         StateChanged?.Invoke(this, State);
         return Task.CompletedTask;
     }

@@ -155,7 +155,7 @@ public sealed class BoardAddingTests
     [Fact]
     public async Task Should_RemoveTheLastBoard_AndAddOneAfterThat()
     {
-        await using var app = new TestWebApp(configureServices: TestWebApp.WithBoard(new FakeRelayBoard()));
+        await using var app = new TestWebApp(configureServices: TestWebApp.WithBoard(new FakeRelayBoard { Time = TimeProvider.System }));
         var registry = app.Services.GetRequiredService<BoardRegistry>();
         var only = Assert.Single(registry.All);
         using var http = app.CreateClient();

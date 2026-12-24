@@ -36,6 +36,8 @@ internal sealed class TwoBoards : IAsyncDisposable
     {
         first ??= new FakeRelayBoard();
         barn ??= new FakeRelayBoard(relayCount: 4, inputCount: 2);
+        first.Time ??= TimeProvider.System;
+        barn.Time ??= TimeProvider.System;
         var app = new TestWebApp(
             "Development",
             new Dictionary<string, string?> { [TestWebApp.SignedInAs] = John },

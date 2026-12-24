@@ -59,10 +59,10 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     private int _onsUnderWay;
     private TaskCompletionSource? _onsDone;
 
-    // The relays whose last OFF the board didn't take, and when the last such OFF ended (ReportedSinceOffs).
-    private readonly Lock _offLock = new();
-    private ChannelMask _offNotTaken;
-    private DateTimeOffset _offNotTakenUtc;
+    // The board's last contact as the last ON, pulse or OFF ended, taken or not; null before the first command
+    // (ReadReported).
+    private readonly Lock _commandLock = new();
+    private ContactMark? _atLastCommand;
 
     // What watches this board (its safety services' parts), ended first when it is disposed.
     private readonly List<IAsyncDisposable> _watches = [];
@@ -261,6 +261,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         }
         finally
         {
+            CommandEnded();
             TaskCompletionSource? done = null;
             lock (_onLock)
             {
@@ -277,39 +278,41 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     public async Task<ChannelMask> TurnOffAsync(ChannelMask relays, CancellationToken cancellationToken = default)
     {
-        var taken = ChannelMask.None;
         try
         {
-            return taken = await Chosen().Board.TurnOffAsync(relays, cancellationToken);
+            return await Chosen().Board.TurnOffAsync(relays, cancellationToken);
         }
         finally
         {
-            lock (_offLock)
-            {
-                // One the board takes later is no longer in doubt: a board that reports only changes may say nothing more.
-                _offNotTaken = _offNotTaken.Except(taken);
-                if (relays.Except(taken) is { IsEmpty: false } notTaken)
-                {
-                    _offNotTaken |= notTaken;
-                    _offNotTakenUtc = _time.GetUtcNow();
-                }
-            }
+            CommandEnded();
         }
     }
 
     /// <summary>
-    /// Whether <paramref name="state"/> can tell that every relay is off: the board took every relay's last OFF, or
-    /// reported it after the last OFF it didn't take in full (<see cref="IRelayBoard.TurnOffAsync"/>). A board that stopped answering partway keeps the
-    /// state from before the command, which may show a relay off that is on and was never sent its OFF (issue #696).
+    /// The board's state, and whether the board reported it after the last command that switches relays ended: its contact
+    /// isn't the one from then (only compared for being another, so a clock that is set back doesn't matter). A state from
+    /// before can show a relay off that is on, because the board stopped answering partway (issue #696) or answers
+    /// commands but not reads (issue #703). A VM201's command ends when it is sent, so a status the board sent before it
+    /// got the command can still count (issue #706).
     /// </summary>
-    internal bool ReportedSinceOffs(BoardState state)
+    public (BoardState State, bool SinceLastCommand) ReadReported()
     {
-        ArgumentNullException.ThrowIfNull(state);
-        lock (_offLock)
+        // The contact first: with the state first, a command that ends in between would make that older state look new.
+        var mark = Volatile.Read(ref _atLastCommand);
+        var state = State;
+        return (state, mark is null || state.LastContactUtc != mark.LastContactUtc);
+    }
+
+    private void CommandEnded()
+    {
+        // Together, so of two commands that end at once the older contact isn't kept.
+        lock (_commandLock)
         {
-            return _offNotTaken.IsEmpty || state.LastContactUtc > _offNotTakenUtc;
+            Volatile.Write(ref _atLastCommand, new ContactMark(State.LastContactUtc));
         }
     }
+
+    private sealed record ContactMark(DateTimeOffset? LastContactUtc);
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
     {

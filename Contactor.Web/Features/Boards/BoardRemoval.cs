@@ -47,6 +47,11 @@ public sealed partial class BoardRemoval : IDisposable
     /// <summary>How long the board has to show every relay off before removing it is given up.</summary>
     public static readonly TimeSpan OffWait = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How much longer it waits when every relay shows off and only the board's report since the last command is missing.
+    /// </summary>
+    public static readonly TimeSpan ReportWait = TimeSpan.FromSeconds(3);
+
     /// <summary>How often the board's relays are looked at meanwhile.</summary>
     public static readonly TimeSpan OffCheck = TimeSpan.FromMilliseconds(500);
 
@@ -256,9 +261,9 @@ public sealed partial class BoardRemoval : IDisposable
             while (true)
             {
                 // Under the board's group lock: no group step is half done (a trip's OFF sent, its run-on's ON not yet).
-                var (state, (stopping, keptOn)) = await _groups.ExclusiveAsync(
+                var ((state, reported), (stopping, keptOn)) = await _groups.ExclusiveAsync(
                     boardId,
-                    async () => (live.State, await StoppingAsync(live, cancellationToken)),
+                    async () => (live.ReadReported(), await StoppingAsync(live, cancellationToken)),
                     cancellationToken);
 
                 // What it can't turn off: a relay the board controls by itself, and what the interlock keeps on above one
@@ -276,15 +281,23 @@ public sealed partial class BoardRemoval : IDisposable
                     return (_texts["Boards.Remove.RunsOn", runOn.Name, _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture), name], false);
                 }
 
-                // A state from before an OFF the board didn't take in full proves nothing: a relay may be on unseen.
-                if (stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty && live.ReportedSinceOffs(state))
+                // A state from before the last command proves nothing: a relay may be on unseen.
+                var off = stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty;
+                if (off && reported)
                 {
                     return (null, false);
                 }
 
-                if (now >= deadline)
+                // The last OFF can go out just before the wait ends: the board then gets the time to report it.
+                if (now >= (off ? deadline + ReportWait : deadline))
                 {
                     return (_texts["Boards.Remove.NotOff", name], false);
+                }
+
+                if (!reported)
+                {
+                    // Asked for: a board that reports only changes may have nothing to say by itself.
+                    await live.RefreshAsync(cancellationToken);
                 }
 
                 await Task.Delay(OffCheck, _time, cancellationToken);
