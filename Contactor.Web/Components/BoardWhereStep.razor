@@ -59,7 +59,7 @@
             }
             <div class="field">
                 <label for="password">@Texts["Boards.Password"]</label>
-                <input id="password" type="password" autocomplete="new-password" @ref="_password"
+                <input id="password" type="password" data-saved-by-press autocomplete="new-password" @ref="_password"
                        maxlength="@Model.LoginMaxLength" placeholder="@Texts[Values.HasPassword ? "Boards.Password.Unchanged" : "Boards.Password.None"]"
                        @bind="Values.NewPassword" @bind:event="oninput" />
             </div>

@@ -30,18 +30,20 @@ let inFieldSincePress = false;
 // The fields typed in since then: a new value the person is on their way to.
 const typedSincePress = new Set();
 
-// What was left of a password's old text, before and after the cursor, when the person began to type a new one since then.
-const oldAround = new Map();
+// The password fields that still hold what a press just saved, or tried to: the next key there begins a new one.
+const savedIn = new Set();
 
 // The app empties a field itself: not the person typing.
 let emptying = false;
 for (const type of ["focusin", "input", "pointerdown", "keydown"]) {
     document.addEventListener(type, (e) => { inFieldSincePress ||= !emptying && isField(e.target); }, true);
 }
+
+// The first key after the press takes the whole old password away, so the new one is never added to it, nor short of room
+// beside it (a VM201's is 8 characters). Not once the server has answered: on a slow connection it is typed before that.
 document.addEventListener("beforeinput", (e) => {
-    const field = e.target;
-    if (isField(field) && field.type === "password" && !typedSincePress.has(field) && e.inputType.startsWith("insert")) {
-        oldAround.set(field, [field.value.slice(0, field.selectionStart), field.value.slice(field.selectionEnd)]);
+    if (/^(insert|delete)/.test(e.inputType) && savedIn.delete(e.target)) {
+        e.target.select();
     }
 }, true);
 document.addEventListener("input", (e) => {
@@ -50,10 +52,18 @@ document.addEventListener("input", (e) => {
     }
 }, true);
 document.addEventListener("click", (e) => {
-    if (e.target instanceof Element && e.target.closest("button")) {
-        inFieldSincePress = false;
-        typedSincePress.clear();
-        oldAround.clear();
+    const button = e.target instanceof Element ? e.target.closest("button") : null;
+    if (!button) {
+        return;
+    }
+
+    inFieldSincePress = false;
+    typedSincePress.clear();
+    for (const field of document.querySelectorAll("input[data-saved-by-press]")) {
+        // In a form only its own submit button saves.
+        if (!field.form || (button.form === field.form && button.type === "submit")) {
+            savedIn.add(field);
+        }
     }
 }, true);
 
@@ -71,32 +81,23 @@ window.contactorFocusField = (field) => {
     }
 };
 
-// A password just saved leaves its field; what the person has typed there since they pressed the button stays (issue
-// #724). The server can't tell them apart: what they type is still on its way there. Its own copy follows by the event.
-// False when the field isn't there.
+// A password just saved leaves its field, unless the person has typed a new one since they pressed the button (issue
+// #724). The server can't tell: what they type is still on its way there. Its own copy is emptied by the event. False when
+// the field isn't there.
 window.contactorEmptySaved = (field) => {
     if (!field) {
         return false;
     }
 
-    let typed = "";
-    if (typedSincePress.has(field)) {
-        const [before, after] = oldAround.get(field) ?? ["", ""];
-        const old = before.length + after.length;
-        if (old === 0 || field.value.length < old || !field.value.startsWith(before) || !field.value.endsWith(after)) {
-            return true;
+    savedIn.delete(field);
+    if (!typedSincePress.has(field)) {
+        emptying = true;
+        try {
+            field.value = "";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+        } finally {
+            emptying = false;
         }
-
-        typed = field.value.slice(before.length, field.value.length - after.length);
-    }
-
-    oldAround.delete(field);
-    emptying = true;
-    try {
-        field.value = typed;
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-    } finally {
-        emptying = false;
     }
 
     return true;

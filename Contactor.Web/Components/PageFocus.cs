@@ -31,8 +31,8 @@ internal static class PageFocus
     }
 
     /// <summary>
-    /// After a password was saved: takes it out of its field, and leaves what the person has typed there since they
-    /// pressed the button (Issue #724). Emptying the field from here would take that too. False when the browser couldn't
+    /// After a password was saved: empties its field, marked <c>data-saved-by-press</c>, unless the person has typed a new
+    /// one since they pressed the button (Issue #724). Emptying the field from here would take that too. False when the browser couldn't
     /// or the field isn't there: the caller empties its own copy.
     /// </summary>
     public static async ValueTask<bool> EmptySavedAsync(this IJSRuntime js, ElementReference field)
