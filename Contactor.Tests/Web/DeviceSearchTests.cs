@@ -472,13 +472,14 @@ public sealed class DeviceSearchTests
         return new BoardAddressLimit(Options.Create(new BoardAddressOptions { OnlyHost = host, OnlyPorts = ports }));
     }
 
-    // Five ports in a row on 127.0.0.1, below the ones the system hands out: a Tasmota on the first and the last, and in
-    // between a visitor's simulator as the demo starts it, with its block's three ports: the VM201 and the two plugs.
+    // Five ports in a row on 127.0.0.1: a Tasmota on the first and the last, and in between a visitor's simulator as the
+    // demo starts it, with its block's three ports: the VM201 and the two plugs.
     private static async Task<(int First, TasmotaSimulator Before, TasmotaSimulator After, SimulatedBoards Boards)> DemoBlockAsync()
     {
         for (var attempt = 0; ; attempt++)
         {
-            // No other test's: the demo's ports end at 32767 (LoopbackPorts), and Linux's random ones at 60999.
+            // Above the demo's ports (LoopbackPorts), and above the ones Linux hands out. Windows and macOS hand these out
+            // too, so one can be taken: then another five are tried.
             var port = Random.Shared.Next(61000, 65000);
             var before = new TasmotaSimulator(TasmotaModels.OneRelay);
             var after = new TasmotaSimulator(TasmotaModels.OneRelay);

@@ -26,6 +26,7 @@ public sealed class TasmotaSimulatedBoardTests
         Assert.StartsWith("{\"Status\":{\"Module\":0,\"DeviceName\":\"Shed\",", status, StringComparison.Ordinal);
         Assert.Equal(status, Body(await GetAsync(device.Port, "/cm?cmnd=Status1")));
         Assert.Equal(status, Body(await GetAsync(device.Port, "/cm?cmnd=status2")));
+        Assert.Equal(status, Body(await GetAsync(device.Port, "/cm?cmnd=Status%20%3F")));
         Assert.Equal("{\"Command\":\"Error\",\"Input\":\"STATUS0\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Status0")));
         Assert.Equal("{\"Command\":\"Error\",\"Input\":\"STATUS 1\"}", Body(await GetAsync(device.Port, "/cm?cmnd=Status%201")));
     }

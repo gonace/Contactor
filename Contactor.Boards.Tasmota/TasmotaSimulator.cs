@@ -1011,7 +1011,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             case "STATUS" when index != 0 && data is "" or "?":
                 return (StatusJson(), "Status: the device's name", false);
             case "STATUS":
-                // Status0 and a value of 0 to 13 (all, or one part) aren't simulated.
+                // Status0 and Status with a value (all, or one part) aren't simulated.
                 return (CommandAnswer("Error", input), "Command error", true);
 
             case "POWER" when index >= 1 && index <= _model.Capabilities.RelayCount:

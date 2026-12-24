@@ -4,7 +4,7 @@ namespace Contactor.Boards;
 
 /// <summary>
 /// The connection of one HTTP request to a board, which <see cref="TcpBoardLine.ConnectAsync"/> gives the client's handler.
-/// Closed without any answer, it is aborted, so a command stuck in the network isn't delivered later (issue #711). With an
+/// Closed without any answer, it is aborted, so a command stuck in the network isn't sent on later (issue #711). With an
 /// answer the board has got the request, and it closes the normal way.
 /// </summary>
 internal sealed class TcpRequestStream : Stream
