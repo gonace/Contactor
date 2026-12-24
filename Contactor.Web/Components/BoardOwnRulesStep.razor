@@ -94,7 +94,7 @@
         return board is { State.IsConnected: true } && handler.ToAsk(board.BoardId).Count > 0;
     }
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
         return Js.FocusHeadingAsync(_heading);

@@ -353,7 +353,7 @@ internal sealed class PageRenderer : Renderer
         }
     }
 
-    // The browser's side of ElementReference.FocusAsync and HeadingFocus: notes which element, on the page's dispatcher.
+    // The browser's side of ElementReference.FocusAsync and PageFocus: notes which element, on the page's dispatcher.
     private sealed class FocusRecorder : IJSRuntime
     {
         public PageRenderer Page { get; set; } = null!;
@@ -361,7 +361,7 @@ internal sealed class PageRenderer : Renderer
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
             // Blazor's own, or phone.js's: a name the browser doesn't have would fail there.
-            if (identifier is not ("Blazor._internal.domWrapper.focus" or "contactorFocusHeading"))
+            if (identifier is not ("Blazor._internal.domWrapper.focus" or "contactorFocusHeading" or "contactorFocusLogin"))
             {
                 throw new InvalidOperationException($"The browser has no {identifier}.");
             }

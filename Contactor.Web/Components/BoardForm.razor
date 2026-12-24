@@ -12,6 +12,7 @@
 @inject BoardProblemText ProblemText
 @inject TimeProvider Time
 @inject AppLanguage Language
+@inject IJSRuntime Js
 
 @* One board's card: on Settings with one board ("Relay board"), and on a board's own page ("Board", with its name). *@
 <form class="card" @onsubmit="SaveAsync">
@@ -234,7 +235,7 @@
         if (_focusLogin)
         {
             _focusLogin = false;
-            await (Model is { PasswordOnly: false } ? _usernameField : _passwordField).FocusAsync();
+            await Js.FocusLoginAsync(Model is { PasswordOnly: false } ? _usernameField : _passwordField);
         }
     }
 

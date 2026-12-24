@@ -213,7 +213,7 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         return before.HasLogin && next.HasLogin && before.PasswordOnly == next.PasswordOnly && before.LoginRequired == next.LoginRequired;
     }
 
-    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="HeadingFocus"/>).</summary>
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
     public ValueTask FocusAsync()
     {
         return Js.FocusHeadingAsync(_heading);
@@ -258,7 +258,7 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         if (_focusLogin)
         {
             _focusLogin = false;
-            await (Model.PasswordOnly ? _password : _username).FocusAsync();
+            await Js.FocusLoginAsync(Model.PasswordOnly ? _password : _username);
         }
     }
 
