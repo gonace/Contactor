@@ -41,7 +41,7 @@ Dockerfile                  # The image: the app, cloudflared and Tailscale, for
 global.json                 # SDK version and test runner (Microsoft.Testing.Platform)
 Directory.Build.props       # Shared build settings
 Directory.Packages.props    # Central package management: every package version is here
-Contactor.Boards/           # What any relay board is to the app: IRelayBoard, IBoardConnection, IBoardTraffic, BoardModel, BoardPoller. No dependencies.
+Contactor.Boards/           # What any relay board is to the app: IRelayBoard, IBoardConnection, IBoardTraffic, BoardModel, BoardPoller, TcpBoardLine. No dependencies.
 Contactor.Boards.Advantech/ # The Advantech ADAM-6060, ADAM-6066 and ADAM-6260 (Modbus TCP): codec, client, simulator and their adapters (AdamBoard, AdamConnection, AdamTraffic). No web/EF. README.md: their protocol
 Contactor.Boards.Denkovi/   # The Denkovi smartDEN IP-16R-MT (Modbus TCP) and the DAEnetIP2 v2 kits (SNMPv1 over UDP): codecs, clients, simulators and their adapters (SmartDen*, DaenetIp2*: Board, Connection, Traffic). No web/EF. README.md: their protocols
 Contactor.Boards.Devantech/ # The Devantech ETH002-B, ETH008-B, ETH1610, ETH484-B and ETH8020-B: binary TCP commands, client, simulator and its adapters (DevantechBoard, DevantechConnection, DevantechTraffic). No web/EF. README.md: its protocol

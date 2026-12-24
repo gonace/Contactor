@@ -61,6 +61,7 @@ public sealed class Vm201Client
 
     // The current connection attempt (connect, session and the wait after it); SetEndpoint cancels it to move at once.
     private CancellationTokenSource? _attempt;
+    private readonly TcpBoardLine _line = new();
     private Session? _session;
     private int _running;
 
@@ -378,7 +379,7 @@ public sealed class Vm201Client
         var loggedIn = false;
         var refused = false;
         Session? session = null;
-        using var tcp = new TcpClient { NoDelay = true };
+        using var tcp = _line.Create();
 
         // Before the address: a SetEndpoint in between moves on from both, so nothing from this connection is kept.
         int logins;
@@ -427,7 +428,7 @@ public sealed class Vm201Client
             session = new Session();
             Volatile.Write(ref _session, session);
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var readLoop = ReadLoopAsync(reader, endpoint, sessionCts.Token);
+            var readLoop = ReadLoopAsync(reader, session, endpoint, sessionCts.Token);
             var writeLoop = WriteLoopAsync(stream, session, sessionCts.Token);
             var keepAliveLoop = KeepAliveLoopAsync(session, sessionCts.Token);
 
@@ -442,7 +443,13 @@ public sealed class Vm201Client
 
             if (cancellationToken.IsCancellationRequested)
             {
-                await SayGoodbyeAsync(stream).ConfigureAwait(false);
+                // Not while an ON may be stuck in the network: the goodbye's wait could let it through as the app stops, or
+                // after the board was removed (issue #706).
+                if (!session.HasUnshownOn)
+                {
+                    await SayGoodbyeAsync(tcp).ConfigureAwait(false);
+                }
+
                 Trace(Vm201TraceKind.ConnectionLost, detail: StoppedByApp);
             }
             else
@@ -494,6 +501,10 @@ public sealed class Vm201Client
         {
             session?.Close();
             Volatile.Write(ref _session, null);
+
+            // Nothing the board hasn't got is sent later: a command stuck in the network never switches a relay once the
+            // app has given up on the connection, or let the board go.
+            _line.End(tcp);
             SetDisconnected();
         }
 
@@ -539,7 +550,7 @@ public sealed class Vm201Client
     /// Reads until the board closes the session. Fails if nothing arrives within the idle timeout, which also catches
     /// a half-open connection where the socket never reports an error.
     /// </summary>
-    private async Task ReadLoopAsync(Vm201PacketReader reader, BoardEndpoint endpoint, CancellationToken cancellationToken)
+    private async Task ReadLoopAsync(Vm201PacketReader reader, Session session, BoardEndpoint endpoint, CancellationToken cancellationToken)
     {
         while (true)
         {
@@ -554,6 +565,11 @@ public sealed class Vm201Client
             {
                 case Vm201Command.Status:
                     ApplyStatus(packet, endpoint);
+                    if (packet.Data.Length == Vm201Command.StatusDataLength)
+                    {
+                        session.Shown(packet.Data.Span[0]);
+                    }
+
                     break;
                 case Vm201Command.Name:
                     // The board's channel names may contain firmware garbage; the app keeps its own names.
@@ -579,6 +595,8 @@ public sealed class Vm201Client
 
             try
             {
+                session.Sending(write.Packet);
+
                 // The Sent trace's handlers run inside this call, so before the caller's task completes.
                 await SendAsync(stream, write.Packet, cancellationToken).ConfigureAwait(false);
                 write.Completion?.TrySetResult();
@@ -798,12 +816,21 @@ public sealed class Vm201Client
         }
     }
 
-    private async Task SayGoodbyeAsync(Stream stream)
+    // Sends CMD_CLOSED and waits, for at most a second, until the board has closed its side: it has then got everything
+    // sent before, which the abort after this would throw away.
+    private async Task SayGoodbyeAsync(TcpClient tcp)
     {
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            var stream = tcp.GetStream();
             await SendAsync(stream, Vm201PacketCodec.Encode(Vm201Command.Closed), cts.Token).ConfigureAwait(false);
+            tcp.Client.Shutdown(SocketShutdown.Send);
+            var rest = new byte[256];
+            while (await stream.ReadAsync(rest, cts.Token).ConfigureAwait(false) > 0)
+            {
+                // What the board still had to say.
+            }
         }
 #pragma warning disable CA1031 // Best effort on shutdown; the socket is closed right after.
         catch (Exception)
@@ -865,8 +892,35 @@ public sealed class Vm201Client
 
     private sealed class Session
     {
+        // The relays sent an ON or a pulse that no status has shown on since.
+        private int _unshownOn;
+
         public Channel<PendingWrite> Commands { get; } = Channel.CreateBounded<PendingWrite>(
             new BoundedChannelOptions(CommandQueueCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+
+        public bool HasUnshownOn => Volatile.Read(ref _unshownOn) != 0;
+
+        /// <summary>Notes a command as it is sent. A packet's third byte is its command, and the fourth its relays.</summary>
+        public void Sending(byte[] packet)
+        {
+            switch (packet[2])
+            {
+                case Vm201Command.On or Vm201Command.Pulse:
+                    Interlocked.Or(ref _unshownOn, packet[3]);
+                    break;
+                case Vm201Command.Off:
+                    Interlocked.And(ref _unshownOn, ~packet[3]);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /// <summary>A status shows these relays on.</summary>
+        public void Shown(byte relaysOn)
+        {
+            Interlocked.And(ref _unshownOn, ~relaysOn);
+        }
 
         /// <summary>Stops new commands and fails every command that was not written.</summary>
         public void Close()

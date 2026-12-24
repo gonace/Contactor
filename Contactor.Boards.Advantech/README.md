@@ -179,6 +179,9 @@ sends one request at a time. Each request waits for its answer.
 - When the connection was open from before and turns out broken (the module may close a connection it finds idle), the
   client sends the request once more on a new connection. Reading or switching one relay has the same result when done
   twice.
+- The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
+  after the app gave up on it (issue #709). The next connection comes from the same local port, so a board that didn't
+  get the abort lets the old connection go.
 - A poll that a command cancels keeps the connection. The poll's answer can still come. The next request reads it and
   drops it by its transaction id ("Skipped a late answer nobody waited for"). When part of that answer was read
   already, or 8 answers are still to come, the client opens a new connection.
@@ -292,6 +295,9 @@ app polls every 2 s, so a host idle time longer than that never starts the WDT w
 - What the Access Control does to a request from an address it doesn't list: no answer, a closed connection or an
   exception answer.
 - How the module handles a poll every 2 s for days.
+- That it lets go of a connection the app aborted, also when the abort was lost in the network: pull the network cable for
+  30 s, press a relay's ON meanwhile, and put the cable back. The relay should stay off, and the app should connect
+  again within a minute (issue #709).
 
 On the ADAM-6260 too:
 

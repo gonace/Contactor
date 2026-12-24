@@ -39,6 +39,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
     private BoardEndpoint _endpoint;
 
     // The connection; only used under the poller's lock (a connect, a poll or a command), and by Dispose.
+    private readonly TcpBoardLine _line = new();
     private TcpClient? _tcp;
     private NetworkStream? _stream;
     private AdamStatus? _lastTraced;
@@ -485,7 +486,7 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
         Close();
         ThrowIfDisposed();
         var endpoint = Endpoint;
-        var tcp = new TcpClient { NoDelay = true };
+        var tcp = _line.Create();
         using var timeout = new CancellationTokenSource(RequestTimeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
@@ -562,12 +563,16 @@ public sealed class AdamClient : IPolledBoard<AdamStatus>, IDisposable, IAsyncDi
             isError: true);
     }
 
+    // Nothing the board hasn't got is sent later: a command the app gave up on never switches a relay afterwards.
     private void Close()
     {
         var tcp = Interlocked.Exchange(ref _tcp, null);
         _stream = null;
         _late.Clear();
-        tcp?.Dispose();
+        if (tcp is not null)
+        {
+            _line.End(tcp);
+        }
     }
 
     // The first status after a new connection always gets a toast.
