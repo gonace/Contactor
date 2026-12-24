@@ -63,11 +63,17 @@ h2 {
     gap: 6px;
 }
 
+/* Always one line, however long the address or the message is, so a message that comes or goes moves nothing. */
 .person-line {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
+    white-space: nowrap;
+}
+
+.person-line p {
+    flex: none;
 }
 
 .person label {
@@ -75,7 +81,8 @@ h2 {
     font-size: 14px;
     font-weight: 500;
     color: var(--muted);
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .person input {

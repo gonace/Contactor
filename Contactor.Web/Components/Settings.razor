@@ -67,7 +67,7 @@
                     <form class="person" @key="person.Email" @onsubmit="() => RenameAsync(person)">
                         <div class="field">
                             <div class="person-line">
-                                <label for="@($"name-{person.Index}")">@person.Email</label>
+                                <label for="@($"name-{person.Index}")" title="@person.Email">@person.Email</label>
                                 @if (person.Message is not null)
                                 {
                                     <p class="@(person.Saved ? "saved" : "error")" role="alert">@person.Message</p>
