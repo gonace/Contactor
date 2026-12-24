@@ -278,12 +278,9 @@ public sealed partial class OwnRulesPagesTests
         Assert.DoesNotContain("own-rules-card", await PageAsync(app, $"/board/{BoardId}"), StringComparison.Ordinal);
 
         board.SetConnected(true);
-        foreach (var path in new[] { $"/board/{BoardId}", "/settings" })
-        {
-            var card = RulesCard(await PageAsync(app, path));
-            Assert.Contains(CouldntRead, card, StringComparison.Ordinal);
-            Assert.DoesNotContain("<button", card, StringComparison.Ordinal);
-        }
+        var card = RulesCard(await PageAsync(app, $"/board/{BoardId}"));
+        Assert.Contains(CouldntRead, card, StringComparison.Ordinal);
+        Assert.DoesNotContain("<button", card, StringComparison.Ordinal);
 
         // Nothing is sent to the board, and nothing is noted.
         Assert.Equal(0, board.OwnRulesTurnOffs);

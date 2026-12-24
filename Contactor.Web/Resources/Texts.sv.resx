@@ -2858,6 +2858,9 @@
   <data name="Settings.Boards.Hint" xml:space="preserve">
     <value>Tryck på ett kort för att ändra dess namn, adress eller inloggning, eller för att ta bort det.</value>
   </data>
+  <data name="Settings.Boards.Hint.One" xml:space="preserve">
+    <value>Tryck på kortet för att ändra dess namn, adress eller inloggning, eller för att ta bort det.</value>
+  </data>
   <data name="Settings.Debugging" xml:space="preserve">
     <value>Debugging</value>
   </data>

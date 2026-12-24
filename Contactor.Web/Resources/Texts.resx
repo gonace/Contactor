@@ -3167,6 +3167,9 @@
   <data name="Settings.Boards.Hint" xml:space="preserve">
     <value>Tap a board to change its name, address or login, or to remove it.</value>
   </data>
+  <data name="Settings.Boards.Hint.One" xml:space="preserve">
+    <value>Tap the board to change its name, address or login, or to remove it.</value>
+  </data>
   <data name="Settings.Debugging" xml:space="preserve">
     <value>Debugging</value>
   </data>

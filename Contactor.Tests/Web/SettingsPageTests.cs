@@ -20,7 +20,7 @@ public sealed class SettingsPageTests
             });
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Matches("id=\"username\"[^>]*value=\"admin\"", html);
         Assert.Contains("At most 8 characters: letters a–z, digits and plain symbols.", html, StringComparison.Ordinal);
@@ -42,7 +42,7 @@ public sealed class SettingsPageTests
             });
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.Contains("Denkovi DAEnetIP2 v2 16-relay kit", html, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"username\"", html, StringComparison.Ordinal);
@@ -69,7 +69,7 @@ public sealed class SettingsPageTests
             });
         using var http = app.CreateClient();
 
-        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/settings", Cancel));
+        var html = WebUtility.HtmlDecode(await http.GetStringAsync("/board/1", Cancel));
 
         Assert.DoesNotContain("id=\"no-login\"", html, StringComparison.Ordinal);
         Assert.Contains("id=\"password\"", html, StringComparison.Ordinal);
