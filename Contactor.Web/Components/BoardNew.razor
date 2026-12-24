@@ -326,6 +326,13 @@
                 return;
             }
 
+            // Making it failed before its fields were loaded, e.g. as the password was moved: they are still the board's
+            // taken out, and would say that a password is saved (Issue #693).
+            if (_whereModel?.Id != model.Id)
+            {
+                await LoadStepsAsync(made, model);
+            }
+
             Move(StepWhere);
             return;
         }
@@ -348,16 +355,23 @@
             await Address.SaveLoginAsync(board.BoardId, saved.Username, saved.Password, none: false, _user.Email, CancellationToken.None);
         }
 
+        await LoadStepsAsync(board, model);
+        Move(StepWhere);
+    }
+
+    // The fields of the board just made, with what was typed for the one before it kept. All or nothing, so _whereModel
+    // says which board they are for.
+    private async Task LoadStepsAsync(LiveBoard board, BoardModel model)
+    {
         var fields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
         if (_whereModel is { } before)
         {
             BoardWhereStep.Keep(_whereFields, before, fields, model);
         }
 
+        _relays = await BoardRelaysStep.LoadAsync(Setup, board.BoardId, CancellationToken.None);
         _whereFields = fields;
         _whereModel = model;
-        _relays = await BoardRelaysStep.LoadAsync(Setup, board.BoardId, CancellationToken.None);
-        Move(StepWhere);
     }
 
     private async Task GoOnWithoutConnectionAsync()

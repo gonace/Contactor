@@ -22,7 +22,7 @@ public sealed class BoardProblemText
 
 #pragma warning disable CA1720 // "Long" and "Short" are how long the text is, not types.
 
-    /// <summary>e.g. "The board at this address is an ETH484-B, not an ETH008-B." or "The password is wrong."</summary>
+    /// <summary>e.g. "The board at this address is a different model: ETH484-B, not ETH008-B." or "The password is wrong."</summary>
     public string Long(ConnectionProblem problem)
     {
         ArgumentNullException.ThrowIfNull(problem);
@@ -59,7 +59,7 @@ public sealed class BoardProblemText
 #pragma warning restore CA1720
 
     /// <summary>
-    /// Where a model can't be changed (Settings): "Add it again as an ETH484-B with 'Add a board', then remove this
+    /// Where a model can't be changed (Settings): "Add it again as ETH484-B with 'Add a board', then remove this
     /// one.", or for another number of relays "Add it again with 'Add a board' and choose the one with 4 relays, then
     /// remove this one."; null unless another model the app knows is at the address.
     /// </summary>
