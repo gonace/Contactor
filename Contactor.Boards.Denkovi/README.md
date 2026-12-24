@@ -161,7 +161,7 @@ checks the simulator's answers to tables 10.21 and 10.27. The app's own frame to
   client sends the request once more on a new connection. Reading the relays, switching one or starting its pulse has the
   same result when done twice.
 - The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
-  after the app gave up on it (issue #709). The next connection comes from the same local port, so a board that didn't
+  after the app gave up on it (issue #709). The next connection first tries the same local port, so a board that didn't
   get the abort lets the old connection go.
 - A poll that a command cancels keeps the connection, because the board may refuse a new one while it holds the old one.
   The poll's answer can still come. The next request reads it and drops it by its transaction id ("Skipped a late answer

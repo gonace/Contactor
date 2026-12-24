@@ -108,7 +108,7 @@ Frames from the wiki, unit 1:
   relays, the inputs or the modes, switching one relay, starting its pulse again, and setting one relay's mode to
   normal.
 - The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
-  after the app gave up on it (issue #709). The next connection comes from the same local port, so a board that didn't
+  after the app gave up on it (issue #709). The next connection first tries the same local port, so a board that didn't
   get the abort lets the old connection go.
 - Bytes that wait before a request were not asked for. The client drops them and shows them on the Debug screen.
 - `BoardPoller` does the polls, the reconnects and the count of failures, as for the VM204 and the VM208.

@@ -65,7 +65,9 @@ public sealed class GivenUpConnectionTests
         await using var simulator = new Vm201Simulator();
         simulator.Start();
         await using var line = new Line(simulator.Port);
-        var client = Vm201(line.Port, TimeProvider.System);
+
+        // The clock stands still, so the goodbye waits for the board and not for its second to pass.
+        var client = Vm201(line.Port, new ManualTimeProvider());
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
         var run = client.RunAsync(stop.Token);
         await Wait.UntilAsync(() => client.State.IsConnected);
@@ -75,7 +77,7 @@ public sealed class GivenUpConnectionTests
         await run;
 
         await Wait.UntilAsync(() => line.Ended);
-        Assert.False(line.Reset);
+        Assert.True(line.BoardClosedFirst);
         Assert.Contains(simulator.ReceivedCommands, c => c.Command == Vm201Command.Off);
     }
 
@@ -126,7 +128,7 @@ public sealed class GivenUpConnectionTests
 
         Assert.True(samePort);
 
-        line = new TcpBoardLine();
+        // From the port of the connection given up last, or from a new one.
         var first = await ConnectAsync();
         first.Board.Dispose();
         await Wait.UntilAsync(() => first.App.Client.Poll(0, SelectMode.SelectRead));
@@ -230,6 +232,7 @@ public sealed class GivenUpConnectionTests
         private readonly CancellationTokenSource _stopping = new();
         private readonly Task _run;
         private NetworkStream? _board;
+        private volatile bool _boardClosed;
         private volatile bool _stalled;
         private volatile bool _ended;
         private volatile bool _reset;
@@ -245,6 +248,9 @@ public sealed class GivenUpConnectionTests
 
         /// <summary>What came from the app after <see cref="Stall"/> and wasn't passed on, in hexadecimal.</summary>
         public string Held { get; private set; } = "";
+
+        /// <summary>Whether the board had closed the connection when the app ended it.</summary>
+        public bool BoardClosedFirst { get; private set; }
 
         public bool Ended => _ended;
 
@@ -283,6 +289,7 @@ public sealed class GivenUpConnectionTests
                     _reset = true;
                 }
 
+                BoardClosedFirst = _boardClosed;
                 _ended = true;
                 board.Client.Shutdown(SocketShutdown.Send);
                 await back;
@@ -309,6 +316,7 @@ public sealed class GivenUpConnectionTests
                 }
             }
 
+            _boardClosed |= from == _board;
             if (!_stalled)
             {
                 to.Socket.Shutdown(SocketShutdown.Send);

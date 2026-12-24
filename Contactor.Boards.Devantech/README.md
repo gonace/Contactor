@@ -216,7 +216,7 @@ Then:
   Each command the client sends has the same result when done twice: 0x10, 0x7A, 0x24, 0x25, 0x32 and 0x34 read, 0x20 and 0x21
   switch one relay or start its pulse again, and 0x79 unlocks.
 - The client ends its connection with an abort (`TcpBoardLine`), so a command stuck in the network never reaches the board
-  after the app gave up on it (issue #709). The next connection comes from the same local port, so a board that didn't
+  after the app gave up on it (issue #709). The next connection first tries the same local port, so a board that didn't
   get the abort lets the old connection go.
 - Bytes that wait before a command were not asked for. The client drops them and shows them on the Debug screen.
 - `BoardPoller` does the polls, the reconnects and the count of failures, as for the VM204, the VM208 and the

@@ -444,7 +444,8 @@ public sealed class Vm201Client
             if (cancellationToken.IsCancellationRequested)
             {
                 // Not while an ON may be stuck in the network: the goodbye's wait could let it through as the app stops, or
-                // after the board was removed (issue #706).
+                // after the board was removed (issue #706). An OFF stuck behind it is thrown away too: the board takes them in
+                // order, so it can't get the OFF without the ON.
                 if (!session.HasUnshownOn)
                 {
                     await SayGoodbyeAsync(tcp).ConfigureAwait(false);
@@ -822,10 +823,9 @@ public sealed class Vm201Client
     {
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1), _timeProvider);
             var stream = tcp.GetStream();
             await SendAsync(stream, Vm201PacketCodec.Encode(Vm201Command.Closed), cts.Token).ConfigureAwait(false);
-            tcp.Client.Shutdown(SocketShutdown.Send);
             var rest = new byte[256];
             while (await stream.ReadAsync(rest, cts.Token).ConfigureAwait(false) > 0)
             {

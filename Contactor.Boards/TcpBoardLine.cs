@@ -67,12 +67,21 @@ public sealed class TcpBoardLine
     {
         try
         {
-            // Readable with nothing to read: the board closed it, so it knows. Its side may then keep the port for a while.
-            if (socket.Connected && !(socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0) && socket.LocalEndPoint is IPEndPoint local)
+            if (!socket.Connected || socket.LocalEndPoint is not IPEndPoint local)
             {
-                Volatile.Write(ref _port, local.Port);
-                Volatile.Write(ref _tries, 0);
+                return;
             }
+
+            // Readable with nothing to read: the board closed it, so it knows. Its side may then keep the port for a while,
+            // so that port isn't used again. An older one is kept: a board that holds that connection closes others at once.
+            if (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0)
+            {
+                Interlocked.CompareExchange(ref _port, 0, local.Port);
+                return;
+            }
+
+            Volatile.Write(ref _port, local.Port);
+            Volatile.Write(ref _tries, 0);
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
         {
