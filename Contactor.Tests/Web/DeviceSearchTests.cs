@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Contactor.Boards;
+using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
@@ -15,8 +16,8 @@ using Microsoft.Extensions.Options;
 namespace Contactor.Tests.Web;
 
 /// <summary>
-/// "Find devices on the network" (<see cref="DeviceSearch"/>) against the Tasmota, Shelly and VM208 simulators and against web
-/// servers of another kind, each at an address of the network searched that the test points at 127.0.0.1. Every request's
+/// "Find devices on the network" (<see cref="DeviceSearch"/>) against the Tasmota, Shelly, VM208 and Devantech simulators and
+/// against servers of another kind, each at an address of the network searched that the test points at 127.0.0.1. Every request's
 /// timeout is on a <see cref="ManualTimeProvider"/>: an address that never answers only times out when the test moves
 /// the clock.
 /// </summary>
@@ -259,6 +260,61 @@ public sealed class DeviceSearchTests
         Assert.Equal(["?", ShellyApi.GetDeviceInfo, ShellyApi.GetStatus, ShellyApi.SysGetConfig], shelly.Received);
     }
 
+    // A Devantech board among a Tasmota and a web server of another kind, one locked with a password: each found on its
+    // command port as its model, the locked one as needing a password, with only 0x10 and 0x7A sent. The Devantech
+    // boards have no web server here (their addresses' port 80 closes at once), and are found all the same.
+    [Fact]
+    public async Task Should_FindDevantechBoards_OnTheirCommandPort_AmongOtherDevices()
+    {
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay);
+        tasmota.Start();
+        await using var board = new DevantechSimulator(DevantechModels.Eth008);
+        board.Start();
+        await using var locked = new DevantechSimulator(DevantechModels.Eth8020, "apple", NullLogger.Instance);
+        locked.Start();
+        await using var other = FakeServer.Start(HttpStatusCode.OK, "{\"Status\":{\"Power\":1}}"u8.ToArray());
+        using var search = NewSearch(out _);
+
+        var (found, _) = await SearchAsync(search, [At(10, tasmota.Port), At(11, ClosingPort.Port, board.Port), At(12, ClosingPort.Port, locked.Port), At(13, other.Port)]);
+
+        Assert.Equal([DeviceMake.Tasmota, DeviceMake.Devantech, DeviceMake.Devantech], found.Select(d => d.Make).Order());
+        var devantech = found.Where(d => d.Make == DeviceMake.Devantech).OrderBy(d => d.Where.Address.GetAddressBytes()[3]).ToList();
+        Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, DevantechModels.Eth008), devantech[0].Probe);
+        Assert.Equal(new BoardEndpoint("127.0.0.1", board.Port), devantech[0].Endpoint);
+        Assert.Equal(DeviceProbe.Password(given: false), devantech[1].Probe);
+        Assert.True(devantech[1].NeedsPassword);
+        Assert.Equal(new BoardEndpoint("127.0.0.1", locked.Port), devantech[1].Endpoint);
+        Assert.Equal(["10", "7A"], board.ReceivedRequests);
+        Assert.Equal(["10", "7A"], locked.ReceivedRequests);
+        Assert.Equal((0UL, 0UL), (board.Relays, locked.Relays));
+        Assert.Equal([TasmotaApi.StatusCommand, TasmotaApi.State], tasmota.Received);
+        Assert.Equal(new BoardEndpoint("127.0.0.1", tasmota.Port), found.Single(d => d.Make == DeviceMake.Tasmota).Endpoint);
+    }
+
+    // The command port is asked at the same time as the web server, and the first to find a device stops the other: a
+    // Devantech board is found while its web server still hasn't answered, and a Tasmota while its command port still
+    // hasn't, both before any timeout on the clock.
+    [Fact]
+    public async Task Should_AskTheCommandPort_AtTheSameTimeAsTheWebServer()
+    {
+        await using var silentWeb = new TasmotaSimulator(TasmotaModels.OneRelay) { NoAnswer = true };
+        silentWeb.Start();
+        await using var board = new DevantechSimulator(DevantechModels.Eth002);
+        board.Start();
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        tasmota.Start();
+        await using var silentBoard = new DevantechSimulator(DevantechModels.Eth008) { NoAnswer = true };
+        silentBoard.Start();
+        using var search = NewSearch(out var time);
+
+        var (found, _) = await SearchAsync(search, [At(10, silentWeb.Port, board.Port), At(11, tasmota.Port, silentBoard.Port)]);
+
+        Assert.Equal(
+            [(DeviceMake.Devantech, (BoardModel?)DevantechModels.Eth002), (DeviceMake.Tasmota, TasmotaModels.TwoRelays)],
+            found.OrderBy(d => d.Where.Address.GetAddressBytes()[3]).Select(d => (d.Make, d.Probe.Model)));
+        Assert.Equal(0, time.PendingTimers);
+    }
+
     // The VM208's probe alone sends nothing but its one GET, and doesn't take a Tasmota or a Shelly for a VM208.
     [Fact]
     public async Task Should_AskAVm208_WithItsStatusOnly_AndNotTakeAnotherDeviceForOne()
@@ -358,6 +414,7 @@ public sealed class DeviceSearchTests
         Assert.Equal(252, addresses.Count);
         Assert.Equal("192.168.1.1", addresses[0].Address.ToString());
         Assert.Equal(new BoardEndpoint("192.168.1.254", 80), addresses[^1].Endpoint);
+        Assert.Equal(new BoardEndpoint("192.168.1.254", DevantechApi.DefaultPort), addresses[^1].Tcp);
         Assert.DoesNotContain(addresses, a => a.Address.ToString() is "192.168.1.50" or "192.168.1.7" or "192.168.1.0" or "192.168.1.255");
         Assert.Equal(32, DeviceSearch.MaxAtOnce);
     }
@@ -375,6 +432,7 @@ public sealed class DeviceSearchTests
         Assert.Equal([.. Enumerable.Range(10001, 20).Where(p => p != 10005)], addresses.Select(a => a.Endpoint.Port));
         Assert.All(addresses, a => Assert.Equal(("127.0.0.1", IPAddress.Loopback), (a.Endpoint.Host, a.Address)));
         Assert.All(addresses, a => Assert.True(limit.Allows(a.Endpoint)));
+        Assert.All(addresses, a => Assert.Equal(a.Endpoint, a.Tcp));
     }
 
     [Fact]
@@ -600,10 +658,16 @@ public sealed class DeviceSearchTests
         return new DeviceSearch(time, NullLogger<DeviceSearch>.Instance);
     }
 
-    // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1.
+    // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1, with no Devantech board on its command port.
     private static SearchAddress At(int host, int port)
     {
-        return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port));
+        return At(host, port, ClosingPort.Port);
+    }
+
+    // The same, with what answers on its Devantech command port.
+    private static SearchAddress At(int host, int port, int tcpPort)
+    {
+        return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port), new BoardEndpoint("127.0.0.1", tcpPort));
     }
 
     private static async Task<(List<FoundDevice> Found, List<SearchUpdate> Updates)> SearchAsync(DeviceSearch search, IReadOnlyList<SearchAddress> addresses)

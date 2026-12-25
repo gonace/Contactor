@@ -255,6 +255,45 @@ relay or an input comes as `StateChanged`, with the new analog values in it.
 `Contactor.Web` registers them. `DevantechTraceText` puts each command in plain words. The polls and the answers that
 change nothing are routine.
 
+## Finding it on the network
+
+"Find devices on the network" (Issue #738) finds all five models. `DevantechProbe` asks each address on port 17494, at
+the same time as the web server questions for the other makes, so the search takes no longer. A board needs no web
+server that answers for this.
+
+1. It opens one TCP connection, with the search's time limit (3 s) on the app's `TimeProvider` for the whole exchange.
+2. It sends `10`. The board answers 3 bytes, and the module id names the model (`DevantechModels.ModelFor`). The
+   original ETH002, ETH008, ETH484 and ETH8020 have the same module ids, so they are found as the -B models.
+3. It sends `7A`. `FF` (no password) or `01` to `1E` (unlocked) is a board found. `00` (locked) is a board that needs
+   a password.
+4. In the search, that is all: no password is sent. When a person adds a locked board and types its password, the same
+   reads go once more, then `79` and the password: `01` is the board found, `02` a wrong password.
+5. It closes the connection.
+
+It reads each answer to its length only. Any other answer is no Devantech board the app can add:
+
+- No connection, or no answer to `10` in time: no answer.
+- The connection closes first, or more bytes come than the answer's length.
+- A module id of a board the app doesn't support (such as the ETH-RLY16) or doesn't know.
+- A `7A` answer from `1F` to `FE`, or a `79` answer that isn't `01` or `02`.
+
+A password with a character the app doesn't send (see "Password") is never sent: it can't be the board's. Nothing
+switches a relay or changes a setting. The search never needs the password to read the model: the board needs the
+password only "to change any outputs via TCP/IP commands". A board found is added at its address, on port 17494, with
+the password typed as its login. Its name is the model's name, as the board has no name of its own in these answers.
+
+Sources, the same Devantech manuals as above (11 February 2026):
+
+- `10`: *ETH1610 Technical Documentation* p. 17, *ETH484-B* p. 18, *ETH8020-B* p. 17, "TCP access and commands".
+- `7A` and `79`: *ETH1610* p. 18, *ETH484-B* p. 19, *ETH8020-B* p. 18. "0 - password protection is enabled and
+  password entry is required before changes can be made", "1-30 - seconds until TCP/IP password protection is
+  re-enabled", "255 - TCP/IP password is not enabled". `79`: "board will return 1 for success or 2 for failure".
+- The password locks only changes: *ETH1610* p. 9 ("Configuration", "TCP/IP Password": "the input password will be
+  required to change any outputs via TCP/IP commands") and p. 18 ("TCP/IP Password": "a password will be required to be
+  entered before relay states can be changed").
+
+The simulator answers `10`, `7A` and `79` in this format (see "The simulator").
+
 ## Settings
 
 The `Devantech` section applies to all five models:
@@ -322,6 +361,8 @@ When `Host` is empty, the setup guide asks for the address.
   don't, the app shows "no reading" while the board is locked.
 - How long a poll takes on the ETH8020-B with its 10 requests.
 - How many TCP clients the board accepts. The documents say five.
+- That the board answers `10` and `7A` while it is locked, before the password, as the manuals imply. The search relies
+  on it.
 - That the board never sends data that the app did not ask for.
 - How the board handles a poll every 2 s for days, and if it closes a connection that is idle, and after how long.
 - That it lets go of a connection the app aborted, also when the abort was lost in the network: pull the network cable for

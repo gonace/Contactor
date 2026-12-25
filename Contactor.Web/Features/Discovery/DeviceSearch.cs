@@ -28,7 +28,7 @@ public enum DeviceMake
 /// </summary>
 public sealed record SearchAddress(IPAddress Address, BoardEndpoint Endpoint, BoardEndpoint Tcp)
 {
-    /// <summary>The device's web server, port 80 for every make (<c>WEB_PORT</c>; Shelly's "RPC Channels"; the VM208's <c>AsyncWebServer server(80)</c>).</summary>
+    /// <summary>The device's web server, port 80 for every make asked there (<c>WEB_PORT</c>; Shelly's "RPC Channels"; the VM208's <c>AsyncWebServer server(80)</c>).</summary>
     public const int Port = 80;
 
     /// <summary>
