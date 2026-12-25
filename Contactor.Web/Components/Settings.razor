@@ -7,6 +7,8 @@
 @using Contactor.Web.Features.Identity
 @using Contactor.Web.Features.Languages
 @using Contactor.Web.Features.Relays
+@using Microsoft.Data.Sqlite
+@using Microsoft.EntityFrameworkCore
 @inject RelayChanges Changes
 @inject UsersHandler Users
 @inject BackupService Backup
@@ -17,6 +19,7 @@
 @inject AppLanguage Language
 @inject RelayStatusText RelayStatus
 @inject BoardProblemText ProblemText
+@inject ILogger<Settings> Log
 
 <PageTitle>@(Texts["Common.PageTitle", Texts["Common.Screen.Settings"]])</PageTitle>
 
@@ -74,7 +77,8 @@
                                 }
                             </div>
                             <input id="@($"name-{person.Index}")" type="text" maxlength="@Contactor.Web.Persistence.User.DisplayNameMaxLength"
-                                   autocomplete="off" @bind="person.Name" @bind:after="() => RenameAsync(person)" />
+                                   autocomplete="off" @bind="person.Name" @bind:event="oninput" @bind:after="() => Edited(person)"
+                                   @onblur="() => RenameAsync(person)" />
                         </div>
                     </form>
                 }
@@ -220,36 +224,65 @@
         _people = [.. users.Select((u, i) => new Person(i, u.Email, u.DisplayName))];
     }
 
-    // Each person's own save, never waiting for another's or for a backup: nothing on the screen would say that a name
-    // was skipped. A name changed again while it is saved is saved after it, so the last one stays.
+    // What was said about the name before is no longer about this one.
+    private static void Edited(Person person)
+    {
+        person.Edited = true;
+        person.Message = null;
+    }
+
+    // The field was left, or Enter pressed. Each person's own save, never waiting for another's or for a backup: nothing
+    // on the screen would say that a name was skipped. A field left again while its name is saved is saved after it, so
+    // the last name stays. A name that couldn't be saved is tried again the next time the field is left.
     private async Task RenameAsync(Person person)
     {
+        if (!person.Edited)
+        {
+            return;
+        }
+
         if (person.Saving)
         {
+            person.SaveAgain = true;
             return;
         }
 
         person.Saving = true;
         try
         {
-            string name;
             string? error;
             do
             {
-                name = person.Name;
-                error = await Users.RenameAsync(person.Email, name, CancellationToken.None);
+                (person.SaveAgain, person.Edited) = (false, false);
+                error = await TryRenameAsync(person.Email, person.Name);
             }
-            while (person.Name != name);
+            while (person.SaveAgain);
 
-            (person.Message, person.Saved) = error is null ? (Texts["Common.Saved"].Value, true) : (error, false);
-            if (error is null)
+            // Typed in again since: the message would be about the name before. The field itself is never written to, so
+            // what is typed stays.
+            if (!person.Edited)
             {
-                person.Name = name.Trim();
+                (person.Message, person.Saved) = error is null ? (Texts["Common.Saved"].Value, true) : (error, false);
+                person.Edited = error is not null;
             }
         }
         finally
         {
             person.Saving = false;
+        }
+    }
+
+    private async Task<string?> TryRenameAsync(string email, string name)
+    {
+        try
+        {
+            return await Users.RenameAsync(email, name, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+        {
+            // Left to the page's connection, it would end it: the name stays as it was, with a word about it.
+            Log.LogError(ex, "A person's name couldn't be saved");
+            return Texts["Settings.People.NotSaved"];
         }
     }
 
@@ -267,7 +300,7 @@
             _latest = await Backup.LatestAsync(CancellationToken.None);
             (_backupMessage, _backupSaved) = (Texts["Settings.Backups.Made"].Value, true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
         {
             (_backupMessage, _backupSaved) = (Texts["Settings.Backups.Failed"].Value, false);
         }
@@ -349,6 +382,12 @@
 
         public bool Saved { get; set; }
 
+        // Typed in since the last save that worked.
+        public bool Edited { get; set; }
+
         public bool Saving { get; set; }
+
+        // The field was left again during a save.
+        public bool SaveAgain { get; set; }
     }
 }

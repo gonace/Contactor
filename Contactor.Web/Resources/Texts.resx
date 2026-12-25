@@ -3216,6 +3216,9 @@
   <data name="Settings.People.NameTooLong" xml:space="preserve">
     <value>The name can be at most {0} characters.</value>
   </data>
+  <data name="Settings.People.NotSaved" xml:space="preserve">
+    <value>Couldn't save. Try again.</value>
+  </data>
   <data name="Settings.Relays_One" xml:space="preserve">
     <value>{0} relay</value>
   </data>

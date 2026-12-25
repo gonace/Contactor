@@ -120,16 +120,49 @@ public sealed class SettingsHandlersTests
         var users = app.Services.GetRequiredService<UsersHandler>();
         using var page = await PageRenderer.StartAsync<Settings>(app.Services, John, "John");
 
-        await page.TypeAsync(PageRenderer.With("id", "name-0"), " John E. ");
+        var name = PageRenderer.With("id", "name-0");
+        await page.TypeAsync(name, " John E. ");
+        await page.LeaveAsync(name);
 
         Assert.Equal([new UserView(John, "John E.")], await users.ListAsync(Cancel));
         Assert.Contains("Saved.", await page.TextAsync(), StringComparison.Ordinal);
 
-        await page.TypeAsync(PageRenderer.With("id", "name-0"), "");
+        await page.TypeAsync(name, "");
+        Assert.DoesNotContain("Saved.", await page.TextAsync(), StringComparison.Ordinal);
+        await page.LeaveAsync(name);
 
         Assert.Equal([new UserView(John, "John E.")], await users.ListAsync(Cancel));
         Assert.Contains("Enter a name.", await page.TextAsync(), StringComparison.Ordinal);
         Assert.Empty(page.Errors);
+    }
+
+    // Issue #731: the database can't take the name. The page says so and stays, and leaving the field again saves it.
+    [Fact]
+    public async Task Should_SayThatANameWasntSaved_AndSaveItTheNextTime()
+    {
+        await using var app = CreateApp();
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/", Cancel);
+        }
+
+        var users = app.Services.GetRequiredService<UsersHandler>();
+        using var page = await PageRenderer.StartAsync<Settings>(app.Services, John, "John");
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"User\" RENAME TO UserGone", Cancel);
+        var name = PageRenderer.With("id", "name-0");
+        await page.TypeAsync(name, "Johnny");
+
+        await page.LeaveAsync(name);
+
+        Assert.Contains("Couldn't save. Try again.", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(page.Errors);
+
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE UserGone RENAME TO \"User\"", Cancel);
+        await page.LeaveAsync(name);
+
+        Assert.Equal([new UserView(John, "Johnny")], await users.ListAsync(Cancel));
+        Assert.Contains("Saved.", await page.TextAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
