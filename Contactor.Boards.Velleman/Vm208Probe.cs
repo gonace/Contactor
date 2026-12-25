@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 
 namespace Contactor.Boards.Velleman;
 
@@ -51,7 +52,7 @@ public static class Vm208Probe
         {
             return DeviceProbe.NoAnswer;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or UriFormatException or InvalidOperationException)
         {
             return DeviceProbe.NoAnswer;
         }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 
 namespace Contactor.Boards.Shelly;
 
@@ -193,7 +194,7 @@ public static class ShellyProbe
         {
             return null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or UriFormatException or InvalidOperationException)
         {
             return null;
         }

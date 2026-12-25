@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 
 namespace Contactor.Boards.Tasmota;
 
@@ -110,7 +111,7 @@ public static class TasmotaProbe
         {
             return null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or UriFormatException or InvalidOperationException)
         {
             return null;
         }
