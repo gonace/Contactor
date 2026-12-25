@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net;
 using Contactor.Boards;
+using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
@@ -15,24 +17,43 @@ public enum DeviceMake
 
     /// <summary>The Velleman VM208, which takes no login.</summary>
     Vm208,
+
+    /// <summary>A Devantech ETH relay board, asked on its binary command port rather than its web server.</summary>
+    Devantech,
 }
 
-/// <summary>One address a search asks, and where its device's web server is: the address itself, on port 80.</summary>
-public sealed record SearchAddress(IPAddress Address, BoardEndpoint Endpoint)
+/// <summary>
+/// One address a search asks: where its device's web server is (<see cref="Endpoint"/>, the address on port 80), and
+/// where a Devantech board takes its binary commands (<see cref="Tcp"/>, the address on port 17494).
+/// </summary>
+public sealed record SearchAddress(IPAddress Address, BoardEndpoint Endpoint, BoardEndpoint Tcp)
 {
     /// <summary>The device's web server, port 80 for every make (<c>WEB_PORT</c>; Shelly's "RPC Channels"; the VM208's <c>AsyncWebServer server(80)</c>).</summary>
     public const int Port = 80;
 
+    /// <summary>
+    /// One place for both: where the app may only use some ports of one host (the public demo), each port is asked as
+    /// a web server and as a Devantech board.
+    /// </summary>
+    public SearchAddress(IPAddress address, BoardEndpoint endpoint)
+        : this(address, endpoint, endpoint)
+    {
+    }
+
     public static SearchAddress At(IPAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        return new SearchAddress(address, new BoardEndpoint(address.ToString(), Port));
+        var host = address.ToString();
+        return new SearchAddress(address, new BoardEndpoint(host, Port), new BoardEndpoint(host, DevantechApi.DefaultPort));
     }
 }
 
 /// <summary>A device a search found: where, which make, and what its probe read.</summary>
 public sealed record FoundDevice(SearchAddress Where, DeviceMake Make, DeviceProbe Probe)
 {
+    /// <summary>Where the device is saved and asked again: a Devantech board's command port, any other's web server.</summary>
+    public BoardEndpoint Endpoint => Make == DeviceMake.Devantech ? Where.Tcp : Where.Endpoint;
+
     /// <summary>Whether the device asks for a password, which the person types when adding it.</summary>
     public bool NeedsPassword => Probe.Outcome is DeviceProbeOutcome.PasswordNeeded or DeviceProbeOutcome.PasswordRefused;
 }
@@ -41,12 +62,14 @@ public sealed record FoundDevice(SearchAddress Where, DeviceMake Make, DevicePro
 public sealed record SearchUpdate(int Asked, int Total, FoundDevice? Found);
 
 /// <summary>
-/// "Find devices on the network": asks each address of one /24 whether a Tasmota, a Shelly Gen2+ device or a Velleman
-/// VM208 answers (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>, <see cref="Vm208Probe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for
-/// every search together (it is one for the app), each request timing out after <see cref="RequestTimeout"/> on the
-/// app's <see cref="TimeProvider"/>. Only reads, never a password, never anything that switches a relay or changes a
-/// setting. Asks Tasmota first; Shelly, then the VM208, only when something answered that isn't Tasmota, as an address
-/// where nothing answers has no web server at all.
+/// "Find devices on the network": asks each address of one /24 whether a Tasmota, a Shelly Gen2+ device, a Velleman
+/// VM208 or a Devantech board answers (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>, <see cref="Vm208Probe"/>,
+/// <see cref="DevantechProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for every search together (it is
+/// one for the app), each request timing out after <see cref="RequestTimeout"/> on the app's
+/// <see cref="TimeProvider"/>. Only reads, never a password, never anything that switches a relay or changes a setting.
+/// On the web server, asks Tasmota first; Shelly, then the VM208, only when something answered that isn't Tasmota, as
+/// an address where nothing answers has no web server at all. At the same time it asks the address as a Devantech board
+/// on its command port, which may answer where no web server does, so an address takes no longer than before.
 /// </summary>
 public sealed partial class DeviceSearch : IDisposable
 {
@@ -276,12 +299,48 @@ public sealed partial class DeviceSearch : IDisposable
     }
 
     /// <summary>
-    /// Asks one address for a device of any make, in the order of <see cref="DeviceMake"/>; null when there is none. With a <paramref name="password"/>, a
-    /// device that asks for one is read with it (when a person adds it).
+    /// Asks one address for a device of any make: on its web server in the order of <see cref="DeviceMake"/>, and at the
+    /// same time as a Devantech board on its command port. The first that finds a device stops the other, which could
+    /// only find nothing there (in the public demo both go to the same port). Null when there is none. With a
+    /// <paramref name="password"/>, a device that asks for one is read with it (when a person adds it).
     /// </summary>
     public async Task<FoundDevice?> AskAsync(HttpClient http, SearchAddress address, string password, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(address);
+        using var other = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var web = FirstAsync(token => AskWebAsync(http, address, password, token), other, cancellationToken);
+        var devantech = FirstAsync(
+            async token => Device(address, DeviceMake.Devantech, await DevantechProbe.AskAsync(address.Tcp, password, _timeProvider, RequestTimeout, token).ConfigureAwait(false)),
+            other,
+            cancellationToken);
+        await Task.WhenAll(web, devantech).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return web.Result ?? devantech.Result;
+    }
+
+    // One of the two ways an address is asked: when it finds a device, the other is stopped; stopped by the other, it
+    // found nothing. Throws OperationCanceledException only when the search is.
+    private static async Task<FoundDevice?> FirstAsync(Func<CancellationToken, Task<FoundDevice?>> ask, CancellationTokenSource other, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await ask(other.Token).ConfigureAwait(false) is not { } found)
+            {
+                return null;
+            }
+
+            await other.CancelAsync().ConfigureAwait(false);
+            return found;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && other.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    // The web server: Tasmota, then Shelly and the VM208 only when something answered.
+    private async Task<FoundDevice?> AskWebAsync(HttpClient http, SearchAddress address, string password, CancellationToken cancellationToken)
+    {
         var tasmota = await TasmotaProbe.AskAsync(http, address.Endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
         if (Device(address, DeviceMake.Tasmota, tasmota) is { } device)
         {
@@ -308,14 +367,16 @@ public sealed partial class DeviceSearch : IDisposable
     {
         ArgumentNullException.ThrowIfNull(device);
         using var http = DeviceProbe.NewHttpClient();
-        var endpoint = device.Where.Endpoint;
+        var endpoint = device.Endpoint;
         return device.Make switch
         {
             DeviceMake.Tasmota => await TasmotaProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
             DeviceMake.Shelly => await ShellyProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
 
             // It takes no login: the password is never sent.
-            _ => await Vm208Probe.AskAsync(http, endpoint, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+            DeviceMake.Vm208 => await Vm208Probe.AskAsync(http, endpoint, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+            DeviceMake.Devantech => await DevantechProbe.AskAsync(endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+            _ => throw new UnreachableException($"No probe for {device.Make}."),
         };
     }
 

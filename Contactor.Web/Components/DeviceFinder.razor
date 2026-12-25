@@ -1,6 +1,8 @@
 @implements IDisposable
+@using System.Diagnostics
 @using System.Net
 @using Contactor.Boards
+@using Contactor.Boards.Devantech
 @using Contactor.Boards.Shelly
 @using Contactor.Boards.Tasmota
 @using Contactor.Boards.Velleman
@@ -17,8 +19,8 @@
 @inject LocalClock Clock
 @inject ILogger<DeviceFinder> Log
 
-@* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota, Shelly or
-   Velleman VM208 device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
+@* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota, Shelly,
+   Velleman VM208 or Devantech device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
    setup guide's "Which relay board?", where the first ticked device is the board the guide sets up. Only reads: nothing
    is switched. *@
 @if (_phase == Phase.Start)
@@ -305,7 +307,7 @@ else
 
     // The boards of the makes the search finds already in the app on the network searched: shown, never ticked or asked.
     private List<LiveBoard> Already => [.. Registry.All.Where(b =>
-        b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model) || model.Id == Vm208Model.Model.Id)
+        b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model) || model.Id == Vm208Model.Model.Id || DevantechModels.IsDevantech(model))
         && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
         && (Limit.IsSet ? Limit.Allows(b.Endpoint) : AddressesOf(b).Any(_network.Contains)))];
 
@@ -569,7 +571,7 @@ else
             var guideBoard = Registry.All.FirstOrDefault()?.BoardId;
             var taken = Registry.All.Where(b => b.BoardId != guideBoard).Select(b => b.Name).ToList();
             var chosen = identified[first];
-            var setUp = new GuideDevice(chosen.Model!, DeviceAdd.NameFor(chosen, taken), first.Device.Where.Endpoint, first.Device.NeedsPassword ? first.Password : null);
+            var setUp = new GuideDevice(chosen.Model!, DeviceAdd.NameFor(chosen, taken), first.Device.Endpoint, first.Device.NeedsPassword ? first.Password : null);
             if ((_error = await SetUp(setUp)) is not null)
             {
                 return;
@@ -660,7 +662,7 @@ else
     private string RowLine(Row row)
     {
         // Where only one host's ports may be used (the public demo), the port tells the devices apart.
-        var address = Limit.IsSet ? row.Device.Where.Endpoint.ToString() : row.Device.Where.Address.ToString();
+        var address = Limit.IsSet ? row.Device.Endpoint.ToString() : row.Device.Where.Address.ToString();
         return row.Device.Probe.Model is { } model
             ? Texts["Discovery.Line", Brand(row.Device.Make), Texts.Plural("Settings.Relays", model.Capabilities.RelayCount), address]
             : Texts["Discovery.LineNoRelays", Brand(row.Device.Make), address];
@@ -677,14 +679,22 @@ else
         {
             DeviceMake.Tasmota => TasmotaModels.Brand,
             DeviceMake.Shelly => ShellyModels.Brand,
-            _ => Vm208Model.Model.Brand,
+            DeviceMake.Vm208 => Vm208Model.Model.Brand,
+            DeviceMake.Devantech => DevantechModels.Brand,
+            _ => throw new UnreachableException($"No brand for {make}."),
         };
     }
 
     private static int MaxPassword(Row row)
     {
         // A VM208 never needs one, so it never shows a password field.
-        return row.Device.Make == DeviceMake.Tasmota ? TasmotaApi.PasswordMaxLength : ShellyApi.PasswordMaxLength;
+        return row.Device.Make switch
+        {
+            DeviceMake.Tasmota => TasmotaApi.PasswordMaxLength,
+            DeviceMake.Shelly => ShellyApi.PasswordMaxLength,
+            DeviceMake.Devantech => DevantechApi.PasswordMaxLength,
+            _ => throw new UnreachableException($"No password for {row.Device.Make}."),
+        };
     }
 
     private string BoardLine(LiveBoard board)

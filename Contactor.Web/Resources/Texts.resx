@@ -853,10 +853,10 @@
     <value>Find devices on the network</value>
   </data>
   <data name="Discovery.Find.Hint" xml:space="preserve">
-    <value>Finds Tasmota, Shelly and Velleman VM208 devices. Nothing is switched.</value>
+    <value>Finds Tasmota, Shelly, Velleman VM208 and Devantech devices. Nothing is switched.</value>
   </data>
   <data name="Discovery.Intro" xml:space="preserve">
-    <value>Contactor asks every address on your network whether a Tasmota, Shelly or Velleman VM208 device answers. It only reads: nothing is switched.</value>
+    <value>Contactor asks every address on your network whether a Tasmota, Shelly, Velleman VM208 or Devantech device answers. It only reads: nothing is switched.</value>
   </data>
   <data name="Discovery.Line" xml:space="preserve">
     <value>{0} · {1} · {2}</value>
@@ -891,11 +891,11 @@
     <value>{0} devices on this network are already in Contactor.</value>
   </data>
   <data name="Discovery.None.Text" xml:space="preserve">
-    <value>Contactor looked for Tasmota, Shelly and Velleman VM208 devices at {0}.1 to {0}.254. Check that they are switched on and on the same network, or search another network.</value>
+    <value>Contactor looked for Tasmota, Shelly, Velleman VM208 and Devantech devices at {0}.1 to {0}.254. Check that they are switched on and on the same network, or search another network.</value>
     <comment>{0} is the network searched, e.g. 192.168.1.</comment>
   </data>
   <data name="Discovery.None.TextPorts" xml:space="preserve">
-    <value>Contactor looked for Tasmota, Shelly and Velleman VM208 devices at {0}, ports {1} to {2}. Check that they are switched on.</value>
+    <value>Contactor looked for Tasmota, Shelly, Velleman VM208 and Devantech devices at {0}, ports {1} to {2}. Check that they are switched on.</value>
   </data>
   <data name="Discovery.None.Title" xml:space="preserve">
     <value>No new devices found</value>
