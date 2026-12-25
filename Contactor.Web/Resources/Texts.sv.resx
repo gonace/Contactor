@@ -612,6 +612,9 @@
   <data name="Common.NoModel" xml:space="preserve">
     <value>Ingen modell vald</value>
   </data>
+  <data name="Common.NotSaved" xml:space="preserve">
+    <value>Kunde inte spara. Försök igen.</value>
+  </data>
   <data name="Common.PageTitle" xml:space="preserve">
     <value>{0} · Contactor</value>
   </data>
@@ -2905,9 +2908,6 @@
   </data>
   <data name="Settings.People.NameTooLong" xml:space="preserve">
     <value>Namnet får vara högst {0} tecken.</value>
-  </data>
-  <data name="Settings.People.NotSaved" xml:space="preserve">
-    <value>Kunde inte spara. Försök igen.</value>
   </data>
   <data name="Settings.Relays_One" xml:space="preserve">
     <value>{0} relä</value>
