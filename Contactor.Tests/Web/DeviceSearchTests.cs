@@ -658,6 +658,30 @@ public sealed class DeviceSearchTests
         return new DeviceSearch(time, NullLogger<DeviceSearch>.Instance);
     }
 
+    // A device that takes the connection and closes it at once can make .NET throw a plain SocketException (from
+    // Socket.RemoteEndPoint while connecting) instead of an HttpRequestException. Each web probe counts it as no answer,
+    // so it can't end the whole search (Issue #747).
+    [Theory]
+    [InlineData(DeviceMake.Tasmota)]
+    [InlineData(DeviceMake.Shelly)]
+    [InlineData(DeviceMake.Vm208)]
+    public async Task Should_CountASocketError_AsNoAnswer(DeviceMake make)
+    {
+        using var http = new HttpClient(new SocketErrorHandler());
+        var target = new BoardEndpoint("127.0.0.1", 80);
+        var time = new ManualTimeProvider();
+
+        var probe = make switch
+        {
+            DeviceMake.Tasmota => await TasmotaProbe.AskAsync(http, target, "", time, DeviceSearch.RequestTimeout, Cancel),
+            DeviceMake.Shelly => await ShellyProbe.AskAsync(http, target, "", time, DeviceSearch.RequestTimeout, Cancel),
+            DeviceMake.Vm208 => await Vm208Probe.AskAsync(http, target, time, DeviceSearch.RequestTimeout, Cancel),
+            _ => throw new ArgumentOutOfRangeException(nameof(make)),
+        };
+
+        Assert.Equal(DeviceProbe.NoAnswer, probe);
+    }
+
     // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1, with no Devantech board on its command port.
     private static SearchAddress At(int host, int port)
     {
@@ -675,6 +699,15 @@ public sealed class DeviceSearchTests
         List<SearchUpdate> updates = [];
         await search.SearchAsync(addresses, updates.Add, Cancel);
         return ([.. updates.Select(u => u.Found).OfType<FoundDevice>()], updates);
+    }
+
+    /// <summary>An HTTP handler that fails every request with the SocketException a connection closed at once can give.</summary>
+    private sealed class SocketErrorHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            throw new SocketException((int)SocketError.NotConnected);
+        }
     }
 
     /// <summary>A web server that answers every request with the same status and body, and counts the requests.</summary>
