@@ -4,6 +4,7 @@ using System.Text;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
+using Contactor.Boards.Velleman;
 using Contactor.Demo;
 using Contactor.Simulator;
 using Contactor.Web.Features.Boards;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Contactor.Tests.Web;
 
 /// <summary>
-/// "Find devices on the network" (<see cref="DeviceSearch"/>) against the Tasmota and Shelly simulators and against web
+/// "Find devices on the network" (<see cref="DeviceSearch"/>) against the Tasmota, Shelly and VM208 simulators and against web
 /// servers of another kind, each at an address of the network searched that the test points at 127.0.0.1. Every request's
 /// timeout is on a <see cref="ManualTimeProvider"/>: an address that never answers only times out when the test moves
 /// the clock.
@@ -221,8 +222,93 @@ public sealed class DeviceSearchTests
         Assert.Equal(4, updates.Count);
         Assert.All(updates, u => Assert.Null(u.Found));
 
-        // Each was asked as a Tasmota, then as a Shelly, since something answered.
-        Assert.All([notFound, notJson, otherLogin, huge], s => Assert.Equal(2, s.Requests));
+        // Each was asked as a Tasmota, then as a Shelly and as a VM208, since something answered.
+        Assert.All([notFound, notJson, otherLogin, huge], s => Assert.Equal(3, s.Requests));
+    }
+
+    // A VM208 among a Tasmota, a Shelly and a web server with other JSON: found with its model and no name of its own
+    // (its status names only its relays), never as needing a password. It got the Tasmota's and the Shelly's requests,
+    // which it has no route for, then one status read with exactly the two parameters the firmware reads by position.
+    [Fact]
+    public async Task Should_FindAVm208_AmongOtherDevices_WithOneStatusRead()
+    {
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay);
+        tasmota.Start();
+        await using var shelly = new ShellySimulator(ShellyModels.OneRelay);
+        shelly.Start();
+        await using var vm208 = new Vm208Simulator();
+        vm208.Start();
+        await using var other = FakeServer.Start(HttpStatusCode.OK, "{\"Status\":{\"Power\":1}}"u8.ToArray());
+        using var search = NewSearch(out _);
+
+        var (found, _) = await SearchAsync(search, [At(10, tasmota.Port), At(11, shelly.Port), At(12, vm208.Port), At(13, other.Port)]);
+
+        Assert.Equal([DeviceMake.Tasmota, DeviceMake.Shelly, DeviceMake.Vm208], found.Select(d => d.Make).Order());
+        var board = Assert.Single(found, d => d.Make == DeviceMake.Vm208);
+        Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, Vm208Model.Model), board.Probe);
+        Assert.Equal((IPAddress.Parse("192.168.1.12"), false), (board.Where.Address, board.NeedsPassword));
+        Assert.Equal(3, vm208.ReceivedRequests.Count);
+        Assert.StartsWith("GET /cm?", vm208.ReceivedRequests[0], StringComparison.Ordinal);
+        Assert.StartsWith("POST /rpc", vm208.ReceivedRequests[1], StringComparison.Ordinal);
+        Assert.Equal("GET /status?interface=-1&socket=0", vm208.ReceivedRequests[2]);
+        Assert.Equal((byte)0, vm208.Relays);
+        Assert.Equal(3, other.Requests);
+
+        // Found devices of the other makes aren't asked as a VM208.
+        Assert.Equal([TasmotaApi.StatusCommand, TasmotaApi.State], tasmota.Received);
+        Assert.Equal(["?", ShellyApi.GetDeviceInfo, ShellyApi.GetStatus, ShellyApi.SysGetConfig], shelly.Received);
+    }
+
+    // The VM208's probe alone sends nothing but its one GET, and doesn't take a Tasmota or a Shelly for a VM208.
+    [Fact]
+    public async Task Should_AskAVm208_WithItsStatusOnly_AndNotTakeAnotherDeviceForOne()
+    {
+        await using var vm208 = new Vm208Simulator();
+        vm208.Start();
+        await vm208.SwitchRelayAsync(2, true);
+        await using var tasmota = new TasmotaSimulator(TasmotaModels.OneRelay);
+        tasmota.Start();
+        await using var shelly = new ShellySimulator(ShellyModels.OneRelay);
+        shelly.Start();
+        using var http = DeviceProbe.NewHttpClient();
+        var time = new ManualTimeProvider();
+
+        var found = await Vm208Probe.AskAsync(http, new BoardEndpoint("127.0.0.1", vm208.Port), time, DeviceSearch.RequestTimeout, Cancel);
+        var notTasmota = await Vm208Probe.AskAsync(http, new BoardEndpoint("127.0.0.1", tasmota.Port), time, DeviceSearch.RequestTimeout, Cancel);
+        var notShelly = await Vm208Probe.AskAsync(http, new BoardEndpoint("127.0.0.1", shelly.Port), time, DeviceSearch.RequestTimeout, Cancel);
+
+        Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, Vm208Model.Model), found);
+        Assert.Equal(["GET /status?interface=-1&socket=0"], vm208.ReceivedRequests);
+        Assert.Equal((byte)0b10, vm208.Relays);
+        Assert.Equal(DeviceProbe.NotThisMake, notTasmota);
+        Assert.Equal(DeviceProbe.NotThisMake, notShelly);
+    }
+
+    // Answers that aren't a VM208's status: other JSON, the busy answer (another server could give it too), three
+    // relays, a state that isn't true or false, no input, broken JSON, not JSON, a VM208 status with another HTTP status,
+    // and one longer than the client reads. None is a VM208, and none throws.
+    [Theory]
+    [InlineData(200, "{\"Status\":{}}")]
+    [InlineData(200, "{\"Channels\":[]}")]
+    [InlineData(200, "{\"Channels\":[{\"state\":true},{\"state\":false},{\"state\":false}],\"input\":false}")]
+    [InlineData(200, "{\"Channels\":[{\"state\":1},{\"state\":false},{\"state\":false},{\"state\":false}],\"input\":false}")]
+    [InlineData(200, "{\"Channels\":[{\"state\":true},{\"state\":false},{\"state\":false},{\"state\":false}]}")]
+    [InlineData(200, "{\"Channels\":[{\"state\":true},{\"state\":false}")]
+    [InlineData(200, "<html>Router</html>")]
+    [InlineData(404, "{\"Channels\":[{\"state\":true},{\"state\":false},{\"state\":false},{\"state\":false}],\"input\":false}")]
+    [InlineData(200, "huge")]
+    public async Task Should_NotTakeAnAnswer_ForAVm208_UnlessItIsItsStatus(int status, string body)
+    {
+        var bytes = body == "huge"
+            ? Encoding.UTF8.GetBytes(Vm208Json.WriteStatus(new Vm208Status(0, false, 0), [new string('x', Vm208Api.MaxResponseBytes), "b", "c", "d"]))
+            : Encoding.UTF8.GetBytes(body);
+        await using var server = FakeServer.Start((HttpStatusCode)status, bytes);
+        using var http = DeviceProbe.NewHttpClient();
+
+        var probe = await Vm208Probe.AskAsync(http, new BoardEndpoint("127.0.0.1", server.Port), new ManualTimeProvider(), DeviceSearch.RequestTimeout, Cancel);
+
+        Assert.Equal(DeviceProbe.NotThisMake, probe);
+        Assert.Equal(1, server.Requests);
     }
 
     // An address that takes the request and never answers: the search waits for the request's timeout on its clock, then

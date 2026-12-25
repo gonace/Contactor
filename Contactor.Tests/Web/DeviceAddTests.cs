@@ -3,6 +3,7 @@ using System.Net;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
+using Contactor.Boards.Velleman;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Discovery;
 using Contactor.Web.Persistence;
@@ -105,6 +106,34 @@ public sealed class DeviceAddTests
         Assert.Equal(ShellyModels.OneRelay.Name, second.Board!.Name);
         Assert.Contains(ShellyApi.SysGetConfig, plain.Received);
         Assert.All([locked, plain], s => Assert.Equal((byte)0, s.Relays));
+    }
+
+    // A VM208 found on the network becomes a finished board: the VM208 model, its model's name (its status names no
+    // board), its address and port, and no login; nothing is sent to it before it is added, and nothing switches it.
+    [Fact]
+    public async Task Should_AddAVm208_AsItsModel_WithItsAddress_AndNoLogin()
+    {
+        await using var vm208 = new Vm208Simulator();
+        vm208.Start();
+        await using var app = new TestWebApp();
+        var search = app.Services.GetRequiredService<DeviceSearch>();
+        var add = app.Services.GetRequiredService<DeviceAdd>();
+        List<FoundDevice> found = [];
+        await search.SearchAsync([At(10, vm208.Port)], u => { if (u.Found is { } d) { found.Add(d); } }, Cancel);
+        var device = Assert.Single(found);
+        var asked = vm208.ReceivedRequests.Count;
+
+        var result = await add.AddAsync(device, null, John, Cancel);
+
+        Assert.Equal(DeviceAddOutcome.Added, result.Outcome);
+        var board = result.Board!;
+        Assert.Equal((Vm208Model.Model.Name, Vm208Model.Model.Id), (board.Name, board.Model!.Id));
+        Assert.Equal(new BoardEndpoint("127.0.0.1", vm208.Port), board.Endpoint);
+        Assert.True(board.Login.IsNone);
+        Assert.False(board.IsUnfinished);
+        Assert.Equal(3, asked);
+        Assert.DoesNotContain(vm208.ReceivedRequests, r => !r.StartsWith("GET ", StringComparison.Ordinal) && !r.StartsWith("POST /rpc", StringComparison.Ordinal));
+        Assert.Equal((byte)0, vm208.Relays);
     }
 
     // A board reads its saved address and login from its row as its connection starts (LiveBoard.ApplySavedAsync). A

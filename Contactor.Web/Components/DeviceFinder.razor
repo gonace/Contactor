@@ -3,6 +3,7 @@
 @using Contactor.Boards
 @using Contactor.Boards.Shelly
 @using Contactor.Boards.Tasmota
+@using Contactor.Boards.Velleman
 @using Contactor.Web.Features.Boards
 @using Contactor.Web.Features.Discovery
 @using Contactor.Web.Features.Languages
@@ -16,8 +17,8 @@
 @inject LocalClock Clock
 @inject ILogger<DeviceFinder> Log
 
-@* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota or Shelly
-   device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
+@* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota, Shelly or
+   Velleman VM208 device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
    setup guide's "Which relay board?", where the first ticked device is the board the guide sets up. Only reads: nothing
    is switched. *@
 @if (_phase == Phase.Start)
@@ -302,9 +303,9 @@ else
 
     private Row? FirstTicked => Ticked.FirstOrDefault();
 
-    // The Tasmota and Shelly boards already in the app on the network searched: shown, never ticked or asked.
+    // The boards of the makes the search finds already in the app on the network searched: shown, never ticked or asked.
     private List<LiveBoard> Already => [.. Registry.All.Where(b =>
-        b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model))
+        b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model) || model.Id == Vm208Model.Model.Id)
         && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
         && (Limit.IsSet ? Limit.Allows(b.Endpoint) : AddressesOf(b).Any(_network.Contains)))];
 
@@ -672,11 +673,17 @@ else
 
     private static string Brand(DeviceMake make)
     {
-        return make == DeviceMake.Tasmota ? TasmotaModels.Brand : ShellyModels.Brand;
+        return make switch
+        {
+            DeviceMake.Tasmota => TasmotaModels.Brand,
+            DeviceMake.Shelly => ShellyModels.Brand,
+            _ => Vm208Model.Model.Brand,
+        };
     }
 
     private static int MaxPassword(Row row)
     {
+        // A VM208 never needs one, so it never shows a password field.
         return row.Device.Make == DeviceMake.Tasmota ? TasmotaApi.PasswordMaxLength : ShellyApi.PasswordMaxLength;
     }
 
