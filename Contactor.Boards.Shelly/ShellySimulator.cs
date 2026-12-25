@@ -242,6 +242,12 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     /// </summary>
     public bool AnonymousListMethods { get; set; }
 
+    /// <summary>
+    /// For the tests only: when false, <c>Shelly.GetDeviceInfo</c> leaves out <c>auth_en</c> and <c>auth_domain</c>,
+    /// a device that doesn't say whether it asks for a password. True by default, as the docs' example.
+    /// </summary>
+    public bool SendsAuthEnabled { get; set; } = true;
+
     /// <summary>The schedules whose <c>Schedule.Update</c> is refused with <see cref="Refusal"/>, by job id.</summary>
     public IReadOnlySet<long> FailScheduleUpdates { get; set; } = new HashSet<long>();
 
@@ -1219,6 +1225,11 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
         if (Profile is not null)
         {
             writer.WriteString("profile", Profile);
+        }
+
+        if (!SendsAuthEnabled)
+        {
+            return;
         }
 
         writer.WriteBoolean("auth_en", HasLogin);

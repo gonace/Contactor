@@ -47,7 +47,8 @@ namespace Contactor.Boards.Shelly;
 /// (again with the next schedules read while that tells nothing: an error frame, an answer that can't be read, no
 /// answer, or with a password a list that didn't answer the digest and doesn't list <c>Schedule.List</c>): a device that doesn't list
 /// <c>Schedule.List</c> has no schedules, and is not asked for them until the next connection; with a password, only a
-/// list that answered the digest counts for that. A read that fails makes the rules unknown, never the device lost.
+/// list that answered the digest counts for that, or one from a device whose <c>Shelly.GetDeviceInfo</c> said
+/// <c>auth_en</c> false at connect. A read that fails makes the rules unknown, never the device lost.
 /// <see cref="TurnOffOwnRulesAsync"/> turns them off with <c>Schedule.Update</c> and <c>Switch.SetConfig</c> (<c>auto_on</c>
 /// or <c>auto_off</c> false, or <c>in_mode</c> detached), only on a
 /// person's press, and reads them back at once.
@@ -126,6 +127,10 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // until it answered), and whether its last ask failed. ConnectAsync starts them afresh.
     private bool? _hasSchedules;
     private bool _methodsFailed;
+
+    // Only used under the poller's lock: whether the current connection's Shelly.GetDeviceInfo said the device asks for
+    // a password (auth_en; null when it didn't say). ConnectAsync starts it afresh.
+    private bool? _authEnabled;
 
     // Only used under the poller's lock: how many inputs the device has for the current connection, from the connect's
     // status; those of them not set as a switch then (no state); and those whose setting changed since the connect,
@@ -447,6 +452,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         _nonce = null;
         _nonceEndpoint = null;
         _nonceCount = 0;
+        _authEnabled = null;
 
         var target = Endpoint;
         var info = await GetDeviceInfoAsync(target, cancellationToken).ConfigureAwait(false);
@@ -573,6 +579,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         var result = await CallAsync(ShellyJson.WriteRequest(id, ShellyApi.GetDeviceInfo), id, ShellyTraceText.Request(ShellyApi.GetDeviceInfo), routine: false, target, cancellationToken)
             .ConfigureAwait(false);
         var info = ShellyJson.ReadDeviceInfo(result);
+        _authEnabled = ShellyJson.ReadAuthEnabled(result);
         Trace(BoardTraceDirection.Received, ShellyTraceText.DeviceInfo(info));
         return info;
     }
@@ -830,7 +837,10 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // It lists "only the methods allowed for the particular user/channel that's making the request", so while the app
     // has a password, a list without Schedule.List counts only from a request that went with the digest: an answer to a
     // request without it may be a shorter list, and would hide schedules that switch relays. Such an answer tells
-    // nothing. A refusal or an answer that can't be read leaves it unknown too, and returns true: Schedule.List may
+    // nothing, unless this connection's Shelly.GetDeviceInfo said auth_en false (issue #642): a device without a
+    // password protects nothing, so its unsigned list is the whole list. A device that turns its password on later asks
+    // for the digest from then on ("Authentication": when enabled, all communication is protected except
+    // Shelly.GetDeviceInfo), so its answers come signed. auth_en true or missing keeps the rule. A refusal or an answer that can't be read leaves it unknown too, and returns true: Schedule.List may
     // still be asked.
     // No answer, a password refused or a 429 also leaves it unknown, and returns false: asking more would only wait or
     // count toward the device's brute-force protection.
@@ -843,7 +853,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
                 .ConfigureAwait(false);
             var hasSchedules = ShellyJson.ReadMethods(result).Contains(ShellyApi.ScheduleList);
             _methodsFailed = false;
-            if (!hasSchedules && !signed && Password.Length > 0)
+            if (!hasSchedules && !signed && Password.Length > 0 && _authEnabled != false)
             {
                 Trace(BoardTraceDirection.Received, ShellyTraceText.MethodsUnsigned(), isRoutine: true);
                 return true;

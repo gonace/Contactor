@@ -1226,6 +1226,39 @@ public sealed class ShellyClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], run.Client.State.OwnRules!);
     }
 
+    // While the app has a password, an unsigned Shelly.ListMethods without Schedule.List counts as "no schedules" only
+    // when the connection's Shelly.GetDeviceInfo said auth_en false: a device without a password protects nothing
+    // (issue #642). A device with a password, or one that doesn't say, still has its schedules asked for, which a device
+    // without them refuses: the rules stay unknown. Firmware 1.7 sends each request without the digest first.
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task Should_CountAnUnsignedListWithoutSchedules_OnlyWhenTheDeviceSaysItHasNoPassword(bool deviceHasPassword, bool sendsAuthEnabled, bool known)
+    {
+        await using var simulator = Start(ShellyModels.OneRelay, deviceHasPassword ? Password : null, firmware: "1.7.1");
+        simulator.HasSchedules = false;
+        simulator.AnonymousListMethods = true;
+        simulator.SendsAuthEnabled = sendsAuthEnabled;
+        simulator.SetAutoOn(1, true);
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay, Password, pollSeconds: 30);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        Assert.Equal([ShellyApi.ListMethods], simulator.Received.Where(r => r.StartsWith(ShellyApi.ListMethods, StringComparison.Ordinal)));
+        if (known)
+        {
+            Assert.Equal([new OwnRule(1, OwnRuleKind.AutoOn)], run.Client.State.OwnRules!);
+            Assert.DoesNotContain(simulator.Received, r => r.StartsWith("Schedule.", StringComparison.Ordinal));
+            Assert.Contains(run.Traces, t => t.Text == "Methods: has no schedules");
+        }
+        else
+        {
+            Assert.Null(run.Client.State.OwnRules);
+            Assert.Contains(simulator.Received, r => r.StartsWith(ShellyApi.ScheduleList, StringComparison.Ordinal));
+            Assert.Contains(run.Traces, t => t.Text == ShellyTraceText.MethodsUnsigned());
+        }
+    }
+
     // No answer to Shelly.ListMethods: no Schedule.List either, the rules are unknown and the device stays connected.
     // Both are asked again a minute later, not at every poll.
     [Fact]
