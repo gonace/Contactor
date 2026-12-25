@@ -778,10 +778,10 @@
     <value>Hitta enheter i nätverket</value>
   </data>
   <data name="Discovery.Find.Hint" xml:space="preserve">
-    <value>Hittar Tasmota- och Shelly-enheter. Inget slås på eller av.</value>
+    <value>Hittar Tasmota-, Shelly- och Velleman VM208-enheter. Inget slås på eller av.</value>
   </data>
   <data name="Discovery.Intro" xml:space="preserve">
-    <value>Contactor frågar varje adress i ditt nätverk om en Tasmota- eller Shelly-enhet svarar. Den läser bara: inget slås på eller av.</value>
+    <value>Contactor frågar varje adress i ditt nätverk om en Tasmota-, Shelly- eller Velleman VM208-enhet svarar. Den läser bara: inget slås på eller av.</value>
   </data>
   <data name="Discovery.Line" xml:space="preserve">
     <value>{0} · {1} · {2}</value>
@@ -814,10 +814,10 @@
     <value>{0} enheter i det här nätverket finns redan i Contactor.</value>
   </data>
   <data name="Discovery.None.Text" xml:space="preserve">
-    <value>Contactor letade efter Tasmota- och Shelly-enheter på {0}.1 till {0}.254. Kontrollera att de är påslagna och i samma nätverk, eller sök i ett annat nätverk.</value>
+    <value>Contactor letade efter Tasmota-, Shelly- och Velleman VM208-enheter på {0}.1 till {0}.254. Kontrollera att de är påslagna och i samma nätverk, eller sök i ett annat nätverk.</value>
   </data>
   <data name="Discovery.None.TextPorts" xml:space="preserve">
-    <value>Contactor letade efter Tasmota- och Shelly-enheter på {0}, portarna {1} till {2}. Kontrollera att de är påslagna.</value>
+    <value>Contactor letade efter Tasmota-, Shelly- och Velleman VM208-enheter på {0}, portarna {1} till {2}. Kontrollera att de är påslagna.</value>
   </data>
   <data name="Discovery.None.Title" xml:space="preserve">
     <value>Inga nya enheter hittades</value>

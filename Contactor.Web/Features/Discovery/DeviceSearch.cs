@@ -2,6 +2,7 @@ using System.Net;
 using Contactor.Boards;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
+using Contactor.Boards.Velleman;
 using Contactor.Web.Features.Boards;
 
 namespace Contactor.Web.Features.Discovery;
@@ -11,12 +12,15 @@ public enum DeviceMake
 {
     Tasmota,
     Shelly,
+
+    /// <summary>The Velleman VM208, which takes no login.</summary>
+    Vm208,
 }
 
 /// <summary>One address a search asks, and where its device's web server is: the address itself, on port 80.</summary>
 public sealed record SearchAddress(IPAddress Address, BoardEndpoint Endpoint)
 {
-    /// <summary>The device's web server, port 80 for both makes (<c>WEB_PORT</c>; Shelly's "RPC Channels").</summary>
+    /// <summary>The device's web server, port 80 for every make (<c>WEB_PORT</c>; Shelly's "RPC Channels"; the VM208's <c>AsyncWebServer server(80)</c>).</summary>
     public const int Port = 80;
 
     public static SearchAddress At(IPAddress address)
@@ -37,12 +41,12 @@ public sealed record FoundDevice(SearchAddress Where, DeviceMake Make, DevicePro
 public sealed record SearchUpdate(int Asked, int Total, FoundDevice? Found);
 
 /// <summary>
-/// "Find devices on the network": asks each address of one /24 whether a Tasmota or a Shelly Gen2+ device answers
-/// (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for
+/// "Find devices on the network": asks each address of one /24 whether a Tasmota, a Shelly Gen2+ device or a Velleman
+/// VM208 answers (<see cref="TasmotaProbe"/>, <see cref="ShellyProbe"/>, <see cref="Vm208Probe"/>), at most <see cref="MaxAtOnce"/> addresses at a time for
 /// every search together (it is one for the app), each request timing out after <see cref="RequestTimeout"/> on the
 /// app's <see cref="TimeProvider"/>. Only reads, never a password, never anything that switches a relay or changes a
-/// setting. Asks Tasmota first; Shelly only when something answered that isn't Tasmota, as an address where nothing
-/// answers has no web server at all.
+/// setting. Asks Tasmota first; Shelly, then the VM208, only when something answered that isn't Tasmota, as an address
+/// where nothing answers has no web server at all.
 /// </summary>
 public sealed partial class DeviceSearch : IDisposable
 {
@@ -272,7 +276,7 @@ public sealed partial class DeviceSearch : IDisposable
     }
 
     /// <summary>
-    /// Asks one address for a device of either make; null when there is none. With a <paramref name="password"/>, a
+    /// Asks one address for a device of any make, in the order of <see cref="DeviceMake"/>; null when there is none. With a <paramref name="password"/>, a
     /// device that asks for one is read with it (when a person adds it).
     /// </summary>
     public async Task<FoundDevice?> AskAsync(HttpClient http, SearchAddress address, string password, CancellationToken cancellationToken)
@@ -290,7 +294,13 @@ public sealed partial class DeviceSearch : IDisposable
         }
 
         var shelly = await ShellyProbe.AskAsync(http, address.Endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
-        return Device(address, DeviceMake.Shelly, shelly);
+        if (Device(address, DeviceMake.Shelly, shelly) is { } switchBox)
+        {
+            return switchBox;
+        }
+
+        var vm208 = await Vm208Probe.AskAsync(http, address.Endpoint, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
+        return Device(address, DeviceMake.Vm208, vm208);
     }
 
     /// <summary>Asks one make again at a device's address, with the password a person typed for it.</summary>
@@ -299,9 +309,14 @@ public sealed partial class DeviceSearch : IDisposable
         ArgumentNullException.ThrowIfNull(device);
         using var http = DeviceProbe.NewHttpClient();
         var endpoint = device.Where.Endpoint;
-        return device.Make == DeviceMake.Tasmota
-            ? await TasmotaProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false)
-            : await ShellyProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false);
+        return device.Make switch
+        {
+            DeviceMake.Tasmota => await TasmotaProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+            DeviceMake.Shelly => await ShellyProbe.AskAsync(http, endpoint, password, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+
+            // It takes no login: the password is never sent.
+            _ => await Vm208Probe.AskAsync(http, endpoint, _timeProvider, RequestTimeout, cancellationToken).ConfigureAwait(false),
+        };
     }
 
     private static FoundDevice? Device(SearchAddress address, DeviceMake make, DeviceProbe probe)
