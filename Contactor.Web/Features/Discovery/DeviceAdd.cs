@@ -139,7 +139,7 @@ public sealed partial class DeviceAdd
             error = device.NeedsPassword
                 ? await _address.SaveLoginAsync(board.BoardId, "", password, none: false, userEmail, cancellationToken)
                 : null;
-            error ??= await _address.SaveAsync(board.BoardId, device.Where.Endpoint.Host, device.Where.Endpoint.Port, userEmail, cancellationToken);
+            error ??= await _address.SaveAsync(board.BoardId, device.Endpoint.Host, device.Endpoint.Port, userEmail, cancellationToken);
             if (error is null && !await _registry.FinishAddingAsync(board.BoardId, cancellationToken))
             {
                 error = _texts["Boards.New.Gone"];

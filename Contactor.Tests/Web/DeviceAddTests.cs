@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Net;
 using Contactor.Boards;
+using Contactor.Boards.Devantech;
 using Contactor.Boards.Shelly;
 using Contactor.Boards.Tasmota;
 using Contactor.Boards.Velleman;
@@ -136,6 +137,35 @@ public sealed class DeviceAddTests
         Assert.Equal((byte)0, vm208.Relays);
     }
 
+    // A Devantech board with a TCP password, found on its command port: a wrong password adds nothing, the right one
+    // makes it a finished board of its model, at its command port, with the password as its login (no user name). The
+    // search sent no password, and nothing switched a relay.
+    [Fact]
+    public async Task Should_AddADevantechBoard_WithThePasswordTyped()
+    {
+        await using var locked = new DevantechSimulator(DevantechModels.Eth008, "apple", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        locked.Start();
+        await using var app = new TestWebApp();
+        var search = app.Services.GetRequiredService<DeviceSearch>();
+        var add = app.Services.GetRequiredService<DeviceAdd>();
+        List<FoundDevice> found = [];
+        await search.SearchAsync([At(10, ClosingPort.Port, locked.Port)], u => { if (u.Found is { } d) { found.Add(d); } }, Cancel);
+        var device = Assert.Single(found);
+        Assert.True(device.NeedsPassword);
+        Assert.DoesNotContain(DevantechTraceText.HiddenPassword, locked.ReceivedRequests);
+
+        Assert.Equal(DeviceAddOutcome.WrongPassword, (await add.AddAsync(device, "pear", John, Cancel)).Outcome);
+        var result = await add.AddAsync(device, "apple", John, Cancel);
+
+        Assert.Equal(DeviceAddOutcome.Added, result.Outcome);
+        var board = result.Board!;
+        Assert.Equal((DevantechModels.Eth008.Name, DevantechModels.Eth008.Id), (board.Name, board.Model!.Id));
+        Assert.Equal(new BoardEndpoint("127.0.0.1", locked.Port), board.Endpoint);
+        Assert.Equal(new BoardLogin("", "apple"), board.Login);
+        Assert.False(board.IsUnfinished);
+        Assert.Equal(0UL, locked.Relays);
+    }
+
     // A board reads its saved address and login from its row as its connection starts (LiveBoard.ApplySavedAsync). A
     // row read before a person's save, and applied after it, must not put back what the save replaced: a device found
     // on the network is saved right after it is added, while that first read may still be under way. Here the read is
@@ -222,10 +252,16 @@ public sealed class DeviceAddTests
         Assert.False(await db.Relays.AnyAsync(r => !before.Contains(r.BoardId), Cancel));
     }
 
-    // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1.
+    // An address of 192.168.1.0/24 whose device the test runs on 127.0.0.1, with no Devantech board on its command port.
     private static SearchAddress At(int host, int port)
     {
-        return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port));
+        return At(host, port, ClosingPort.Port);
+    }
+
+    // The same, with what answers on its Devantech command port.
+    private static SearchAddress At(int host, int port, int tcpPort)
+    {
+        return new SearchAddress(IPAddress.Parse($"192.168.1.{host}"), new BoardEndpoint("127.0.0.1", port), new BoardEndpoint("127.0.0.1", tcpPort));
     }
 
     /// <summary>
