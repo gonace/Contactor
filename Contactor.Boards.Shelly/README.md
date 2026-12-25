@@ -226,6 +226,11 @@ The app reads four kinds of rules on the device that switch its relays without t
       lists the methods allowed for the particular user/channel", so an answer to a request without the digest may be
       a shorter list, and would hide schedules that switch relays. Such an answer without `Schedule.List` tells
       nothing.
+    - Except on a device whose `Shelly.GetDeviceInfo` said `auth_en` false at connect (issue #642): without a
+      password "all communication" is open, so its list is the whole list, even unsigned ("Authentication": "When
+      enabled, all communication is protected except … the RPC method Shelly.GetDeviceInfo", read 2026-12-25). A
+      device that turns its password on later asks for the digest from then on. `auth_en` true or missing keeps the
+      rule above.
     - `Schedule.List` in `methods`: as below.
     - An error frame, or an answer the app can't read (no `methods` array, a name that isn't a string, more than
       1,000 names, the app's own limit): it tells nothing. `Schedule.List` is asked as before, and `Shelly.ListMethods`
@@ -430,7 +435,8 @@ The `Shelly` section applies to all four entries:
   `schedule_rev`, and `Schedule.List` and `Schedule.Update` get the error for a method it hasn't. `FailListMethods`
   refuses `Shelly.ListMethods` and `SilentListMethods` never answers it. `AnonymousListMethods`, for the tests only,
   answers it without the digest, on a device with a password, with only `Shelly.GetDeviceInfo` and
-  `Shelly.ListMethods` (the docs don't say whether a device does this). The page has a checkbox for `HasSchedules`.
+  `Shelly.ListMethods` (the docs don't say whether a device does this). `SendsAuthEnabled` false, for the tests
+  only, leaves `auth_en` and `auth_domain` out of `Shelly.GetDeviceInfo`. The page has a checkbox for `HasSchedules`.
 - Any other method gets the error 404 "No handler for …", which isn't from the docs but from the community sources
   above.
 - With a password it asks for the digest, in the way of the firmware it is set to (`Firmware`, "2.0.0" by default):
