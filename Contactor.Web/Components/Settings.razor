@@ -62,19 +62,20 @@
                 <p class="hint">@Texts["Settings.People.Hint"]</p>
                 @foreach (var person in _people)
                 {
+                    @* Saved when the field is left, or on Enter. What came of it is beside the e-mail, not under the field:
+                       it shows while a button below may be pressed, and must not move it. *@
                     <form class="person" @key="person.Email" @onsubmit="() => RenameAsync(person)">
                         <div class="field">
-                            <label for="@($"name-{person.Index}")">@person.Email</label>
-                            <div class="row">
-                                <input id="@($"name-{person.Index}")" type="text" maxlength="@Contactor.Web.Persistence.User.DisplayNameMaxLength"
-                                       autocomplete="off" @bind="person.Name" @bind:event="oninput" />
-                                <button type="submit" class="small" disabled="@_busy">@Texts["Common.Save"]</button>
+                            <div class="person-line">
+                                <label for="@($"name-{person.Index}")" title="@person.Email">@person.Email</label>
+                                @if (person.Message is not null)
+                                {
+                                    <p class="@(person.Saved ? "saved" : "error")" role="alert">@person.Message</p>
+                                }
                             </div>
+                            <input id="@($"name-{person.Index}")" type="text" maxlength="@Contactor.Web.Persistence.User.DisplayNameMaxLength"
+                                   autocomplete="off" @bind="person.Name" @bind:after="() => RenameAsync(person)" />
                         </div>
-                        @if (person.Message is not null)
-                        {
-                            <p class="@(person.Saved ? "saved" : "error")" role="alert">@person.Message</p>
-                        }
                     </form>
                 }
             </section>
@@ -219,26 +220,36 @@
         _people = [.. users.Select((u, i) => new Person(i, u.Email, u.DisplayName))];
     }
 
+    // Each person's own save, never waiting for another's or for a backup: nothing on the screen would say that a name
+    // was skipped. A name changed again while it is saved is saved after it, so the last one stays.
     private async Task RenameAsync(Person person)
     {
-        if (_busy)
+        if (person.Saving)
         {
             return;
         }
 
-        _busy = true;
+        person.Saving = true;
         try
         {
-            var error = await Users.RenameAsync(person.Email, person.Name, CancellationToken.None);
+            string name;
+            string? error;
+            do
+            {
+                name = person.Name;
+                error = await Users.RenameAsync(person.Email, name, CancellationToken.None);
+            }
+            while (person.Name != name);
+
             (person.Message, person.Saved) = error is null ? (Texts["Common.Saved"].Value, true) : (error, false);
             if (error is null)
             {
-                person.Name = person.Name.Trim();
+                person.Name = name.Trim();
             }
         }
         finally
         {
-            _busy = false;
+            person.Saving = false;
         }
     }
 
@@ -337,5 +348,7 @@
         public string? Message { get; set; }
 
         public bool Saved { get; set; }
+
+        public bool Saving { get; set; }
     }
 }

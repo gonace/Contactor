@@ -1,4 +1,5 @@
 using System.Net;
+using Contactor.Web.Components;
 using Contactor.Web.Features.Backup;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Events;
@@ -104,6 +105,31 @@ public sealed class SettingsHandlersTests
         Assert.Equal([new UserView(John, "John E.")], await users.ListAsync(Cancel));
         var html = WebUtility.HtmlDecode(await http.GetStringAsync("/", Cancel));
         Assert.Contains("Hi John E.", html, StringComparison.Ordinal);
+    }
+
+    // Issue #424: no Save button, so a name typed is saved by leaving its field, and one refused says why and isn't.
+    [Fact]
+    public async Task Should_SaveAName_WhenItsFieldIsLeft()
+    {
+        await using var app = CreateApp();
+        using (var http = app.CreateClient())
+        {
+            await http.GetAsync("/", Cancel);
+        }
+
+        var users = app.Services.GetRequiredService<UsersHandler>();
+        using var page = await PageRenderer.StartAsync<Settings>(app.Services, John, "John");
+
+        await page.TypeAsync(PageRenderer.With("id", "name-0"), " John E. ");
+
+        Assert.Equal([new UserView(John, "John E.")], await users.ListAsync(Cancel));
+        Assert.Contains("Saved.", await page.TextAsync(), StringComparison.Ordinal);
+
+        await page.TypeAsync(PageRenderer.With("id", "name-0"), "");
+
+        Assert.Equal([new UserView(John, "John E.")], await users.ListAsync(Cancel));
+        Assert.Contains("Enter a name.", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(page.Errors);
     }
 
     [Fact]
