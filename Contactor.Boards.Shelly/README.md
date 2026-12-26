@@ -342,8 +342,9 @@ The device counts as connected only after a poll after that answered.
 The client keeps the `mac` of the connect's `Shelly.GetDeviceInfo`, and checks it against `sys.mac` in every
 `Shelly.GetStatus` (the connect's, every poll and the read after a command; issue #746). Another MAC is another device
 at the address, e.g. one that got the same address from DHCP: the read fails with "Another device answers at this
-address." After 3 such reads in a row the device is lost, and the connect after it reads everything of the new one
-again: the model, the power-on states and the own rules. Until then the last state is kept, and every command
+address." From then on every read fails until the next connect, even when the first device answers again (two devices
+on one address answer in turn), so the device is lost after 3 reads, and the connect after it reads everything of the
+device there now: the model, the power-on states and the own rules. Until then the last state is kept, and every command
 (`Switch.Set`, `Switch.SetConfig`, `Schedule.Update`) is refused with `BoardNotConnectedException` before anything is
 sent, so nothing meant for the first device reaches the second. The read that confirms a `Switch.Set` never counts as
 confirmation then. Nothing is checked when either MAC is missing, or isn't 12 hexadecimal digits. The check adds no

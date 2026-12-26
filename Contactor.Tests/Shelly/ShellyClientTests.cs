@@ -658,6 +658,45 @@ public sealed class ShellyClientTests
         Assert.Equal(0b0001, simulator.Relays);
     }
 
+    // Two devices on one address answer in turn: once a status came from another device, every read fails until the
+    // connect after it, even when the first device answers again, so the device is lost after the usual count instead
+    // of staying connected with every command refused (issue #746).
+    [Fact]
+    public async Task Should_LoseTheDevice_WhenTheFirstDeviceAnswersAgain_AfterAnotherOne()
+    {
+        await using var simulator = Start(ShellyModels.OneRelay);
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        var firstMac = simulator.Mac;
+
+        simulator.Mac = "0A1B2C3D4E60";
+        run.Time.Advance(run.PollInterval);
+        await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "Another device answers at this address.") == 1 && run.Time.WaitsOnly(run.PollInterval));
+
+        // The first device answers again: the polls still fail, and the device is lost after the usual count.
+        simulator.Mac = firstMac;
+        for (var poll = 1; poll < BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost; poll++)
+        {
+            Assert.True(run.Client.State.IsConnected);
+            run.Time.Advance(run.PollInterval);
+            await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "Another device answers at this address.") == poll + 1);
+            if (poll + 1 < BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost)
+            {
+                await Wait.UntilAsync(() => run.Time.WaitsOnly(run.PollInterval));
+            }
+        }
+
+        await Wait.UntilAsync(() => !run.Client.State.IsConnected);
+        Assert.Equal(0, simulator.Relays);
+
+        // The connect after it clears it, and commands go again.
+        await Wait.UntilAsync(() => run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
+        run.Time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(0b0001, await run.Client.TurnOnAsync(0b0001, Cancel));
+        Assert.Equal(0b0001, simulator.Relays);
+    }
+
     // The read that confirms a Switch.Set comes from another device: it confirms nothing. The relay the device took is
     // returned (the IRelayBoard contract), the state keeps the last reading, and the read at once fails too.
     [Fact]

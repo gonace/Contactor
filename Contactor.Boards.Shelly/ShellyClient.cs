@@ -637,11 +637,14 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     }
 
     // Under the poller's lock (issue #746): a status whose sys.mac isn't the mac of this connection's
-    // Shelly.GetDeviceInfo comes from another device. Nothing is checked when either is missing or unreadable. The MAC
-    // itself is never traced or logged.
+    // Shelly.GetDeviceInfo comes from another device. Nothing is checked when either is missing or unreadable. Once
+    // another device was seen, every read fails until the next connect, even when the first device answers again: with
+    // two devices on one address the answers alternate, and good reads between them would keep the device connected
+    // while every command is refused. The MAC itself is never traced or logged.
     private void CheckSameDevice(ShellySwitches switches)
     {
-        if (_mac is { } mac && switches.Mac is { } now && !string.Equals(mac, now, StringComparison.Ordinal))
+        if (_anotherDevice
+            || (_mac is { } mac && switches.Mac is { } now && !string.Equals(mac, now, StringComparison.Ordinal)))
         {
             _anotherDevice = true;
             throw Refuse("Another device answers at this address.", ShellyMismatch.AnotherDevice, problem: null);
