@@ -840,8 +840,8 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // nothing, unless this connection's Shelly.GetDeviceInfo said auth_en false (issue #642): a device without a
     // password protects nothing, so its unsigned list is the whole list. A device that turns its password on later asks
     // for the digest from then on ("Authentication": when enabled, all communication is protected except
-    // Shelly.GetDeviceInfo), so its answers come signed. auth_en true or missing keeps the rule. A refusal or an answer that can't be read leaves it unknown too, and returns true: Schedule.List may
-    // still be asked.
+    // Shelly.GetDeviceInfo), so its answers come signed. auth_en true or missing keeps the rule. A refusal or an
+    // answer that can't be read leaves it unknown too, and returns true: Schedule.List may still be asked.
     // No answer, a password refused or a 429 also leaves it unknown, and returns false: asking more would only wait or
     // count toward the device's brute-force protection.
     private async Task<bool> ReadMethodsAsync(BoardEndpoint target, CancellationToken cancellationToken)
