@@ -405,6 +405,26 @@ public sealed class DeviceSearchTests
         Assert.Empty(updates);
     }
 
+    // An address whose probe throws something it didn't expect (here an ArgumentNullException, from an address with no
+    // web server endpoint) counts as nothing found, and the search goes on: the devices at the other addresses are found
+    // and every address is counted (Issue #750).
+    [Fact]
+    public async Task Should_GoOn_WhenOneAddressThrowsSomethingUnexpected()
+    {
+        await using var first = new TasmotaSimulator(TasmotaModels.OneRelay);
+        first.Start();
+        await using var second = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        second.Start();
+        using var search = NewSearch(out _);
+        var broken = new SearchAddress(IPAddress.Parse("192.168.1.11"), null!, new BoardEndpoint("127.0.0.1", ClosingPort.Port));
+
+        var (found, updates) = await SearchAsync(search, [At(10, first.Port), broken, At(12, second.Port)]);
+
+        Assert.Equal([TasmotaModels.OneRelay, TasmotaModels.TwoRelays], found.OrderBy(d => d.Where.Address.GetAddressBytes()[3]).Select(d => d.Probe.Model));
+        Assert.Equal([1, 2, 3], updates.Select(u => u.Asked));
+        Assert.Equal((0, 0), (search.Asking, search.Waiting));
+    }
+
     // The addresses of one /24, .1 to .254, without the boards saved and the machine's own; and only up to 32 at a time.
     [Fact]
     public void Should_AskEveryAddressOfTheNetwork_ButTheSkippedOnes()
