@@ -367,6 +367,22 @@
                                             <span class="hint">Each toggles the relay now and again when it ends, as the firmware does. Switching the relay from the app stops it.</span>
                                         }
                                     }
+                                    @if (current.Board is Vm204Simulator vm204)
+                                    {
+                                        <h4 class="label" id="pulses-head">PULSE, AS ON THE BOARD'S OWN PAGE</h4>
+                                        <div class="schedule-list" role="group" aria-labelledby="pulses-head">
+                                            @for (var relay = 1; relay <= capabilities.RelayCount; relay++)
+                                            {
+                                                var number = relay;
+                                                <div class="rule-line" @key="number">
+                                                    <span>Relay @number</span>
+                                                    <span class="hint">@(vm204.Pulsing.Contains(number) ? "pulse running" : "")</span>
+                                                    <button type="button" @onclick="() => current.StartVm204PulseAsync(number)">Pulse 5 s</button>
+                                                </div>
+                                            }
+                                        </div>
+                                        <span class="hint">Turns the relay on now and off when it ends, as the firmware does. A pulse already running is left as it is, and switching the relay doesn't stop it.</span>
+                                    }
                                     @if (current.Shelly is { } rules)
                                     {
                                         var schedules = rules.Schedules;
@@ -1192,6 +1208,11 @@
         {
             var linked = modes.Modes.Count(m => m != 0);
             return linked == 0 ? "every relay normal" : $"{linked.ToString(CultureInfo.InvariantCulture)} not normal";
+        }
+
+        if (board.Board is Vm204Simulator vm204)
+        {
+            return $"pulse running: {MaskText(vm204.Pulsing, capabilities)}";
         }
 
         return board.Board is ISimulatedBoardTimers timers ? $"timers: {TimersText(timers.Timers, capabilities)}" : null;

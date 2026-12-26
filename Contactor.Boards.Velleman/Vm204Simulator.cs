@@ -12,8 +12,9 @@ namespace Contactor.Boards.Velleman;
 /// <summary>
 /// A fake VM204 on a local TCP port: a small HTTP/1.1 server with the board's API routes (<see cref="Vm204Api"/>), as
 /// the firmware answers them: the key from a login, 400 for a wrong login or key, the status JSON, and one request
-/// per connection. It never tells the app anything by itself, as the real board. Used by the tests and, in
-/// development, by Contactor.Simulator. It listens on the loopback interface only.
+/// per connection. It never tells the app anything by itself, as the real board. A pulse can also start as on the
+/// board's own page (<c>POST /relay/N/pulse</c> behind the page's basic auth, or <see cref="StartPagePulseAsync"/>).
+/// Used by the tests and, in development, by Contactor.Simulator. It listens on the loopback interface only.
 /// </summary>
 public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConnections, ISimulatedBoardPower, ISimulatedBoardSlowAnswers, ISimulatedBoardLogin, ISimulatedBoardPulses
 {
@@ -25,6 +26,15 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
 
     // HTTP_SERVER_URI_MAX_LEN and HTTP_SERVER_QUERY_STRING_MAX_LEN (cyclone_tcp/http/http_server.h): longer is a 400.
     private const int MaxPathOrQueryLength = 255;
+
+    // The page's relay route copies the path into a char[128] (Main/main.c line 1142): a longer one would overflow it.
+    private const int MaxPageRelayPathLength = 127;
+
+    // A request body read and thrown away before the connection closes, so it doesn't end in a reset: the page sends 5 bytes.
+    private const int MaxBodyBytes = 1024;
+
+    // What the firmware's 401 says (cyclone_tcp/http/http_server.c lines 530 and 696).
+    private const string AuthRequiredHeader = "WWW-Authenticate: Basic realm=\"Protected Area\"\r\n";
 
     // Targets kept for the tests; a long-running simulator keeps only the newest.
     private const int ReceivedTargetsKept = 1000;
@@ -200,6 +210,28 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Starts a pulse on a relay as the board's own page does (<c>/relay/N/pulse</c>, <c>Main/main.c</c> lines
+    /// 1151–1169): for <paramref name="seconds"/>, as <c>/relay/N/pulse/S</c> takes it, or without them for the relay's
+    /// pulse time on the settings page, which the simulator keeps at the factory 60 s
+    /// (<see cref="Vm204Api.PagePulseDefaultSeconds"/>). The same pulse as <c>/api/relay/pulse</c>: a relay whose pulse
+    /// runs is left as it is. Throws <see cref="ArgumentOutOfRangeException"/> for a relay the board doesn't have or a time
+    /// outside 1–2,147,483 s. Nothing while the power is cut.
+    /// </summary>
+    public Task StartPagePulseAsync(int relay, int? seconds = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(relay, Vm204Api.RelayCount);
+        if (seconds is { } time)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(time, Vm204Api.PulseShortestSeconds, nameof(seconds));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(time, Vm204Api.PulseLongestSeconds, nameof(seconds));
+        }
+
+        Pulse((byte)(1 << (relay - 1)), seconds ?? Vm204Api.PagePulseDefaultSeconds);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Makes a new key, as the board's web page does: the app's key stops working.</summary>
     public void RegenerateKey()
     {
@@ -350,7 +382,7 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
             }
 
             var stream = tcp.GetStream();
-            string? head;
+            (string Text, int BodyRead)? head;
 
             // A client that connects and says nothing must not hold a handler until the simulator stops.
             using (var headTimeout = new CancellationTokenSource(RequestHeadTimeout, TimeProvider))
@@ -364,10 +396,11 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
                 return;
             }
 
-            var response = Handle(head);
+            var response = Handle(head.Value.Text);
             Interlocked.Increment(ref _requestCount);
             await DelayAnswerAsync(cancellationToken).ConfigureAwait(false);
             await stream.WriteAsync(response, cancellationToken).ConfigureAwait(false);
+            await DiscardBodyAsync(stream, head.Value.Text, head.Value.BodyRead, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
         {
@@ -380,8 +413,9 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
         }
     }
 
-    // The request line and headers, up to the empty line; null when the client closed first or sent too much.
-    private static async Task<string?> ReadHeadAsync(NetworkStream stream, CancellationToken cancellationToken)
+    // The request line and headers, up to the empty line, and how many bytes after it came along; null when the client
+    // closed first or sent too much.
+    private static async Task<(string Text, int BodyRead)?> ReadHeadAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var buffer = new byte[MaxRequestHeadBytes];
         var length = 0;
@@ -397,7 +431,51 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
             var end = buffer.AsSpan(0, length).IndexOf("\r\n\r\n"u8);
             if (end >= 0)
             {
-                return Encoding.Latin1.GetString(buffer, 0, end);
+                return (Encoding.Latin1.GetString(buffer, 0, end), length - end - 4);
+            }
+        }
+
+        return null;
+    }
+
+    // Reads what is left of a short request body (the page's POST sends "pulse") once the answer is out, so closing
+    // the connection with it unread doesn't reset it before the client read the answer. A longer body is left.
+    private async Task DiscardBodyAsync(NetworkStream stream, string head, int bodyRead, CancellationToken cancellationToken)
+    {
+        var left = HeaderValue(head, "Content-Length") is { } value
+            && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var length)
+            && length <= MaxBodyBytes
+                ? length - bodyRead
+                : 0;
+        if (left <= 0)
+        {
+            return;
+        }
+
+        using var timeout = new CancellationTokenSource(RequestHeadTimeout, TimeProvider);
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var buffer = new byte[left];
+        while (left > 0)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(0, left), reading.Token).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return;
+            }
+
+            left -= read;
+        }
+    }
+
+    // A header's value from the request head, the name in any case; null when it isn't there.
+    private static string? HeaderValue(string head, string name)
+    {
+        foreach (var line in head.Split("\r\n").Skip(1))
+        {
+            var colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && line.AsSpan(0, colon).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return line[(colon + 1)..].Trim();
             }
         }
 
@@ -408,7 +486,10 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
     {
         var requestLine = head.Split("\r\n", 2)[0];
         var parts = requestLine.Split(' ');
-        if (parts.Length != 3 || parts[0] != "GET" || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal))
+        var isPageRelay = parts.Length == 3 && IsPageRelayPath(parts[1]);
+
+        // The board's own page sends POST (js/vm204.js); the firmware doesn't look at the method.
+        if (parts.Length != 3 || !(parts[0] == "GET" || (parts[0] == "POST" && isPageRelay)) || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal))
         {
             Trace(BoardTraceDirection.Sent, "A request the board doesn't understand", Vm204TraceText.Redact(requestLine), isError: true);
             return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: badly formed", isError: true);
@@ -424,10 +505,15 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
         var path = question < 0 ? target : target[..question];
         var query = question < 0 ? "" : target[(question + 1)..];
         var isStatus = path.Equals(Vm204Api.StatusPath, StringComparison.OrdinalIgnoreCase);
-        Trace(BoardTraceDirection.Sent, Vm204TraceText.Request(target), $"GET {Vm204TraceText.Redact(target)}", isRoutine: isStatus);
+        Trace(BoardTraceDirection.Sent, isPageRelay ? "A request from the board's own page" : Vm204TraceText.Request(target), $"{parts[0]} {Vm204TraceText.Redact(target)}", isRoutine: isStatus);
         if (path.Length > MaxPathOrQueryLength || query.Length > MaxPathOrQueryLength)
         {
             return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: too long", isError: true);
+        }
+
+        if (isPageRelay)
+        {
+            return HandlePageRelay(head, path);
         }
 
         // As httpServerUriNotFoundCallback (Main/main.c): anything with "/api" in it is the API, split on "/".
@@ -485,6 +571,111 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
 
         // Toggle and the names aren't simulated; the app doesn't use them.
         return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: not simulated", isError: true);
+    }
+
+    // As httpServerUriNotFoundCallback (Main/main.c line 1139): a path without "/api" (the API's, line 988) with "relay"
+    // in it is the board's own page's relay route.
+    private static bool IsPageRelayPath(string target)
+    {
+        var question = target.IndexOf('?', StringComparison.Ordinal);
+        var path = question < 0 ? target : target[..question];
+        return !path.Contains("/api", StringComparison.Ordinal) && path.Contains("relay", StringComparison.Ordinal);
+    }
+
+    // The board's own page's relay route (Main/main.c lines 1139–1176), behind the page's basic auth
+    // (httpServerAuthCallback, lines 712–742: the board's login, compared with strcmp). Its words split on "/": any first
+    // word, the relay by atoi, then the command in any case. Only "pulse" is simulated, as its ACTIVATE button sends it:
+    // the relay's pulse time from the settings page (the factory 60 s here), or the seconds of a fourth word by atoi
+    // when they aren't 0, through the same startPulse as /api/relay/pulse; the answer is the status. A relay outside 1–4
+    // starts nothing (the firmware would use a timer or a flag outside its arrays), and so does a time outside
+    // 1–2,147,483 s, as for /api/relay/pulse. A path the firmware would crash on (no relay or no command, or longer
+    // than its 128-byte copy) is a 400.
+    private byte[] HandlePageRelay(string head, string path)
+    {
+        if (!HasPageLogin(head))
+        {
+            return Respond(HttpStatusCode.Unauthorized, "Authorization required", "Refused: the page's login is needed", isError: true, extraHeaders: AuthRequiredHeader);
+        }
+
+        var words = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (path.Length > MaxPageRelayPathLength || words.Length < 3)
+        {
+            return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: not simulated", isError: true);
+        }
+
+        if (!words[2].Equals("pulse", StringComparison.OrdinalIgnoreCase))
+        {
+            // On and off from the board's page aren't simulated; the app doesn't use them.
+            return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: not simulated", isError: true);
+        }
+
+        var relay = Atoi(words[1]);
+        var seconds = words.Length > 3 && Atoi(words[3]) is var time and not 0 ? time : Vm204Api.PagePulseDefaultSeconds;
+        if (relay is >= 1 and <= Vm204Api.RelayCount && seconds is >= Vm204Api.PulseShortestSeconds and <= Vm204Api.PulseLongestSeconds)
+        {
+            Pulse((byte)(1 << (int)(relay - 1)), (int)seconds);
+        }
+
+        return RespondStatus();
+    }
+
+    // The page's basic auth as CycloneTCP reads it (cyclone_tcp/http/http_server_auth.c lines 200–250): the scheme in any
+    // case, the Base64 credentials split at the first ":", then the board's user name and password compared exactly.
+    private bool HasPageLogin(string head)
+    {
+        if (HeaderValue(head, "Authorization") is not { } value)
+        {
+            return false;
+        }
+
+        var tokens = value.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2 || !tokens[0].Equals("Basic", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string decoded;
+        try
+        {
+            decoded = Encoding.Latin1.GetString(Convert.FromBase64String(tokens[1]));
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        var colon = decoded.IndexOf(':', StringComparison.Ordinal);
+        var credentials = Volatile.Read(ref _credentials);
+        return colon >= 0 && decoded[..colon] == credentials.Username && decoded[(colon + 1)..] == credentials.Password;
+    }
+
+    // As C's atoi: optional leading spaces and sign, then the digits up to the first other character; 0 without any. A
+    // number too long for the firmware's int is kept as long.MaxValue, which no relay or time takes.
+    private static long Atoi(string text)
+    {
+        var index = 0;
+        while (index < text.Length && char.IsWhiteSpace(text[index]))
+        {
+            index++;
+        }
+
+        var negative = index < text.Length && text[index] == '-';
+        if (index < text.Length && text[index] is '-' or '+')
+        {
+            index++;
+        }
+
+        long value = 0;
+        for (; index < text.Length && char.IsAsciiDigit(text[index]); index++)
+        {
+            value = value * 10 + (text[index] - '0');
+            if (value > int.MaxValue)
+            {
+                return long.MaxValue;
+            }
+        }
+
+        return negative ? -value : value;
     }
 
     // As startPulse (pulse.c lines 31–55) for each relay: one whose pulse runs is left as it is, neither turned on nor
@@ -558,13 +749,14 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
         string? bytes = null,
         bool isError = false,
         bool isRoutine = false,
-        bool json = false)
+        bool json = false,
+        string extraHeaders = "")
     {
         Trace(BoardTraceDirection.Received, text, bytes ?? Vm204TraceText.Answer((int)statusCode, body), isError, isRoutine);
         var content = Encoding.ASCII.GetBytes(body);
         var header = string.Create(
             CultureInfo.InvariantCulture,
-            $"HTTP/1.1 {(int)statusCode} {Reason(statusCode)}\r\nContent-Type: {(json ? "application/json" : "text/plain")}\r\nContent-Length: {content.Length}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
+            $"HTTP/1.1 {(int)statusCode} {Reason(statusCode)}\r\n{extraHeaders}Content-Type: {(json ? "application/json" : "text/plain")}\r\nContent-Length: {content.Length}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
         return [.. Encoding.ASCII.GetBytes(header), .. content];
     }
 
@@ -574,6 +766,7 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
         {
             HttpStatusCode.OK => "OK",
             HttpStatusCode.BadRequest => "Bad Request",
+            HttpStatusCode.Unauthorized => "Unauthorized",
             _ => "Not Found",
         };
     }

@@ -64,6 +64,55 @@ public sealed class Vm204SimulatedBoardTests
         Assert.Equal(ChannelMask.None, board.Pulsing);
     }
 
+    // As the board's own page (Main/main.c lines 1139–1176): POST /relay/N/pulse behind its basic auth (401 with the
+    // firmware's WWW-Authenticate), the relay's pulse time from the settings page (60 s) or the seconds of a fourth word,
+    // through the same startPulse as the API, answered with the status.
+    [Fact]
+    public async Task Should_PulseAsTheBoardsOwnPage()
+    {
+        var time = new ManualTimeProvider();
+        await using var board = new Vm204Simulator("admin", "VM204", NullLogger.Instance) { TimeProvider = time };
+        board.Start();
+        var login = "Basic " + Convert.ToBase64String("admin:VM204"u8);
+
+        var refused = await SendAsync(board.Port, "POST", "/relay/1/pulse", authorization: null, body: "pulse");
+        Assert.StartsWith("HTTP/1.1 401 ", refused, StringComparison.Ordinal);
+        Assert.Contains("\r\nWWW-Authenticate: Basic realm=\"Protected Area\"\r\n", refused, StringComparison.Ordinal);
+        Assert.Equal("401", Code(await SendAsync(board.Port, "POST", "/relay/1/pulse", "Basic " + Convert.ToBase64String("admin:vm204"u8), "pulse")));
+        Assert.Equal("401", Code(await SendAsync(board.Port, "POST", "/relay/1/pulse", "Basic not*base64", "pulse")));
+        Assert.Equal(ChannelMask.None, board.State.Relays);
+
+        var pulse = await SendAsync(board.Port, "POST", "/relay/1/pulse", login, "pulse");
+        Assert.EndsWith("{\"relays\": [true,false,false,false],\"pulse\": [true,false,false,false],\"inputs\": [false,false,false,false],\"analog\": 0}", pulse, StringComparison.Ordinal);
+        Assert.Equal("200", Code(await SendAsync(board.Port, "GET", "/relay/2/PULSE/10", "basic " + Convert.ToBase64String("admin:VM204"u8), body: null)));
+        Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/3/pulse/0", login, "pulse")));
+        Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/5/pulse", login, "pulse")));
+        Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/4/pulse/2147484", login, "pulse")));
+        Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/4/pulse/-5", login, "pulse")));
+        Assert.Equal(ChannelMask.Of([1, 2, 3]), board.Pulsing);
+
+        // Nothing the firmware would crash on, nor on and off from the page, which aren't simulated.
+        Assert.Equal("400", Code(await SendAsync(board.Port, "POST", "/relay/4", login, "pulse")));
+        Assert.Equal("400", Code(await SendAsync(board.Port, "POST", "/relay/4/on", login, "pulse")));
+        Assert.Equal("400", Code(await SendAsync(board.Port, "POST", $"/relay/4/pulse/{new string('1', 130)}", login, "pulse")));
+        Assert.Equal("400", Code(await SendAsync(board.Port, "PUT", "/relay/4/pulse", login, "pulse")));
+        Assert.Equal(ChannelMask.Of([1, 2, 3]), board.State.Relays);
+
+        // A second pulse while one runs changes nothing, from the page as from the API.
+        time.Advance(TimeSpan.FromSeconds(5));
+        await board.StartPagePulseAsync(2, 30);
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(ChannelMask.Of([1, 3]), board.State.Relays);
+        time.Advance(TimeSpan.FromSeconds(50));
+        Assert.Equal(ChannelMask.None, board.State.Relays);
+        Assert.Equal(ChannelMask.None, board.Pulsing);
+
+        await board.StartPagePulseAsync(4);
+        Assert.Equal(ChannelMask.Of(4), board.Pulsing);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => board.StartPagePulseAsync(5));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => board.StartPagePulseAsync(1, 0));
+    }
+
     // The pulse's timer is in the board's memory: a power cut ends it, and its end never comes after the power is back.
     [Fact]
     public async Task Should_ForgetAPulse_AtAPowerCut()
@@ -187,6 +236,32 @@ public sealed class Vm204SimulatedBoardTests
     private static string Code(string response)
     {
         return response.Split(' ')[1];
+    }
+
+    private static async Task<string> SendAsync(int port, string method, string target, string? authorization, string? body)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", port, Cancel);
+        var stream = tcp.GetStream();
+        var head = new StringBuilder($"{method} {target} HTTP/1.1\r\nHost: board\r\n");
+        if (authorization is not null)
+        {
+            head.Append("Authorization: ").Append(authorization).Append("\r\n");
+        }
+
+        if (body is not null)
+        {
+            head.Append("Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ").Append(body.Length).Append("\r\n");
+        }
+
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"{head}\r\n"), Cancel);
+        if (body is not null)
+        {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(body), Cancel);
+        }
+
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        return await reader.ReadToEndAsync(Cancel);
     }
 
     private static async Task<string> GetAsync(int port, string target)
