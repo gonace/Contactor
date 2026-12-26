@@ -265,7 +265,7 @@ server that answers for this.
 2. It sends `10`. The board answers 3 bytes, and the module id names the model (`DevantechModels.ModelFor`). The
    original ETH002, ETH008, ETH484 and ETH8020 have the same module ids, so they are found as the -B models.
 3. It sends `7A`. `FF` (no password) or `01` to `1E` (unlocked) is a board found. `00` (locked) is a board that needs
-   a password.
+   a password, shown with its model from `10`.
 4. In the search, that is all: no password is sent. When a person adds a locked board and types its password, the same
    reads go once more, then `79` and the password: `01` is the board found, `02` a wrong password.
 5. It closes the connection.

@@ -9,9 +9,9 @@ namespace Contactor.Boards.Devantech;
 /// bytes), whose module id names the model (<see cref="DevantechModels.ModelFor"/>), then <c>7A</c> (whether it is
 /// locked, 1 byte). In the search that is all: a locked board is one that asks for a password, with its model. With
 /// the password a person typed for it, a locked board also gets <c>79</c> and the password, as the client unlocks it.
-/// Nothing that switches a relay or changes a setting. Every answer is read to its fixed length only, so a device that sends more
-/// than it was asked is no Devantech board. The board names only its model, never itself, so it has no name of its own
-/// here. Sources: the README ("Finding it on the network").
+/// Nothing that switches a relay or changes a setting. Every answer is read to its fixed length only, so a device that
+/// sends more than it was asked is no Devantech board. The board names only its model, never itself, so it has no name
+/// of its own here. Sources: the README ("Finding it on the network").
 /// </summary>
 public static class DevantechProbe
 {
