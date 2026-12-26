@@ -37,21 +37,21 @@ public sealed class DevantechProbeTests
         Assert.Equal(0UL, board.Relays);
     }
 
-    // A board with a TCP password: locked (0x7A answers 00), so it needs one, and the search sends none. With the right
-    // password it is found as its model, with a wrong one refused. A password the board can't take (a space) is never
-    // sent. Nothing is switched.
+    // A board with a TCP password: locked (0x7A answers 00), so it needs one, and the search sends none, but has its
+    // model from 0x10. With the right password it is found as its model, with a wrong one refused. A password the board
+    // can't take (a space) is never sent. Nothing is switched.
     [Fact]
     public async Task Should_AskForThePassword_AndSendOnlyOneTyped()
     {
         await using var board = Started(DevantechModels.Eth484, "apple");
 
         var search = await AskAsync(board.Port, "");
-        Assert.Equal(DeviceProbe.Password(given: false), search);
+        Assert.Equal(DeviceProbe.Password(given: false, model: DevantechModels.Eth484), search);
         Assert.Equal(["10", "7A"], board.ReceivedRequests);
 
         Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, DevantechModels.Eth484), await AskAsync(board.Port, "apple"));
-        Assert.Equal(DeviceProbe.Password(given: true), await AskAsync(board.Port, "pear"));
-        Assert.Equal(DeviceProbe.Password(given: true), await AskAsync(board.Port, "app le"));
+        Assert.Equal(DeviceProbe.Password(given: true, model: DevantechModels.Eth484), await AskAsync(board.Port, "pear"));
+        Assert.Equal(DeviceProbe.Password(given: true, model: DevantechModels.Eth484), await AskAsync(board.Port, "app le"));
 
         Assert.Equal(["10", "7A", "10", "7A", DevantechTraceText.HiddenPassword, "10", "7A", DevantechTraceText.HiddenPassword, "10", "7A"], board.ReceivedRequests);
         Assert.Equal(0UL, board.Relays);

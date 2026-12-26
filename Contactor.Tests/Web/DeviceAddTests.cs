@@ -137,9 +137,10 @@ public sealed class DeviceAddTests
         Assert.Equal((byte)0, vm208.Relays);
     }
 
-    // A Devantech board with a TCP password, found on its command port: a wrong password adds nothing, the right one
-    // makes it a finished board of its model, at its command port, with the password as its login (no user name). The
-    // search sent no password, and nothing switched a relay.
+    // A Devantech board with a TCP password, found on its command port: a wrong password adds nothing, one the app can't
+    // send (a space) is never sent and says why as Settings does, and the right one makes it a finished board of its
+    // model, at its command port, with the password as its login (no user name). The search sent no password, and
+    // nothing switched a relay.
     [Fact]
     public async Task Should_AddADevantechBoard_WithThePasswordTyped()
     {
@@ -155,6 +156,11 @@ public sealed class DeviceAddTests
         Assert.DoesNotContain(DevantechTraceText.HiddenPassword, locked.ReceivedRequests);
 
         Assert.Equal(DeviceAddOutcome.WrongPassword, (await add.AddAsync(device, "pear", John, Cancel)).Outcome);
+        var sent = locked.ReceivedRequests.Count;
+        var unusable = await add.AddAsync(device, "app le", John, Cancel);
+        var why = app.Services.GetRequiredService<BoardLoginText>().Problem(new LoginProblem(LoginProblemKind.PasswordCharacters));
+        Assert.Equal(new DeviceAddResult(DeviceAddOutcome.PasswordUnusable, Message: why), unusable);
+        Assert.Equal(sent, locked.ReceivedRequests.Count);
         var result = await add.AddAsync(device, "apple", John, Cancel);
 
         Assert.Equal(DeviceAddOutcome.Added, result.Outcome);

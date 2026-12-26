@@ -21,10 +21,18 @@ internal static class ClosingPort
         listener.Start();
         _ = Task.Run(async () =>
         {
+            // The listener is never stopped, so an error is one connection's (e.g. reset before it was taken): the loop
+            // goes on, or every later search would wait for an answer that never comes.
             while (true)
             {
-                using var tcp = await listener.AcceptTcpClientAsync();
-                tcp.Client.Close(0);
+                try
+                {
+                    using var tcp = await listener.AcceptTcpClientAsync();
+                    tcp.Client.Close(0);
+                }
+                catch (Exception ex) when (ex is SocketException or IOException)
+                {
+                }
             }
         });
         return ((IPEndPoint)listener.LocalEndpoint).Port;

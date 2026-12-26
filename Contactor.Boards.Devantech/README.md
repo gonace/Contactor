@@ -288,6 +288,9 @@ Sources, the same Devantech manuals as above (11 February 2026):
 - `7A` and `79`: *ETH1610* p. 18, *ETH484-B* p. 19, *ETH8020-B* p. 18. "0 - password protection is enabled and
   password entry is required before changes can be made", "1-30 - seconds until TCP/IP password protection is
   re-enabled", "255 - TCP/IP password is not enabled". `79`: "board will return 1 for success or 2 for failure".
+- Each connection starts locked and is unlocked on its own, so the probe's connection never unlocks the board for the
+  app's own connection or anyone else's: *ETH1610* p. 17 ("TCP access and commands": "Five connections are allowed at
+  any one time, these are independently protected but all using the same password").
 - The password locks only changes: *ETH1610* p. 9 ("Configuration", "TCP/IP Password": "the input password will be
   required to change any outputs via TCP/IP commands") and p. 18 ("TCP/IP Password": "a password will be required to be
   entered before relay states can be changed").

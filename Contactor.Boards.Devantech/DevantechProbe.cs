@@ -7,9 +7,9 @@ namespace Contactor.Boards.Devantech;
 /// port (<see cref="DevantechApi.DefaultPort"/>, 17494), and which model it is. One TCP connection, closed after, and
 /// only the commands the client sends first on every connection: <c>10</c> (its module id, hardware and firmware, 3
 /// bytes), whose module id names the model (<see cref="DevantechModels.ModelFor"/>), then <c>7A</c> (whether it is
-/// locked, 1 byte). In the search that is all: a locked board is one that asks for a password. With the password a
-/// person typed for it, a locked board also gets <c>79</c> and the password, as the client unlocks it. Nothing that
-/// switches a relay or changes a setting. Every answer is read to its fixed length only, so a device that sends more
+/// locked, 1 byte). In the search that is all: a locked board is one that asks for a password, with its model. With
+/// the password a person typed for it, a locked board also gets <c>79</c> and the password, as the client unlocks it.
+/// Nothing that switches a relay or changes a setting. Every answer is read to its fixed length only, so a device that sends more
 /// than it was asked is no Devantech board. The board names only its model, never itself, so it has no name of its own
 /// here. Sources: the README ("Finding it on the network").
 /// </summary>
@@ -82,19 +82,19 @@ public static class DevantechProbe
 
         if (password.Length == 0)
         {
-            return DeviceProbe.Password(given: false);
+            return DeviceProbe.Password(given: false, model: model);
         }
 
         // A password the board can't take is never sent: it can't be the board's.
         if (DevantechModels.CheckPassword(password) is not null)
         {
-            return DeviceProbe.Password(given: true);
+            return DeviceProbe.Password(given: true, model: model);
         }
 
         var result = await ExchangeAsync(tcp, stream, DevantechProtocol.Password(password), linked.Token, cancellationToken).ConfigureAwait(false);
         return result.Bytes is not { } passwordAnswer ? DeviceProbe.NotThisMake
             : passwordAnswer[0] == DevantechApi.PasswordAccepted ? new DeviceProbe(DeviceProbeOutcome.Found, model)
-            : passwordAnswer[0] == DevantechApi.PasswordRefused ? DeviceProbe.Password(given: true)
+            : passwordAnswer[0] == DevantechApi.PasswordRefused ? DeviceProbe.Password(given: true, model: model)
             : DeviceProbe.NotThisMake;
     }
 
