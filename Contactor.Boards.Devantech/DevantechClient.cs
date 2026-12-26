@@ -208,7 +208,7 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
     {
         if (!DevantechModels.Pulse.CanDo(length))
         {
-            throw new ArgumentOutOfRangeException(nameof(length), length, "A Devantech board pulses for 0.1 s to 25.5 s, in steps of 0.1 s.");
+            throw new ArgumentOutOfRangeException(nameof(length), length, DevantechModels.PulseRange);
         }
 
         return CommandAsync(mask, relay => DevantechProtocol.Pulse(relay, length), cancellationToken);

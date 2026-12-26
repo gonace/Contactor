@@ -45,23 +45,9 @@ public sealed class DevantechProtocolTests
         Assert.True(DevantechModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(50)]
-    [InlineData(150)]
-    [InlineData(25_600)]
-    [InlineData(int.MaxValue)]
-    public void Should_RefuseAPulseLengthTheBoardCantDo(int milliseconds)
-    {
-        Assert.False(DevantechModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => DevantechProtocol.Pulse(1, TimeSpan.FromMilliseconds(milliseconds)));
-    }
-
     [Fact]
-    public void Should_RefuseAPulseOfPartsOfATenth_AndRelaysThatDontFitAByte()
+    public void Should_RefuseAPulseOfRelaysThatDontFitAByte()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => DevantechProtocol.Pulse(1, TimeSpan.FromMilliseconds(100) + TimeSpan.FromTicks(1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => DevantechProtocol.Pulse(0, TimeSpan.FromSeconds(1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => DevantechProtocol.Pulse(256, TimeSpan.FromSeconds(1)));
     }

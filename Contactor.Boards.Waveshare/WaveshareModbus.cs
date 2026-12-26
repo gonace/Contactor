@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 
 namespace Contactor.Boards.Waveshare;
 
@@ -106,17 +107,13 @@ public static class WaveshareModbus
     /// <summary>
     /// FC 05 at the "flash on" address of <paramref name="relay"/> (1-based): the board turns it on, and off again by
     /// itself after <paramref name="length"/>, and echoes the request. Only a length <see cref="WaveshareModels.Pulse"/>
-    /// can do.
+    /// can do: <see cref="WaveshareClient.PulseAsync"/> checks it, so the time fits its register.
     /// </summary>
     public static WaveshareRequest FlashOn(byte unit, int relay, TimeSpan length)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(relay, ChannelMask.MaxChannels);
-        if (!WaveshareModels.Pulse.CanDo(length))
-        {
-            throw new ArgumentOutOfRangeException(nameof(length), length, "A Waveshare board pulses for 0.1 s to 3276.7 s, in steps of 0.1 s.");
-        }
-
+        Debug.Assert(WaveshareModels.Pulse.CanDo(length), "The client checks the length.");
         var time = (ushort)(length.Ticks / WaveshareApi.FlashUnit.Ticks);
         return Simple(unit, WaveshareApi.WriteSingleCoil, (ushort)(WaveshareApi.FlashOnAddress + relay - 1), time);
     }

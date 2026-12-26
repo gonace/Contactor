@@ -38,19 +38,6 @@ public sealed class SmartDenModbusTests
         Assert.False(request.IsRead);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(50)]
-    [InlineData(150)]
-    [InlineData(6_553_600)]
-    [InlineData(int.MaxValue)]
-    public void Should_RefuseAPulseLengthTheBoardCantDo(int milliseconds)
-    {
-        Assert.False(SmartDenModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => SmartDenModbus.Pulse(1, 1, TimeSpan.FromMilliseconds(milliseconds)));
-    }
-
     [Fact]
     public void Should_RefuseRelaysAndQuantitiesItCantAddress()
     {

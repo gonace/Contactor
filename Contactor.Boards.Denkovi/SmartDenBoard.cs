@@ -42,15 +42,10 @@ public sealed class SmartDenBoard : IRelayBoard
         return new ChannelMask(await _client.TurnOffAsync(ToMask(relays), cancellationToken).ConfigureAwait(false));
     }
 
-    // A relay per request, as ON: only the relays the board took. The length is checked before the relays, so
-    // anything wrong throws before a request goes out.
+    // A relay per request, as ON: only the relays the board took. The client checks the length, so anything wrong
+    // throws before a request goes out.
     public async Task<ChannelMask> PulseAsync(ChannelMask relays, TimeSpan length, CancellationToken cancellationToken = default)
     {
-        if (!SmartDenModels.Pulse.CanDo(length))
-        {
-            throw new ArgumentOutOfRangeException(nameof(length), length, SmartDenModbus.PulseRange);
-        }
-
         return new ChannelMask(await _client.PulseAsync(ToMask(relays), length, cancellationToken).ConfigureAwait(false));
     }
 

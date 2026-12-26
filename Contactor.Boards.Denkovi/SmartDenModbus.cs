@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 
 namespace Contactor.Boards.Denkovi;
 
@@ -106,22 +107,15 @@ public static class SmartDenModbus
     /// <summary>
     /// FC 06 at the pulse register of <paramref name="relay"/> (1-based): the board turns it on, and off again by
     /// itself after <paramref name="length"/>, and echoes the request. Only a length <see cref="SmartDenModels.Pulse"/>
-    /// can do.
+    /// can do: <see cref="SmartDenClient.PulseAsync"/> checks it, so the time fits its register.
     /// </summary>
     public static SmartDenRequest Pulse(ushort transaction, int relay, TimeSpan length, byte unit = SmartDenApi.UnitId)
     {
         CheckRelay(relay);
-        if (!SmartDenModels.Pulse.CanDo(length))
-        {
-            throw new ArgumentOutOfRangeException(nameof(length), length, PulseRange);
-        }
-
+        Debug.Assert(SmartDenModels.Pulse.CanDo(length), "The client checks the length.");
         var time = (ushort)(length.Ticks / SmartDenApi.PulseUnit.Ticks);
         return Simple(transaction, unit, SmartDenApi.WriteSingleRegister, (ushort)(SmartDenApi.PulseRegister + relay - 1), time);
     }
-
-    /// <summary>What <see cref="ArgumentOutOfRangeException"/> says for a pulse length the board can't do.</summary>
-    public const string PulseRange = "The smartDEN pulses for 0.1 s to 6553.5 s, in steps of 0.1 s.";
 
     /// <summary>Whether an FC 06 address is a relay's pulse register.</summary>
     public static bool IsPulse(ushort address)
