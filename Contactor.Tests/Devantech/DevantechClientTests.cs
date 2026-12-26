@@ -550,7 +550,7 @@ public sealed class DevantechClientTests
     }
 
     [Theory]
-    [InlineData(0)]
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
     [InlineData(-100 * TimeSpan.TicksPerMillisecond)]
     [InlineData(50 * TimeSpan.TicksPerMillisecond)]
     [InlineData(100 * TimeSpan.TicksPerMillisecond + 1)]

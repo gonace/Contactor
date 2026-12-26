@@ -57,6 +57,15 @@ public sealed class WaveshareModbusTests
         Assert.False(request.IsRead);
     }
 
+    [Theory]
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(3_276_800 * TimeSpan.TicksPerMillisecond)]
+    public void Should_RefuseAFlashLengthTheBoardCantDo(long ticks)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 1, TimeSpan.FromTicks(ticks)));
+    }
+
     [Fact]
     public void Should_RefuseAFlashOfRelaysItCantAddress()
     {

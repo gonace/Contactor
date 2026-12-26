@@ -45,6 +45,15 @@ public sealed class DevantechProtocolTests
         Assert.True(DevantechModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
     }
 
+    [Theory]
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(25_600 * TimeSpan.TicksPerMillisecond)]
+    public void Should_RefuseAPulseLengthTheBoardCantDo(long ticks)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DevantechProtocol.Pulse(1, TimeSpan.FromTicks(ticks)));
+    }
+
     [Fact]
     public void Should_RefuseAPulseOfRelaysThatDontFitAByte()
     {

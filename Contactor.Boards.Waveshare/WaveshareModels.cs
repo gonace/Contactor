@@ -17,7 +17,7 @@ public static class WaveshareModels
     /// </summary>
     public static PulseAbility Pulse { get; } = new(WaveshareApi.FlashUnit, WaveshareApi.FlashUnit * WaveshareApi.MaxFlashTime, WaveshareApi.FlashUnit);
 
-    /// <summary>What <see cref="ArgumentOutOfRangeException"/> says for a pulse length the boards can't do.</summary>
+    /// <summary>What <see cref="ArgumentOutOfRangeException"/> says for a pulse length the board can't do.</summary>
     public const string PulseRange = "A Waveshare board pulses for 0.1 s to 3276.7 s, in steps of 0.1 s.";
 
     public static BoardModel Relay8 { get; } = Create("waveshare-8", "Modbus PoE ETH Relay", relays: 8, inputs: 0);

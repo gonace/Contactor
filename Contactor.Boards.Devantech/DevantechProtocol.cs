@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 
 namespace Contactor.Boards.Devantech;
@@ -71,14 +70,19 @@ public static class DevantechProtocol
 
     /// <summary>
     /// 0x20 with a pulse time: one relay on, and off again by the board after <paramref name="length"/>, 1 byte answer.
-    /// Only a length <see cref="DevantechModels.Pulse"/> can do: <see cref="DevantechClient.PulseAsync"/> checks it, so
-    /// the pulse time fits its byte.
+    /// Only a length <see cref="DevantechModels.Pulse"/> can do: <see cref="DevantechClient.PulseAsync"/> checks it
+    /// before anything is sent, and this refuses one too, so a length that doesn't fit the byte (25.6 s would be 0x00,
+    /// a plain ON) never becomes a wrong frame.
     /// </summary>
     public static DevantechRequest Pulse(int relay, TimeSpan length)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(relay, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(relay, 255);
-        Debug.Assert(DevantechModels.Pulse.CanDo(length), "The client checks the length.");
+        if (!DevantechModels.Pulse.CanDo(length))
+        {
+            throw new ArgumentOutOfRangeException(nameof(length), length, DevantechModels.PulseRange);
+        }
+
         return new([DevantechApi.DigitalActive, (byte)relay, (byte)(length.Ticks / DevantechApi.PulseUnit.Ticks)], 1);
     }
 
