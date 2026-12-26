@@ -584,12 +584,14 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
 
     // The board's own page's relay route (Main/main.c lines 1139–1176), behind the page's basic auth
     // (httpServerAuthCallback, lines 712–742: the board's login, compared with strcmp). Its words split on "/": any first
-    // word, the relay by atoi, then the command in any case. Only "pulse" is simulated, as its ACTIVATE button sends it:
-    // the relay's pulse time from the settings page (the factory 60 s here), or the seconds of a fourth word by atoi
-    // when they aren't 0, through the same startPulse as /api/relay/pulse; the answer is the status. A relay outside 1–4
-    // starts nothing (the firmware would use a timer or a flag outside its arrays), and so does a time outside
-    // 1–2,147,483 s, as for /api/relay/pulse. A path the firmware would crash on (no relay or no command, or longer
-    // than its 128-byte copy) is a 400.
+    // word, the relay by atoi, then the command in any case. "pulse", as its ACTIVATE button sends it: the relay's pulse
+    // time from the settings page (the factory 60 s here), or the seconds of a fourth word by atoi when they aren't 0,
+    // through the same startPulse as /api/relay/pulse; the answer is the status. A relay outside 1–4 starts nothing
+    // (the firmware would use a flag outside its array, and past 4 a timer outside its array too), and so does a time
+    // outside 1–2,147,483 s, as for /api/relay/pulse. "on" and "off" switch the relay (setRelayValue) and aren't
+    // simulated, as the app doesn't use them: a 400. Any other command changes nothing and answers the status, as the
+    // firmware falls through to sendIoStatus (line 1176). A path the firmware would crash on (no relay or no command, or
+    // longer than its 128-byte copy) is a 400.
     private byte[] HandlePageRelay(string head, string path)
     {
         if (!HasPageLogin(head))
@@ -603,10 +605,15 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
             return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: not simulated", isError: true);
         }
 
-        if (!words[2].Equals("pulse", StringComparison.OrdinalIgnoreCase))
+        if (words[2].Equals("on", StringComparison.OrdinalIgnoreCase) || words[2].Equals("off", StringComparison.OrdinalIgnoreCase))
         {
             // On and off from the board's page aren't simulated; the app doesn't use them.
             return Respond(HttpStatusCode.BadRequest, "The request is badly formed", "Refused: not simulated", isError: true);
+        }
+
+        if (!words[2].Equals("pulse", StringComparison.OrdinalIgnoreCase))
+        {
+            return RespondStatus();
         }
 
         var relay = Atoi(words[1]);
@@ -634,19 +641,22 @@ public sealed class Vm204Simulator : ISimulatedBoard, ISimulatedBoardRejectConne
             return false;
         }
 
-        string decoded;
+        byte[] decoded;
         try
         {
-            decoded = Encoding.Latin1.GetString(Convert.FromBase64String(tokens[1]));
+            decoded = Convert.FromBase64String(tokens[1]);
         }
         catch (FormatException)
         {
             return false;
         }
 
-        var colon = decoded.IndexOf(':', StringComparison.Ordinal);
+        // The firmware compares bytes; browsers and curl send the login as UTF-8.
+        var colon = Array.IndexOf(decoded, (byte)':');
         var credentials = Volatile.Read(ref _credentials);
-        return colon >= 0 && decoded[..colon] == credentials.Username && decoded[(colon + 1)..] == credentials.Password;
+        return colon >= 0
+            && decoded.AsSpan(0, colon).SequenceEqual(Encoding.UTF8.GetBytes(credentials.Username))
+            && decoded.AsSpan(colon + 1).SequenceEqual(Encoding.UTF8.GetBytes(credentials.Password));
     }
 
     // As C's atoi: optional leading spaces and sign, then the digits up to the first other character; 0 without any. A

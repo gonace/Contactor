@@ -89,11 +89,18 @@ public sealed class Vm204SimulatedBoardTests
         Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/5/pulse", login, "pulse")));
         Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/4/pulse/2147484", login, "pulse")));
         Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/4/pulse/-5", login, "pulse")));
+        Assert.Equal("200", Code(await SendAsync(board.Port, "POST", "/relay/99999999999/pulse", login, "pulse")));
         Assert.Equal(ChannelMask.Of([1, 2, 3]), board.Pulsing);
 
-        // Nothing the firmware would crash on, nor on and off from the page, which aren't simulated.
+        // Another command changes nothing and answers the status, as the firmware falls through to sendIoStatus.
+        var toggle = await SendAsync(board.Port, "POST", "/relay/1/toggle", login, "pulse");
+        Assert.EndsWith("{\"relays\": [true,true,true,false],\"pulse\": [true,true,true,false],\"inputs\": [false,false,false,false],\"analog\": 0}", toggle, StringComparison.Ordinal);
+        Assert.Equal(ChannelMask.Of([1, 2, 3]), board.State.Relays);
+
+        // Nothing the firmware would crash on, nor on and off from the page, which switch the relay and aren't simulated.
         Assert.Equal("400", Code(await SendAsync(board.Port, "POST", "/relay/4", login, "pulse")));
         Assert.Equal("400", Code(await SendAsync(board.Port, "POST", "/relay/4/on", login, "pulse")));
+        Assert.Equal("400", Code(await SendAsync(board.Port, "POST", "/relay/4/OFF", login, "pulse")));
         Assert.Equal("400", Code(await SendAsync(board.Port, "POST", $"/relay/4/pulse/{new string('1', 130)}", login, "pulse")));
         Assert.Equal("400", Code(await SendAsync(board.Port, "PUT", "/relay/4/pulse", login, "pulse")));
         Assert.Equal(ChannelMask.Of([1, 2, 3]), board.State.Relays);
