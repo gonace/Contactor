@@ -206,6 +206,22 @@ public sealed class RunningBoard : IAsyncDisposable
     }
 
     /// <summary>
+    /// Starts a pulse of 5 s on a VM204's relay, as its own web page's route does (<c>/relay/N/pulse/5</c>): the relay
+    /// goes on now and off when it ends, and a pulse already running on it is left as it is. Nothing for another board, a
+    /// relay it doesn't have, or while the power is cut.
+    /// </summary>
+    public Task StartVm204PulseAsync(int relay)
+    {
+        if (Power?.IsPoweredOff == true || Board is not Vm204Simulator vm204 || relay < 1 || relay > Vm204Api.RelayCount)
+        {
+            return Task.CompletedTask;
+        }
+
+        Add(TrafficKind.AtBoard, string.Create(CultureInfo.InvariantCulture, $"A 5-second pulse started on relay {relay} here"));
+        return vm204.StartPagePulseAsync(relay, 5);
+    }
+
+    /// <summary>
     /// Stores 99:00 in a VM208 relay's schedule, a time the firmware keeps but the app can't read, or with
     /// <paramref name="reset"/> gives the relay the factory schedule back. Nothing for another board, a relay it doesn't
     /// have, or while the power is cut.

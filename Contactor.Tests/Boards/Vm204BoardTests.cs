@@ -178,7 +178,7 @@ public sealed class Vm204BoardTests
         await Wait.UntilAsync(() => Count(states) == 1);
         Assert.Equal(OwnRules.Empty, board.State.OwnRules);
 
-        await Velleman.Vm204ClientTests.PulseOnTheBoardAsync(simulator.Port, relay: 3, seconds: 60);
+        await Velleman.Vm204ClientTests.PulseOnTheBoardAsync(simulator.Port, relay: 3);
         await board.RefreshAsync(Cancel);
         await Wait.UntilAsync(() => Count(rules) == 1);
 

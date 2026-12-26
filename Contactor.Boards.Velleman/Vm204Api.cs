@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Contactor.Boards.Velleman;
 
 /// <summary>
@@ -55,8 +57,28 @@ public static class Vm204Api
     public const int PulseLongestSeconds = 2_147_483;
 
     /// <summary>
+    /// <c>POST /relay/N/pulse</c>, behind the page's basic auth: the board's own page's ACTIVATE button
+    /// (<c>resources/www/js/vm204.js</c> <c>sendPulse</c>, lines 100–117), which pulses relay N for its pulse time from
+    /// the settings page (<see cref="PagePulseDefaultSeconds"/>) through the same <c>startPulse</c> as
+    /// <see cref="RelayPulsePath"/>, and answers the status JSON. <c>/relay/N/pulse/S</c> pulses for S seconds instead
+    /// (0 or no number: the setting). <c>Main/main.c</c> <c>httpServerUriNotFoundCallback</c> lines 1139–1176 and
+    /// <c>httpServerAuthCallback</c> lines 712–742. The app never sends it; the simulator takes it.
+    /// </summary>
+    public static string PagePulsePath(int relay)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"/relay/{relay}/pulse");
+    }
+
+    /// <summary>
+    /// A relay's pulse time on the settings page when nobody changed it: 60 s (<c>Main/VM204.c</c>
+    /// <c>LoadDefaultSettings</c> lines 240–243). The page takes 1–4,000,000 s (<c>resources/www/settings.shtml</c>
+    /// line 158) and keeps it in the board's flash (<c>Main/VM204.c</c> lines 64 and 181).
+    /// </summary>
+    public const int PagePulseDefaultSeconds = 60;
+
+    /// <summary>
     /// What the app knows of the board's own rules (Issue #619): a pulse started on the board's own page
-    /// (<c>resources/www/index.shtml</c> and <c>js/vm204.js</c> <c>sendPulse</c>, then <c>/relayN/pulse</c>,
+    /// (<c>resources/www/index.shtml</c> and <c>js/vm204.js</c> <c>sendPulse</c>, then <c>POST /relay/N/pulse</c>,
     /// <c>Main/main.c</c> lines 1151–1169: the index page's ACTIVATE button, for the pulse time set on the settings page,
     /// 1–4,000,000 s, default 60 s) runs in the board's memory and turns its relay off when it ends. The app sees it in
     /// the status's <c>pulse</c> flags, but can't turn it off: the firmware has no route that stops a pulse. The status

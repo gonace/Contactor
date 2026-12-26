@@ -205,7 +205,7 @@ public sealed class Vm204ClientTests
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
         var reported = run.Changes.Count;
 
-        await PulseOnTheBoardAsync(simulator.Port, relay: 3, seconds: 60);
+        await PulseOnTheBoardAsync(simulator.Port, relay: 3);
         await run.PollAsync();
 
         var timer = new OwnRule(3, OwnRuleKind.Timer);
@@ -291,7 +291,7 @@ public sealed class Vm204ClientTests
         boardTime.Advance(TimeSpan.FromSeconds(2));
         await Wait.UntilAsync(() => simulator.Pulsing.IsEmpty);
         await run.PollAsync();
-        await PulseOnTheBoardAsync(simulator.Port, relay: 2, seconds: 60);
+        await PulseOnTheBoardAsync(simulator.Port, relay: 2);
         await run.PollAsync();
 
         var timer = new OwnRule(2, OwnRuleKind.Timer);
@@ -309,7 +309,7 @@ public sealed class Vm204ClientTests
         await using var run = ClientRun.Start(first.Port);
         await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
         Assert.Equal((byte)0b0010, await run.Client.PulseAsync(0b0010, 60, Cancel));
-        await PulseOnTheBoardAsync(second.Port, relay: 2, seconds: 60);
+        await PulseOnTheBoardAsync(second.Port, relay: 2);
 
         run.Client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
 
@@ -335,11 +335,18 @@ public sealed class Vm204ClientTests
     }
 
     // The board's own page starts a pulse in the same way: the flag says nothing about who started it.
-    internal static async Task PulseOnTheBoardAsync(int port, int relay, int seconds)
+    // As the board's own page's ACTIVATE button (js/vm204.js sendPulse): POST /relay/N/pulse with the body "pulse", behind
+    // the page's basic auth (the simulator's empty login), for the relay's pulse time from the settings page, 60 s.
+    internal static async Task PulseOnTheBoardAsync(int port, int relay)
     {
         using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
-        var key = Vm204Json.ReadKey(await http.GetByteArrayAsync(new Uri($"{Vm204Api.AuthPath}?user=&password=", UriKind.Relative), Cancel));
-        await http.GetByteArrayAsync(new Uri($"{Vm204Api.RelayPulsePath}?key={key}&relay={relay}&time={seconds}", UriKind.Relative), Cancel);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Vm204Api.PagePulsePath(relay), UriKind.Relative))
+        {
+            Content = new StringContent("pulse", Encoding.ASCII, "application/x-www-form-urlencoded"),
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(":"u8));
+        using var answer = await http.SendAsync(request, Cancel);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
     }
 
     [Fact]
