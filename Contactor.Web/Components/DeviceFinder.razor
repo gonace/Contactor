@@ -20,9 +20,9 @@
 @inject ILogger<DeviceFinder> Log
 
 @* "Find devices on the network" (Features/Discovery): asks every address of one network whether a Tasmota, Shelly,
-   Velleman VM208 or Devantech device answers, lists what it found, and adds the ticked ones. Shared by its page under Settings (BoardFind) and the
-   setup guide's "Which relay board?", where the first ticked device is the board the guide sets up. Only reads: nothing
-   is switched. *@
+   Velleman VM208 or Devantech device answers, lists what it found, and adds the ticked ones. Shared by its page under
+   Settings (BoardFind) and the setup guide's "Which relay board?", where the first ticked device is the board the
+   guide sets up. Only reads: nothing is switched. *@
 @if (_phase == Phase.Start)
 {
     @if (!InGuide)
@@ -305,7 +305,8 @@ else
 
     private Row? FirstTicked => Ticked.FirstOrDefault();
 
-    // The boards of the makes the search finds already in the app on the network searched: shown, never ticked or asked.
+    // The boards of the makes the search finds that the app already has on the network searched: shown, never
+    // ticked or asked.
     private List<LiveBoard> Already => [.. Registry.All.Where(b =>
         b.Model is { } model && (TasmotaModels.IsTasmota(model) || ShellyModels.IsShelly(model) || model.Id == Vm208Model.Model.Id || DevantechModels.IsDevantech(model))
         && !_added.Contains(b.BoardId) && _rows.All(r => r.AddedBoardId != b.BoardId)
