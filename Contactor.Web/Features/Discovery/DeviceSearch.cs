@@ -281,7 +281,7 @@ public sealed partial class DeviceSearch : IDisposable
                 {
                     device = await AskAsync(http, address, "", token).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+                catch (Exception ex) when (!token.IsCancellationRequested)
                 {
                     // Anything a probe didn't expect is that address's alone: it counts as nothing found, so the search
                     // goes on with the others. Only the search's own cancellation ends it. The search sends no password.
