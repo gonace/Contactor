@@ -210,7 +210,7 @@ public sealed class SimulatedPowerTests
     public async Task Should_GiveThePowerBack_AfterTheCutOnTheSimulatorsClock()
     {
         var time = new ManualTimeProvider();
-        await using var board = new RunningBoard(1, new Vm201Simulator(), null, fromSettings: false, time);
+        await using var board = new RunningBoard(1, new Vm201Simulator(), null, null, fromSettings: false, time);
         await board.SwitchRelayAsync(3, true);
 
         var cut = board.PowerCutAsync(TimeSpan.FromSeconds(30));
@@ -238,7 +238,7 @@ public sealed class SimulatedPowerTests
     public async Task Should_LeaveTheBoardWithoutPower_WhenItIsRemovedDuringTheCut()
     {
         var time = new ManualTimeProvider();
-        var board = new RunningBoard(1, new Vm201Simulator(), null, fromSettings: false, time);
+        var board = new RunningBoard(1, new Vm201Simulator(), null, null, fromSettings: false, time);
         var cut = board.RestartAsync();
         Assert.True(board.Power!.IsPoweredOff);
 

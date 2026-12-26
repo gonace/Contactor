@@ -143,6 +143,31 @@ public sealed class AddBoardFormTests : IAsyncDisposable
         Assert.Empty(_boards.Boards);
     }
 
+    // A board that always has a login (Issue #586): the panel starts with a new board's, refuses none, and the card says it.
+    [Fact]
+    public void Should_StartWithTheFactoryCommunity_AndRefuseNone_ForABoardThatAlwaysHasALogin()
+    {
+        var form = new AddBoardForm(_boards);
+        form.Open();
+        form.ChooseManufacturer("Denkovi");
+        form.ChooseModel("denkovi-daenetip2-v2-8");
+        Assert.Equal("private", form.Password);
+        form.Port = SimulatedBoardsTests.FreePort().ToString(CultureInfo.InvariantCulture);
+
+        form.Password = "";
+        Assert.Null(form.Add());
+        Assert.Equal("The board always has a community: write it as the password.", form.Error);
+        Assert.Empty(_boards.Boards);
+
+        form.Password = "apple";
+        Assert.NotNull(form.Add());
+        Assert.Equal("community apple", _boards.Boards.Single().Login);
+
+        // From the settings without one, it runs with the factory community, which its card shows.
+        Assert.Null(_boards.Add("denkovi-daenetip2-v2-8", SimulatedBoardsTests.FreePort(), null, null, fromSettings: true));
+        Assert.Equal("community private", _boards.Boards.Single(b => b.FromSettings).Login);
+    }
+
     [Fact]
     public void Should_LeaveThePortOutOfTheButton_WhileItIsntOne()
     {

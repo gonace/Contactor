@@ -9,7 +9,7 @@ public sealed class ShellyFormTests : IAsyncDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 11, 18, 0, 0, TimeSpan.Zero);
 
-    private readonly RunningBoard _board = new(1, new ShellySimulator(ShellyModels.TwoRelays), null, fromSettings: false, new FixedTimeProvider(Now));
+    private readonly RunningBoard _board = new(1, new ShellySimulator(ShellyModels.TwoRelays), null, null, fromSettings: false, new FixedTimeProvider(Now));
 
     public async ValueTask DisposeAsync()
     {

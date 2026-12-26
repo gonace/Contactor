@@ -16,7 +16,7 @@ public sealed class ShellyControlsTests : IAsyncDisposable
 
     public ShellyControlsTests()
     {
-        _board = new RunningBoard(1, _device, null, fromSettings: false, new FixedTimeProvider(Now));
+        _board = new RunningBoard(1, _device, null, null, fromSettings: false, new FixedTimeProvider(Now));
     }
 
     private ShellyControls Controls => _board.Shelly!;
@@ -29,7 +29,7 @@ public sealed class ShellyControlsTests : IAsyncDisposable
     [Fact]
     public async Task Should_HaveNoShellyControls_ForAnotherBoard()
     {
-        await using var board = new RunningBoard(2, new Contactor.Boards.Velleman.Vm201Simulator(), null, fromSettings: false, new FixedTimeProvider(Now));
+        await using var board = new RunningBoard(2, new Contactor.Boards.Velleman.Vm201Simulator(), null, null, fromSettings: false, new FixedTimeProvider(Now));
 
         Assert.Null(board.Shelly);
         Assert.NotNull(_board.Shelly);
@@ -53,7 +53,7 @@ public sealed class ShellyControlsTests : IAsyncDisposable
     [Fact]
     public async Task Should_NotAskTheAppToWait_WithoutAPassword()
     {
-        await using var board = new RunningBoard(2, new ShellySimulator(ShellyModels.OneRelay), null, fromSettings: false, new FixedTimeProvider(Now));
+        await using var board = new RunningBoard(2, new ShellySimulator(ShellyModels.OneRelay), null, null, fromSettings: false, new FixedTimeProvider(Now));
         var device = (ShellySimulator)board.Board;
 
         Assert.False(board.Shelly!.HasPassword);

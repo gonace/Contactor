@@ -89,7 +89,7 @@ public sealed class SimulatedSlowAndLoginTests
     public async Task Should_TurnDownALoginTheBoardDoesntTake(string type, string username, string password, string newUsername, string newPassword, string error)
     {
         var model = SimulatorCatalogue.Find(type)!;
-        await using var board = new RunningBoard(1, model.Create(username, password, NullLogger.Instance, TimeProvider.System), username, fromSettings: false, new FixedTimeProvider(Now));
+        await using var board = new RunningBoard(1, model.Create(username, password, NullLogger.Instance, TimeProvider.System), username, password, fromSettings: false, new FixedTimeProvider(Now));
 
         var refused = board.ChangeLogin(newUsername, newPassword);
 
@@ -102,7 +102,7 @@ public sealed class SimulatedSlowAndLoginTests
     [Fact]
     public async Task Should_ChangeTheLogin_AndSayItWithoutThePassword()
     {
-        await using var board = new RunningBoard(1, new Vm201Simulator("admin", "secret", NullLogger.Instance), "admin", fromSettings: false, new FixedTimeProvider(Now));
+        await using var board = new RunningBoard(1, new Vm201Simulator("admin", "secret", NullLogger.Instance), "admin", "secret", fromSettings: false, new FixedTimeProvider(Now));
 
         Assert.Null(board.ChangeLogin(" root", "newpw"));
 
@@ -110,7 +110,7 @@ public sealed class SimulatedSlowAndLoginTests
         Assert.Equal("Login changed here to user  root: the app's no longer fits", board.Traffic[0].Text);
         Assert.DoesNotContain(board.Traffic, t => t.Text.Contains("newpw", StringComparison.Ordinal));
 
-        await using var none = new RunningBoard(2, new Vm201Simulator(), null, fromSettings: false, new FixedTimeProvider(Now));
+        await using var none = new RunningBoard(2, new Vm201Simulator(), null, null, fromSettings: false, new FixedTimeProvider(Now));
         Assert.Equal("The board has no login to change.", none.ChangeLogin("a", "b"));
     }
 

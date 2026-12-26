@@ -1,4 +1,5 @@
 using System.Globalization;
+using Contactor.Boards;
 
 namespace Contactor.Simulator;
 
@@ -30,7 +31,7 @@ public sealed class AddBoardForm
 
     public string Username { get; set; } = "";
 
-    /// <summary>As typed; never shown anywhere but in its own field.</summary>
+    /// <summary>As typed; for a model that always has a login it starts as a new board's, e.g. a community "private".</summary>
     public string Password { get; set; } = "";
 
     public string? Error { get; private set; }
@@ -59,7 +60,7 @@ public sealed class AddBoardForm
         }
     }
 
-    /// <summary>Opens the panel afresh: the catalogue's first model, its next free port, no login.</summary>
+    /// <summary>Opens the panel afresh: the catalogue's first model, its next free port, and its login as a new board's.</summary>
     public void Open()
     {
         IsOpen = true;
@@ -91,7 +92,8 @@ public sealed class AddBoardForm
     }
 
     /// <summary>
-    /// Chooses one of the manufacturer's models, with its next free port and no login, as its login fields may be others;
+    /// Chooses one of the manufacturer's models, with its next free port and its login as a new board's (none for most), as
+    /// its login fields may be others;
     /// nothing for an id it doesn't have, or the one chosen.
     /// </summary>
     public void ChooseModel(string? id)
@@ -135,6 +137,17 @@ public sealed class AddBoardForm
             return null;
         }
 
+        // A board that always has a login can't be added without one: the app would ask for a login nobody set.
+        if (Model.Model.LoginRequired && (Password.Length == 0 || (!Model.Model.PasswordOnly && Username.Trim().Length == 0)))
+        {
+            Error = Model.LoginFields == SimulatorLoginFields.UsernameAndPassword
+                ? "The board always has a login: write its user name and password."
+                : Model.Model.LoginHint is { Kind: LoginHintKind.SnmpCommunity }
+                    ? "The board always has a community: write it as the password."
+                    : "The board always has a password: write it.";
+            return null;
+        }
+
         Error = _boards.Add(Model.Model.Id, port, Username.Trim(), Password);
         if (Error is not null)
         {
@@ -150,11 +163,11 @@ public sealed class AddBoardForm
         return SimulatorCatalogue.Manufacturers.First(m => m.Models.Contains(model));
     }
 
-    // Another model: its own port, no login, and an error about the one before no longer applies.
+    // Another model: its own port, its login as a new board's, and an error about the one before no longer applies.
     private void StartModel()
     {
         Username = "";
-        Password = "";
+        Password = Model.FactoryPassword;
         Error = null;
         OfferPort();
     }
