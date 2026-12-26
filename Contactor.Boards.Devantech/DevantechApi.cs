@@ -34,7 +34,7 @@ public static class DevantechApi
     public const byte GetAnalog = 0x32;
 
     /// <summary>
-    /// 0x34: all analog inputs at once, only on the ETH1610: 2 bytes per input as for <see cref="GetAnalog"/>, input 1
+    /// 0x34: all analog inputs at once, only on the ETH1610 and ETH1620: 2 bytes per input as for <see cref="GetAnalog"/>, input 1
     /// first, 32 bytes for its 16.
     /// </summary>
     public const byte GetAllAnalog = 0x34;

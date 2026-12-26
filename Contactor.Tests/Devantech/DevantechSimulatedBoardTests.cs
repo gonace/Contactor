@@ -72,15 +72,51 @@ public sealed class DevantechSimulatedBoardTests
     }
 
     [Fact]
-    public async Task Should_AnswerNothingTo0x78_OnTheEth1610()
+    public async Task Should_LayOutTheEth1620_AsItsManualSays()
     {
-        // The ETH1610's command table has no 0x78 (manual pp. 17–18); the ETH008-B answers it.
-        await using var simulator = Started(DevantechModels.Eth1610);
+        var time = new ManualTimeProvider();
+        await using var simulator = Started(DevantechModels.Eth1620, time: time);
+        await simulator.SwitchRelayAsync(1, true);
+        await simulator.SwitchRelayAsync(10, true);
+        await simulator.SwitchRelayAsync(20, true);
+        using var board = await Board.ConnectAsync(simulator);
+
+        // Module id 51, relays 1–8, 9–16 and 17–20 in the three bytes of 0x24, 2 bytes to 0x25 (manual p. 17).
+        Assert.Equal("33 02 1C", await board.AskAsync("10", 3));
+        Assert.Equal("01 02 08", await board.AskAsync("24", 3));
+        Assert.Equal("00 00", await board.AskAsync("25", 2));
+
+        // The manual's example: output 2 on for 5 s (0x32 × 100 ms), then off by itself.
+        Assert.Equal("00", await board.AskAsync("20 02 32", 1));
+        Assert.Equal("03 02 08", await board.AskAsync("24", 3));
+        time.Advance(TimeSpan.FromMilliseconds(4900));
+        Assert.Equal(0b11UL | (1UL << 9) | (1UL << 19), simulator.Relays);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        Assert.Equal("01 02 08", await board.AskAsync("24", 3));
+
+        // 0x23 with 3 bytes sets all twenty; there is no relay 21.
+        Assert.Equal("00", await board.AskAsync("23 FF FF 0F", 1));
+        Assert.Equal("FF FF 0F", await board.AskAsync("24", 3));
+        Assert.Equal("01", await board.AskAsync("20 15 00", 1));
+        Assert.Equal(0xF_FFFFUL, simulator.Relays);
+
+        // The app doesn't use its inputs (their order isn't in the manual), so none can be set at the board.
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => simulator.SetInputAsync(1, true));
+    }
+
+    [Theory]
+    [InlineData("devantech-eth1610", "00 00")]
+    [InlineData("devantech-eth1620", "00 00 00")]
+    public async Task Should_AnswerNothingTo0x78_OnTheEth1610AndEth1620(string id, string relays)
+    {
+        // Their command tables have no 0x78 (manuals pp. 17–18); the ETH008-B answers it.
+        var model = DevantechModels.All.Single(m => m.Id == id);
+        await using var simulator = Started(model);
         using var board = await Board.ConnectAsync(simulator);
 
         await board.SendAsync("78");
         await Wait.UntilAsync(() => simulator.UnansweredCount == 1);
-        Assert.Equal("00 00", await board.AskAsync("24", 2));
+        Assert.Equal(relays, await board.AskAsync("24", DevantechModels.Layout(model).OutputBytes));
 
         await using var eth008 = Started(DevantechModels.Eth008);
         using var other = await Board.ConnectAsync(eth008);
@@ -427,12 +463,14 @@ public sealed class DevantechSimulatedBoardTests
         Assert.Equal("00 01", await third.AskAsync("32 10", 2));
     }
 
-    [Fact]
-    public async Task Should_AnswerAllSixteenAnalogInputs_InThirtyTwoBytes_OnTheEth1610()
+    [Theory]
+    [InlineData("devantech-eth1610")]
+    [InlineData("devantech-eth1620")]
+    public async Task Should_AnswerAllSixteenAnalogInputs_InThirtyTwoBytes_OnTheEth1610AndEth1620(string id)
     {
         // 0x34: "all 16 inputs … high and then low byte for each with input 1 transmitted first. A total of 32 bytes"
-        // (ETH1610 p. 18).
-        await using var simulator = Started(DevantechModels.Eth1610);
+        // (ETH1610 p. 18, ETH1620 p. 18).
+        await using var simulator = Started(DevantechModels.All.Single(m => m.Id == id));
         await simulator.SetAnalogAsync(1, 1023);
         await simulator.SetAnalogAsync(2, 256);
         await simulator.SetAnalogAsync(16, 5);

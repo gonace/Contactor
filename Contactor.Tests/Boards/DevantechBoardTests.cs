@@ -15,6 +15,7 @@ public sealed class DevantechBoardTests
     [InlineData("devantech-eth002", "Devantech ETH002-B", 2, 0, 0, 0, 18)]
     [InlineData("devantech-eth008", "Devantech ETH008-B", 8, 0, 0, 0, 19)]
     [InlineData("devantech-eth1610", "Devantech ETH1610", 10, 0, 16, 5.0, 52)]
+    [InlineData("devantech-eth1620", "Devantech ETH1620", 20, 0, 16, 5.0, 51)]
     [InlineData("devantech-eth484", "Devantech ETH484-B", 4, 8, 4, 3.3, 20)]
     [InlineData("devantech-eth8020", "Devantech ETH8020-B", 20, 8, 8, 5.0, 21)]
     public void Should_DescribeEachModel(string id, string name, int relays, int inputs, int analog, double fullScaleVolts, byte moduleId)

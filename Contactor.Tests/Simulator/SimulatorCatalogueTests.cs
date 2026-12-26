@@ -19,6 +19,7 @@ public sealed class SimulatorCatalogueTests
     [InlineData("denkovi-daenetip2-v2-8", 8161)]
     [InlineData("denkovi-daenetip2-v2-2", 8161)]
     [InlineData("devantech-eth1610", 17494)]
+    [InlineData("devantech-eth1620", 17494)]
     [InlineData("advantech-adam-6060", 8502)]
     [InlineData("advantech-adam-6066", 8502)]
     [InlineData("advantech-adam-6260", 8502)]
@@ -71,7 +72,7 @@ public sealed class SimulatorCatalogueTests
         var manufacturers = SimulatorCatalogue.Manufacturers;
 
         Assert.Equal(["Advantech", "Denkovi", "Devantech", "Shelly", "Tasmota", "Velleman", "Waveshare"], manufacturers.Select(m => m.Name));
-        Assert.Equal([3, 4, 5, 4, 4, 3, 5], manufacturers.Select(m => m.Models.Count));
+        Assert.Equal([3, 4, 6, 4, 4, 3, 5], manufacturers.Select(m => m.Models.Count));
         Assert.Equal(SimulatorCatalogue.All.Count, manufacturers.Sum(m => m.Models.Count));
         Assert.All(manufacturers, m => Assert.All(m.Models, model => Assert.Equal(m.Name, model.Model.Brand)));
     }
@@ -84,7 +85,7 @@ public sealed class SimulatorCatalogueTests
 
         Assert.Equal(["VM201", "VM204", "VM208"], Names("Velleman"));
         Assert.Equal(["ADAM-6060", "ADAM-6066", "ADAM-6260"], Names("Advantech"));
-        Assert.Equal(["ETH002-B", "ETH008-B", "ETH484-B", "ETH1610", "ETH8020-B"], Names("Devantech"));
+        Assert.Equal(["ETH002-B", "ETH008-B", "ETH484-B", "ETH1610", "ETH1620", "ETH8020-B"], Names("Devantech"));
         Assert.Equal(["DAEnetIP2 v2 2-relay kit", "DAEnetIP2 v2 8-relay kit", "DAEnetIP2 v2 16-relay kit", "smartDEN IP-16R-MT"], Names("Denkovi"));
         Assert.Equal(["Gen2+ 1", "Gen2+ 2", "Gen2+ 3", "Gen2+ 4"], Names("Shelly"));
         Assert.Equal(["1-relay device", "2-relay device", "3-relay device", "4-relay device"], Names("Tasmota"));
