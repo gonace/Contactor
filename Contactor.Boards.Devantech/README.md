@@ -66,15 +66,15 @@ Two other Devantech ETH boards speak the same commands, but the app doesn't supp
 the app's sense, and each would need a new idea in the app that nobody asked for. Simplicity comes first.
 
 - **ETH24V008H** (module id 54): eight 24 V high-side outputs, not relays, whose terminals can also be 24 V inputs. "The
-  terminals can be used as 24vdc inputs" (*ETH24V008H Documentation*, Devantech, copyright 2024,
+  terminals can be used as 24vdc inputs" (*ETH24V008H Technical Documentation*, Devantech, copyright 2024,
   `robot-electronics.co.uk/files/eth24v008h.pdf`, "Overview" p. 1). An output that is on also reads as an input that is on
   ("When the output is switched high the corresponding input will read high also", p. 2), and 0x24 and 0x25 each answer
   1 byte ("TCP access and commands" p. 14). The app would need terminals that are
   an output or an input, as a person wires them.
 - **ETH044** (module id 29): four 230 V solid-state relays with a power level from 0 to 100 %, and 4 digital I/O lines.
   0x20 and 0x21 take 1 to 4 for the relays and 9 to 12 for the I/O lines, 0x24 answers the relays and the I/O lines in
-  two bytes, and 0x30 sets a relay's power in % (*ETH044 Technical Documentation*, the web page
-  `robot-electronics.co.uk/htm/eth044tech.htm`, "Overview" and the command table). The app would need a power level
+  two bytes, and 0x30 sets a relay's power in % (*ETH044 Technical Documentation*, an undated web page, read
+  26 December 2026, `robot-electronics.co.uk/htm/eth044tech.htm`, "Overview" and the command table). The app would need a power level
   per relay and outputs with gaps in their numbers.
 
 When a person's board answers 0x10 with one of these ids, the app says which board it is ("The board at this address is
@@ -355,9 +355,8 @@ When `Host` is empty, the setup guide asks for the address.
 - It answers 0x10, 0x20, 0x21, 0x23, 0x24, 0x77, 0x79, 0x7A and 0x7B, 0x25 on the models that answer it (the ETH1610
   and ETH1620 with 2 bytes of 0: they have no inputs to set), and 0x78 on all but the ETH1610 and ETH1620.
 - It answers 0x32 on the ETH1610, ETH1620, ETH484-B and ETH8020-B, and 0x34 on the ETH1610 and ETH1620, in the manuals'
-  format. It gives no
-  answer to 0x32 for an input the model doesn't have (the manuals don't say what the board does), and none to 0x33,
-  which the app doesn't use.
+  format. It gives no answer to 0x32 for an input the model doesn't have (the manuals don't say what the board does),
+  and none to 0x33, which the app doesn't use.
 - It gives no answer to a command that it does not know.
 - It reads each TCP packet as the commands in it, and a password as the rest of its packet.
 - With a password, each connection starts locked and locks again after 30 s without a command. A relay command while
@@ -374,12 +373,13 @@ When `Host` is empty, the setup guide asks for the address.
 
 ## To check on a real board
 
-> **Warning: check the first five points first, before anything is connected to the relays.**
+> **Warning: check the first six points first, before anything is connected to the relays.**
 
 - The layouts of the ETH484-B and the ETH8020-B: the byte orders of 0x24 and 0x25, and the input bit order.
 - That an input bit of 1 means a closed contact.
 - The relay states after a power cut, with "Latched Outputs" on and off. The recorded ETH008-B had all relays off.
 - The ETH1610's 0x24 and 0x23: that relays 9 and 10 are bits 0 and 1 of the second byte.
+- The ETH1620's 0x24: that relays 17 to 20 are bits 0 to 3 of the third byte.
 - The pulse: that the relay goes off by itself after `tt` × 100 ms, and what a 0x20, 0x21 or a second pulse for the
   relay does to a pulse that runs.
 - What 0x20 and 0x21 answer while the board is locked. The app expects `01`.
@@ -390,7 +390,6 @@ When `Host` is empty, the setup guide asks for the address.
 - The ETH1610's 0x25: which bit is which input, what an input is on the terminals (its manual shows 16 analog inputs
   and no digital ones), and that a set bit means an active input. Then the app can read them.
 - If the ETH1610 answers 0x78, which its manual does not list.
-- The ETH1620's 0x24: that relays 17 to 20 are bits 0 to 3 of the third byte.
 - The ETH1620's 0x25, as for the ETH1610: which bit is which input, whether the board has digital inputs at all (its
   "Overview" names only 16 analogue inputs, p. 1, while its input mapping and email pages speak of 8 inputs, pp. 10 and
   12), and that a set bit means an active input. Then the app can read them.
