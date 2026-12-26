@@ -37,7 +37,7 @@ public sealed class DevantechProtocolTests
     [InlineData(2, 5000, "20 02 32")]
     public void Should_BuildAPulse_InTenthsOfASecond(int relay, int milliseconds, string bytes)
     {
-        // 20 02 32 is the ETH1610 manual's example (p. 17): output 2 for 5 s.
+        // 20 02 32 is the ETH1610 and ETH1620 manuals' example (p. 17): output 2 for 5 s.
         var request = DevantechProtocol.Pulse(relay, TimeSpan.FromMilliseconds(milliseconds));
 
         Assert.Equal(bytes, DevantechProtocol.Hex(request.Bytes));
@@ -78,6 +78,7 @@ public sealed class DevantechProtocolTests
     [InlineData("devantech-eth002", 1, 0)]
     [InlineData("devantech-eth008", 1, 0)]
     [InlineData("devantech-eth1610", 2, 2)]
+    [InlineData("devantech-eth1620", 3, 2)]
     [InlineData("devantech-eth484", 2, 2)]
     [InlineData("devantech-eth8020", 3, 4)]
     public void Should_AskForAsManyBytes_AsTheModelSends(string id, int outputs, int inputs)
@@ -154,6 +155,8 @@ public sealed class DevantechProtocolTests
     [InlineData("devantech-eth1610", 52, null)]
     [InlineData("devantech-eth1610", 20, "The board at this address is an ETH484, not an ETH1610.")]
     [InlineData("devantech-eth8020", 52, "The board at this address is an ETH1610, not an ETH8020.")]
+    [InlineData("devantech-eth1620", 51, null)]
+    [InlineData("devantech-eth1620", 52, "The board at this address is an ETH1610, not an ETH1620.")]
     [InlineData("devantech-eth484", 99, "The board at this address says it is module 99, not an ETH484.")]
     public void Should_SayWhichBoardIsThere_WhenItIsNotTheModel(string id, byte moduleId, string? message)
     {
@@ -233,8 +236,8 @@ public sealed class DevantechProtocolTests
     }
 
     [Fact]
-    public void Should_ReadAllAnalogInputsAtOnce_OnlyOnTheEth1610()
+    public void Should_ReadAllAnalogInputsAtOnce_OnlyOnTheEth1610AndEth1620()
     {
-        Assert.Equal(["devantech-eth1610"], DevantechModels.All.Where(m => DevantechModels.Layout(m).AllAnalog).Select(m => m.Id));
+        Assert.Equal(["devantech-eth1610", "devantech-eth1620"], DevantechModels.All.Where(m => DevantechModels.Layout(m).AllAnalog).Select(m => m.Id));
     }
 }

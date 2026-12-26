@@ -17,7 +17,9 @@ public sealed record DevantechRequest(byte[] Bytes, int AnswerLength)
 /// </summary>
 public static class DevantechProtocol
 {
-    /// <summary>The longest answer the app reads: the ETH1610's 0x34, 2 bytes for each of its 16 analog inputs.</summary>
+    /// <summary>
+    /// The longest answer the app reads: the 0x34 of the ETH1610 and ETH1620, 2 bytes for each of their 16 analog inputs.
+    /// </summary>
     public const int MaxAnswerBytes = 32;
 
     /// <summary>The bytes of one analog value in an answer to 0x32 or 0x34.</summary>
@@ -52,7 +54,7 @@ public static class DevantechProtocol
         return new([DevantechApi.GetAnalog, (byte)input], AnalogValueBytes);
     }
 
-    /// <summary>0x34: all <paramref name="count"/> analog inputs at once, 2 bytes each; only the ETH1610 has it.</summary>
+    /// <summary>0x34: all <paramref name="count"/> analog inputs at once, 2 bytes each; only the ETH1610 and ETH1620 have it.</summary>
     public static DevantechRequest GetAllAnalog(int count)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);

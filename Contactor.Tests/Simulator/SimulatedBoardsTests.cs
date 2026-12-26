@@ -134,6 +134,7 @@ public sealed class SimulatedBoardsTests : IAsyncDisposable
     [InlineData("devantech-eth002")]
     [InlineData("devantech-eth008")]
     [InlineData("devantech-eth1610")]
+    [InlineData("devantech-eth1620")]
     [InlineData("devantech-eth484")]
     [InlineData("DEVANTECH-ETH8020 ")]
     public void Should_RunEachDevantechModel_WithOrWithoutAPassword(string type)
@@ -414,6 +415,7 @@ public sealed class SimulatedBoardsTests : IAsyncDisposable
 
     [Theory]
     [InlineData("devantech-eth1610", 16, "Analog input 16 set to 1023 (5.00 V) here")]
+    [InlineData("devantech-eth1620", 16, "Analog input 16 set to 1023 (5.00 V) here")]
     [InlineData("devantech-eth484", 4, "Analog input 4 set to 1023 (3.30 V) here")]
     [InlineData("devantech-eth8020", 8, "Analog input 8 set to 1023 (5.00 V) here")]
     public async Task Should_SetTheDevantechAnalogInputs_AndLogIt_OnlyWhenItChanges(string type, int count, string text)

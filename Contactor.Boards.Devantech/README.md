@@ -3,13 +3,13 @@
 How the app talks to these boards. What every board shares (`IRelayBoard`, `IBoardConnection`, the board catalogue) is
 in `docs/ARCHITECTURE.md`.
 
-This project connects Contactor to five Devantech ETH relay boards. It has the command bytes, the client, the adapters
+This project connects Contactor to six Devantech ETH relay boards. It has the command bytes, the client, the adapters
 for the app and a simulator. It has no web or database code.
 
 Nobody has tested the app on a real board yet. Devantech's own site was not reachable when the first four models were
 written, so their facts come from copies of Devantech's documents and code, and from a session recorded on a real
-ETH008-B. The ETH1610's come from its own manual on Devantech's site. The list in "To check on a real board" shows what
-is not known.
+ETH008-B. The ETH1610's and the ETH1620's come from their own manuals on Devantech's site. The list in "To check on a
+real board" shows what is not known.
 
 ## Sources
 
@@ -24,6 +24,9 @@ is not known.
 - *ETH1610 Technical Documentation*, Devantech, 02/11/26 (11 February 2026), `robot-electronics.co.uk/files/eth1610.pdf`:
   "Overview" (p. 1), "Analogue Inputs" (p. 4), "Access from the Internet" (p. 7), "TCP access and commands" (pp. 17–18)
   and "TCP/IP Password" (p. 18). For the ETH1610, every command and answer below is from these pages.
+- *ETH1620 Technical Documentation*, Devantech, 02/11/26 (11 February 2026), `robot-electronics.co.uk/files/eth1620.pdf`:
+  "Overview" (p. 1), "Analogue Inputs" (p. 4), "Access from the Internet" (p. 7), "TCP access and commands" (pp. 17–18)
+  and "TCP/IP Password" (p. 18). For the ETH1620, every command and answer below is from these pages.
 - *ETH484-B Technical Documentation*, Devantech, 02/11/26 (11 February 2026), `robot-electronics.co.uk/files/eth484b.pdf`:
   "Overview" (p. 1), "Analogue Inputs" (p. 5) and "TCP access and commands" (p. 18). The analog inputs of the ETH484-B
   come from these pages.
@@ -40,19 +43,42 @@ is not known.
 | `devantech-eth002` | Devantech ETH002-B | 2 | 0 | 0 | 18 | 1 | none | 0.1 s to 25.5 s | optional TCP password |
 | `devantech-eth008` | Devantech ETH008-B | 8 | 0 | 0 | 19 | 1 | none | 0.1 s to 25.5 s | optional TCP password |
 | `devantech-eth1610` | Devantech ETH1610 | 10 | 0 (see below) | 16, 0–5 V | 52 | 2 | 2, not read | 0.1 s to 25.5 s | optional TCP password |
+| `devantech-eth1620` | Devantech ETH1620 | 20 | 0 (see below) | 16, 0–5 V | 51 | 3 | 2, not read | 0.1 s to 25.5 s | optional TCP password |
 | `devantech-eth484` | Devantech ETH484-B | 4 | 8 | 4, 0–3.3 V | 20 | 2 | 2 | 0.1 s to 25.5 s | optional TCP password |
 | `devantech-eth8020` | Devantech ETH8020-B | 20 | 8 | 8, 0–5 V | 21 | 3 | 4 | 0.1 s to 25.5 s | optional TCP password |
 
-All five use port 17494. Their only login is an optional TCP password. `DevantechModels` has the five models and
+All six use port 17494. Their only login is an optional TCP password. `DevantechModels` has the six models and
 their layouts. The original ETH002, ETH008, ETH484 and ETH8020 have the same module ids, so the app also takes them.
 
-The ETH1610, ETH484-B and ETH8020-B also have analog inputs. The app reads them on every poll (see "Analog inputs"
+The ETH1610, ETH1620, ETH484-B and ETH8020-B also have analog inputs. The app reads them on every poll (see "Analog inputs"
 below).
 
-The app reads no inputs of the ETH1610. Its manual says 0x25 answers 2 bytes for 16 digital inputs, a set bit meaning an
-active input (p. 17), but not which bit is which input, and no other Devantech document or code says it either: the
-ETH484 and ETH8020 documents only cover 8 inputs in the last byte, and Devantech's `ethx_java` gives the ETH1610 no
-digital input bytes at all. So the ETH1610 is relays only until a real board shows the order.
+The app reads no inputs of the ETH1610 or the ETH1620. Each manual says 0x25 answers 2 bytes for 16 digital inputs, a set
+bit meaning an active input (p. 17), but not which bit is which input, and no other Devantech document or code says it
+either: the ETH484 and ETH8020 documents only cover 8 inputs in the last byte, and Devantech's `ethx_java` gives the
+ETH1610 no digital input bytes at all. The ETH1620's manual names only "16 analogue inputs" in its "Overview" (p. 1),
+while its input mapping and email pages speak of 8 inputs (pp. 10 and 12). So both are relays and analog inputs only
+until a real board shows the order.
+
+## Models the app doesn't support
+
+Two other Devantech ETH boards speak the same commands, but the app doesn't support them. They aren't relay boards in
+the app's sense, and each would need a new idea in the app that nobody asked for. Simplicity comes first.
+
+- **ETH24V008H** (module id 54): eight 24 V high-side outputs, not relays, whose terminals can also be 24 V inputs. "The
+  terminals can be used as 24vdc inputs" (*ETH24V008H Documentation*, Devantech, copyright 2024,
+  `robot-electronics.co.uk/files/eth24v008h.pdf`, "Overview" p. 1). An output that is on also reads as an input that is on
+  ("When the output is switched high the corresponding input will read high also", p. 2), and 0x24 and 0x25 each answer
+  1 byte ("TCP access and commands" p. 14). The app would need terminals that are
+  an output or an input, as a person wires them.
+- **ETH044** (module id 29): four 230 V solid-state relays with a power level from 0 to 100 %, and 4 digital I/O lines.
+  0x20 and 0x21 take 1 to 4 for the relays and 9 to 12 for the I/O lines, 0x24 answers the relays and the I/O lines in
+  two bytes, and 0x30 sets a relay's power in % (*ETH044 Technical Documentation*, the web page
+  `robot-electronics.co.uk/htm/eth044tech.htm`, "Overview" and the command table). The app would need a power level
+  per relay and outputs with gaps in their numbers.
+
+When a person's board answers 0x10 with one of these ids, the app says which board it is ("The board at this address is
+an ETH044, not an ETH008.") and switches nothing.
 
 ## Protocol
 
@@ -74,13 +100,13 @@ length. There is no framing and no checksum.
 | Send the password | `79` and the password's ASCII bytes | `01` accepted, `02` refused |
 | Is the board locked? | `7A` | `00` locked, `01` to `1E` seconds left, `FF` no password |
 | Read one analog input | `32 cc` | 2 bytes, high byte first: 0 to 1023 |
-| Read all analog inputs (ETH1610 only) | `34` | 32 bytes: 2 for each of the 16 inputs, input 1 first |
+| Read all analog inputs (ETH1610 and ETH1620 only) | `34` | 32 bytes: 2 for each of the 16 inputs, input 1 first |
 
 `nn` is the relay number. `tt` is a pulse time in units of 100 ms. For ON and OFF the app sends `tt` = `00`, so the
 relay stays as set. A relay number that the board does not have gets `01`.
 
 A pulse is `20 nn tt` with `tt` from 1 to 255: the board turns the relay on, and off again by itself after `tt` × 100 ms,
-also when the app stops in between. So all five models pulse for 0.1 s to 25.5 s, in steps of 0.1 s
+also when the app stops in between. So all six models pulse for 0.1 s to 25.5 s, in steps of 0.1 s
 (`DevantechModels.Pulse`). For example, `20 03 05` pulses relay 3 for 0.5 s, and the board answers `00`.
 
 Layouts:
@@ -88,6 +114,9 @@ Layouts:
 - The ETH1610 answers 0x10 with module id 52 (`34`), and 0x24 with 2 bytes: relays 1 to 8 in the first, 9 and 10 in
   the second (manual p. 17). As for the other models, the app takes bit 0 of each byte as its lowest relay. It answers
   0x25 with 2 bytes (p. 17), which the app does not ask for. Its command table has no 0x78 (pp. 17–18).
+- The ETH1620 answers 0x10 with module id 51 (`33`), and 0x24 with 3 bytes: relays 1 to 8, 9 to 16, and 17 to 20 (its
+  manual p. 17), as the ETH8020-B. It answers 0x25 with 2 bytes (p. 17), which the app does not ask for. Its command
+  table has no 0x78 (pp. 17–18).
 - The ETH484-B answers 0x24 with 2 bytes. Relays 1 to 4 are bits 0 to 3 of the first byte. The second byte is its I/O
   used as outputs, and the app does not use it. It answers 0x25 with 2 bytes. Inputs 1 to 8 are the second byte.
 - The ETH8020-B answers 0x24 with 3 bytes: relays 1 to 8, 9 to 16, and 17 to 20. It answers 0x25 with 4 bytes. The
@@ -106,7 +135,7 @@ Exchanges from the documents and the recorded session:
 | `7A` | `FF` | No password |
 | `79 61 70 70 6C 65` | `01` | The password "apple" is right |
 | `25` | none | The ETH008-B has no inputs |
-| `20 02 32` | `00` | ETH1610: relay 2 on for 5 s, the command of its manual's example (p. 17). The `00` isn't printed there: it comes from "Board will return 0 for success" |
+| `20 02 32` | `00` | ETH1610 and ETH1620: relay 2 on for 5 s, the command of their manuals' example (p. 17). The `00` isn't printed there: it comes from "Board will return 0 for success" |
 
 `DevantechProtocolTests` and `DevantechSimulatedBoardTests` check these exchanges byte for byte.
 
@@ -115,6 +144,7 @@ Exchanges from the documents and the recorded session:
 | Model | Inputs | Command the app sends | Value | Full scale | Source |
 |---|---|---|---|---|---|
 | ETH1610 | 16 | one `34` | 10 bit, 0 to 1023 | 1023 = 5 V | manual p. 4 ("0v-5V at 10-bit"), p. 18 (0x32, 0x34) |
+| ETH1620 | 16 | one `34` | 10 bit, 0 to 1023 | 1023 = 5 V | manual p. 4 ("0v-5V at 10-bit"), p. 18 (0x34) |
 | ETH484-B | 4 | `32 01` to `32 04` | 10 bit, 0 to 1023 | 1023 = 3.3 V | manual p. 1, p. 5, p. 18 (0x32) |
 | ETH8020-B | 8 | `32 01` to `32 08` | 10 bit, 0 to 1023 | 1023 = 5 V | manual p. 4 ("0v-5V at 10-bit"), p. 17 (0x32) |
 
@@ -122,8 +152,11 @@ Exchanges from the documents and the recorded session:
   the lower 10 bits of the 16 bit integer with the upper 6 bits being 0" (ETH1610 p. 4, ETH8020-B p. 17; the ETH484-B
   says "the remaining upper bits being 0", p. 18). For example, `02 00` is 512.
 - `34` (ETH1610 p. 18): "The ETH1610 will respond with all 16 inputs of ADC results, transmitted high and then low byte
-  for each with input 1 transmitted first. A total of 32 bytes are sent." The ETH484-B and ETH8020-B have no such
-  command, so the app sends a `32` for each input.
+  for each with input 1 transmitted first. A total of 32 bytes are sent." The ETH1620's manual says the same (p. 18:
+  "The module will respond with all 16 inputs …"). The ETH484-B and ETH8020-B have no such command, so the app sends a
+  `32` for each input.
+- The ETH1620's "Analogue Inputs" (p. 4) gives the value as 0x32 does: "two bytes (high byte first) … The 10-bit
+  conversion will be in the lower 10 bits of the 16 bit integer with the upper 6 bits being 0".
 - The ETH484-B also has `33 cc`: 12 bit, full scale at 5 V (p. 18). The app uses `32`, which the ETH484-B answers "scaled
   to 3.3v for ETH484 compatibility" (p. 18). The original ETH484 has the same module id, 20, and has only `32`: 10 bit,
   0 to 3.3 V (ETH484 manual pp. 4 and 10). The app can't tell the two apart, so it uses the command they both have. On
@@ -159,7 +192,7 @@ Exchanges from the documents and the recorded session:
 The poll order: each poll sends the analog requests first, and then 0x24, and 0x25 on a model with inputs. So the
 relays a poll reports, which the interlock checks, are as fresh as they can be, however long the analog inputs took.
 
-The poll cost: the analog requests are 1 more request on the ETH1610 (2 per poll), 4 more on the ETH484-B (6 per poll)
+The poll cost: the analog requests are 1 more request on the ETH1610 and ETH1620 (2 per poll), 4 more on the ETH484-B (6 per poll)
 and 8 more on the ETH8020-B (10 per poll). Each request is one round trip on the local network, so a poll takes some
 milliseconds longer. An analog request without an answer adds at most 5 s to one poll a minute, and a new connection
 for the relays and inputs after it. The read of the board after a command reads the relays and inputs only, and keeps
@@ -259,7 +292,7 @@ change nothing are routine.
 
 ## Finding it on the network
 
-"Find devices on the network" (Issue #738) finds all five models. `DevantechProbe` asks each address on port 17494, at
+"Find devices on the network" (Issue #738) finds all six models. `DevantechProbe` asks each address on port 17494, at
 the same time as the web server questions for the other makes, so the search takes no longer. A board needs no web
 server that answers for this.
 
@@ -286,22 +319,23 @@ the password typed as its login. Its name is the model's name, as the board has 
 
 Sources, the same Devantech manuals as above (11 February 2026):
 
-- `10`: *ETH1610 Technical Documentation* p. 17, *ETH484-B* p. 18, *ETH8020-B* p. 17, "TCP access and commands".
-- `7A` and `79`: *ETH1610* p. 18, *ETH484-B* p. 19, *ETH8020-B* p. 18. "0 - password protection is enabled and
+- `10`: *ETH1610 Technical Documentation* p. 17, *ETH1620* p. 17, *ETH484-B* p. 18, *ETH8020-B* p. 17, "TCP access and commands".
+- `7A` and `79`: *ETH1610* p. 18, *ETH1620* p. 18, *ETH484-B* p. 19, *ETH8020-B* p. 18. "0 - password protection is enabled and
   password entry is required before changes can be made", "1-30 - seconds until TCP/IP password protection is
   re-enabled", "255 - TCP/IP password is not enabled". `79`: "board will return 1 for success or 2 for failure".
 - Each connection starts locked and is unlocked on its own, so the probe's connection never unlocks the board for the
   app's own connection or anyone else's: *ETH1610* p. 17 ("TCP access and commands": "Five connections are allowed at
-  any one time, these are independently protected but all using the same password").
+  any one time, these are independently protected but all using the same password"), and the same words in the
+  *ETH1620* p. 17.
 - The password locks only changes: *ETH1610* p. 9 ("Configuration", "TCP/IP Password": "the input password will be
   required to change any outputs via TCP/IP commands") and p. 18 ("TCP/IP Password": "a password will be required to be
-  entered before relay states can be changed").
+  entered before relay states can be changed"), and the same pages and words in the *ETH1620*.
 
 The simulator answers `10`, `7A` and `79` in this format (see "The simulator").
 
 ## Settings
 
-The `Devantech` section applies to all five models:
+The `Devantech` section applies to all six models:
 
 ```json
 "Devantech": {
@@ -316,11 +350,12 @@ When `Host` is empty, the setup guide asks for the address.
 
 ## The simulator
 
-`DevantechSimulator` simulates each of the five models on a local port. `Contactor.Simulator` offers port 17494.
+`DevantechSimulator` simulates each of the six models on a local port. `Contactor.Simulator` offers port 17494.
 
 - It answers 0x10, 0x20, 0x21, 0x23, 0x24, 0x77, 0x79, 0x7A and 0x7B, 0x25 on the models that answer it (the ETH1610
-  with 2 bytes of 0: it has no inputs to set), and 0x78 on all but the ETH1610.
-- It answers 0x32 on the ETH1610, ETH484-B and ETH8020-B, and 0x34 on the ETH1610, in the manuals' format. It gives no
+  and ETH1620 with 2 bytes of 0: they have no inputs to set), and 0x78 on all but the ETH1610 and ETH1620.
+- It answers 0x32 on the ETH1610, ETH1620, ETH484-B and ETH8020-B, and 0x34 on the ETH1610 and ETH1620, in the manuals'
+  format. It gives no
   answer to 0x32 for an input the model doesn't have (the manuals don't say what the board does), and none to 0x33,
   which the app doesn't use.
 - It gives no answer to a command that it does not know.
@@ -355,6 +390,14 @@ When `Host` is empty, the setup guide asks for the address.
 - The ETH1610's 0x25: which bit is which input, what an input is on the terminals (its manual shows 16 analog inputs
   and no digital ones), and that a set bit means an active input. Then the app can read them.
 - If the ETH1610 answers 0x78, which its manual does not list.
+- The ETH1620's 0x24: that relays 17 to 20 are bits 0 to 3 of the third byte.
+- The ETH1620's 0x25, as for the ETH1610: which bit is which input, whether the board has digital inputs at all (its
+  "Overview" names only 16 analogue inputs, p. 1, while its input mapping and email pages speak of 8 inputs, pp. 10 and
+  12), and that a set bit means an active input. Then the app can read them.
+- The ETH1620's 0x23 and 0x32, which the app doesn't use: the manual says 0x23 takes 3 bytes but calls the second
+  "relays 9-10" (p. 17), and its 0x32 text names the ETH1610 (p. 18). Both look copied from the ETH1610's manual. The
+  simulator takes 3 bytes for 0x23 and answers 0x32 as on the ETH1610.
+- If the ETH1620 answers 0x78, which its manual does not list.
 - The analog inputs: that 0x32 and 0x34 answer high byte first, that 0x34 answers 32 bytes with input 1 first, and
   that an open input reads about 0 (the ETH484-B has a pull-down, p. 5; the ETH1610 and ETH8020-B schematics show a
   100k resistor to 5 V through a jumper, whose purpose the manuals don't give).

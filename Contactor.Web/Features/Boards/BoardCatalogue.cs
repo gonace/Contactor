@@ -54,6 +54,7 @@ public static class BoardCatalogue
         new(DevantechModels.Eth002, DevantechBoards.Create),
         new(DevantechModels.Eth008, DevantechBoards.Create),
         new(DevantechModels.Eth1610, DevantechBoards.Create),
+        new(DevantechModels.Eth1620, DevantechBoards.Create),
         new(DevantechModels.Eth484, DevantechBoards.Create),
         new(DevantechModels.Eth8020, DevantechBoards.Create),
         new(AdamModels.Adam6060, AdamBoards.Create),

@@ -121,6 +121,7 @@ public sealed class BoardCatalogueTests
     [InlineData("devantech-eth002")]
     [InlineData("devantech-eth008")]
     [InlineData("Devantech-ETH1610")]
+    [InlineData("Devantech-ETH1620")]
     [InlineData("Devantech-ETH484")]
     [InlineData(" devantech-eth8020 ")]
     public async Task Should_BuildEachDevantechModel_WhenChosen(string type)
@@ -269,6 +270,7 @@ public sealed class BoardCatalogueTests
             ["devantech-eth002"] = cantTell,
             ["devantech-eth008"] = cantTell,
             ["devantech-eth1610"] = cantTell,
+            ["devantech-eth1620"] = cantTell,
             ["devantech-eth484"] = cantTell,
             ["devantech-eth8020"] = cantTell,
             ["advantech-adam-6060"] = cantTell,

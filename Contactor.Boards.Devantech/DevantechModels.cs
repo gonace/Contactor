@@ -20,8 +20,8 @@ public sealed record DevantechLayout(string Family, byte ModuleId, int OutputByt
 /// <summary>
 /// The Devantech ETH relay boards in the board catalogue. They speak the same binary commands on port 17494 and may have
 /// a TCP password, which is all their login: there is no user name. The app reads their relays, their digital inputs and
-/// the analog inputs of the ETH1610, ETH484-B and ETH8020-B. The ETH1610's digital inputs aren't read: its manual
-/// doesn't say which bit is which input. None is checked on a real board yet.
+/// the analog inputs of the ETH1610, ETH1620, ETH484-B and ETH8020-B. The ETH1610's and ETH1620's digital inputs aren't
+/// read: their manuals don't say which bit is which input. None is checked on a real board yet.
 /// </summary>
 public static class DevantechModels
 {
@@ -29,7 +29,7 @@ public static class DevantechModels
     public const string Brand = "Devantech";
 
     /// <summary>
-    /// The pulse all five have (0x20 with a pulse time): 0.1 s to 25.5 s in steps of 0.1 s. Before the models, which
+    /// The pulse all six have (0x20 with a pulse time): 0.1 s to 25.5 s in steps of 0.1 s. Before the models, which
     /// take it.
     /// </summary>
     public static PulseAbility Pulse { get; } = new(DevantechApi.PulseUnit, DevantechApi.PulseUnit * DevantechApi.MaxPulseTime, DevantechApi.PulseUnit);
@@ -44,24 +44,28 @@ public static class DevantechModels
     // 10 bit, 0–5 V (ETH1610 Technical Documentation, 11 Feb 2026, "Analogue Inputs" p. 4).
     public static BoardModel Eth1610 { get; } = Create("devantech-eth1610", "ETH1610", relays: 10, inputs: 0, analog: new AnalogAbility(16, 1023, 5m));
 
+    // 10 bit, 0–5 V (ETH1620 Technical Documentation, 11 Feb 2026, "Analogue Inputs" p. 4).
+    public static BoardModel Eth1620 { get; } = Create("devantech-eth1620", "ETH1620", relays: 20, inputs: 0, analog: new AnalogAbility(16, 1023, 5m));
+
     // 0x32: 10 bit, full scale at 3.3 V, as on the original ETH484 (ETH484-B Technical Documentation, 11 Feb 2026, p. 5, p. 18).
     public static BoardModel Eth484 { get; } = Create("devantech-eth484", "ETH484-B", relays: 4, inputs: 8, analog: new AnalogAbility(4, 1023, 3.3m));
 
     // 10 bit, 0–5 V (ETH8020-B Technical Documentation, 11 Feb 2026, "Analogue Inputs" p. 4).
     public static BoardModel Eth8020 { get; } = Create("devantech-eth8020", "ETH8020-B", relays: 20, inputs: 8, analog: new AnalogAbility(8, 1023, 5m));
 
-    public static IReadOnlyList<BoardModel> All { get; } = [Eth002, Eth008, Eth1610, Eth484, Eth8020];
+    public static IReadOnlyList<BoardModel> All { get; } = [Eth002, Eth008, Eth1610, Eth1620, Eth484, Eth8020];
 
     // The ETH484's 2 output bytes: relays 1–4 in the first, its I/O used as outputs in the second. The ETH8020's
-    // 4 input bytes: the first three are always 0. The ETH1610's 2 output bytes: relays 1–8 and 9–10; it answers 0x25
-    // with 2 bytes for its 16 inputs, in an order its manual doesn't give, so the app doesn't ask (inputs: 0 above).
-    // Only the ETH1610 has 0x34, all analog inputs at once (manual p. 18); the ETH484-B and ETH8020-B are read with a
-    // 0x32 per input.
+    // 4 input bytes: the first three are always 0. The ETH1610's 2 output bytes: relays 1–8 and 9–10, the ETH1620's 3:
+    // relays 1–8, 9–16 and 17–20 (manual p. 17). Both answer 0x25 with 2 bytes for 16 inputs, in an order their
+    // manuals don't give, so the app doesn't ask (inputs: 0 above). Only the ETH1610 and ETH1620 have 0x34, all analog
+    // inputs at once (their manuals p. 18); the ETH484-B and ETH8020-B are read with a 0x32 per input.
     private static readonly Dictionary<string, DevantechLayout> Layouts = new(StringComparer.Ordinal)
     {
         [Eth002.Id] = new("ETH002", 18, OutputBytes: 1, InputBytes: 0, HasVolts: true),
         [Eth008.Id] = new("ETH008", 19, OutputBytes: 1, InputBytes: 0, HasVolts: true),
         [Eth1610.Id] = new("ETH1610", 52, OutputBytes: 2, InputBytes: 2, HasVolts: false, AllAnalog: true),
+        [Eth1620.Id] = new("ETH1620", 51, OutputBytes: 3, InputBytes: 2, HasVolts: false, AllAnalog: true),
         [Eth484.Id] = new("ETH484", 20, OutputBytes: 2, InputBytes: 2, HasVolts: true),
         [Eth8020.Id] = new("ETH8020", 21, OutputBytes: 3, InputBytes: 4, HasVolts: true),
     };
@@ -74,7 +78,6 @@ public static class DevantechModels
         [17] = "ETH-RLY02",
         [23] = "ETH0621",
         [29] = "ETH044",
-        [51] = "ETH1620",
         [54] = "ETH24V008H",
     };
 

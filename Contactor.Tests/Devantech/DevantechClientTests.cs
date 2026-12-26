@@ -42,10 +42,11 @@ public sealed class DevantechClientTests
     [InlineData("devantech-eth002", new[] { "10", "7A", "24" })]
     [InlineData("devantech-eth008", new[] { "10", "7A", "24" })]
     [InlineData("devantech-eth1610", new[] { "10", "7A", "34", "24" })]
+    [InlineData("devantech-eth1620", new[] { "10", "7A", "34", "24" })]
     public async Task Should_AskOnlyForTheRelays_OnAModelWithoutInputs(string id, string[] requests)
     {
-        // The ETH1610 answers 0x25, but its manual doesn't say which bit is which input: the app reads none. It reads
-        // its analog inputs, all at once.
+        // The ETH1610 and ETH1620 answer 0x25, but their manuals don't say which bit is which input: the app reads none.
+        // It reads their analog inputs, all at once.
         var model = DevantechModels.All.Single(m => m.Id == id);
         await using var simulator = Started(model);
         await using var run = ClientRun.Start(simulator.Port, model);
@@ -60,6 +61,7 @@ public sealed class DevantechClientTests
     [InlineData("devantech-eth484", new[] { "32 01", "32 02", "32 03", "32 04" })]
     [InlineData("devantech-eth8020", new[] { "32 01", "32 02", "32 03", "32 04", "32 05", "32 06", "32 07", "32 08" })]
     [InlineData("devantech-eth1610", new[] { "34" })]
+    [InlineData("devantech-eth1620", new[] { "34" })]
     public async Task Should_ReadTheAnalogInputs_OnEveryPoll_AsEachModelAnswers(string id, string[] analogRequests)
     {
         var model = DevantechModels.All.Single(m => m.Id == id);
@@ -260,6 +262,7 @@ public sealed class DevantechClientTests
     [InlineData("devantech-eth484", new[] { "32 01", "32 02", "32 03", "32 04", "24", "25" })]
     [InlineData("devantech-eth8020", new[] { "32 01", "32 02", "32 03", "32 04", "32 05", "32 06", "32 07", "32 08", "24", "25" })]
     [InlineData("devantech-eth1610", new[] { "34", "24" })]
+    [InlineData("devantech-eth1620", new[] { "34", "24" })]
     public async Task Should_ReadTheRelaysAndInputsLast_InEveryPoll(string id, string[] poll)
     {
         // The relays a poll reports, and the interlock checks, are as fresh as they can be, however long the analog
@@ -462,26 +465,30 @@ public sealed class DevantechClientTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOnAsync(1UL << 20, Cancel));
     }
 
-    [Fact]
-    public async Task Should_SwitchAndPulseTheEth1610sTenRelays()
+    [Theory]
+    [InlineData("devantech-eth1610", 10, "20 0A 00")]
+    [InlineData("devantech-eth1620", 20, "20 14 00")]
+    public async Task Should_SwitchAndPulseTheLastRelay_OfTheEth1610AndEth1620(string id, int last, string turnOn)
     {
+        var model = DevantechModels.All.Single(m => m.Id == id);
+        var lastBit = 1UL << (last - 1);
         var boardTime = new ManualTimeProvider();
-        await using var simulator = Started(DevantechModels.Eth1610, time: boardTime);
-        await using var run = ClientRun.Start(simulator.Port, DevantechModels.Eth1610);
+        await using var simulator = Started(model, time: boardTime);
+        await using var run = ClientRun.Start(simulator.Port, model);
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
 
-        Assert.Equal(1UL << 9, await run.Client.TurnOnAsync(1UL << 9, Cancel));
-        Assert.Equal(1UL << 9, simulator.Relays);
-        Assert.True(run.Client.State.IsOn(10));
+        Assert.Equal(lastBit, await run.Client.TurnOnAsync(lastBit, Cancel));
+        Assert.Equal(lastBit, simulator.Relays);
+        Assert.True(run.Client.State.IsOn(last));
 
-        // The manual's example (p. 17): output 2 for 5 s.
+        // Their manuals' example (p. 17): output 2 for 5 s.
         Assert.Equal(0b10UL, await run.Client.PulseAsync(0b10, TimeSpan.FromSeconds(5), Cancel));
-        Assert.Equal(["10", "7A", "34", "24", "7A", "20 0A 00", "24", "7A", "20 02 32", "24"], simulator.ReceivedRequests);
-        Assert.Equal((1UL << 9) | 0b10, run.Client.State.Relays);
+        Assert.Equal(["10", "7A", "34", "24", "7A", turnOn, "24", "7A", "20 02 32", "24"], simulator.ReceivedRequests);
+        Assert.Equal(lastBit | 0b10, run.Client.State.Relays);
         boardTime.Advance(TimeSpan.FromSeconds(5));
         await run.PollAsync();
-        Assert.Equal(1UL << 9, run.Client.State.Relays);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOnAsync(1UL << 10, Cancel));
+        Assert.Equal(lastBit, run.Client.State.Relays);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOnAsync(lastBit << 1, Cancel));
     }
 
     [Fact]
@@ -896,6 +903,7 @@ public sealed class DevantechClientTests
     [InlineData(18, "devantech-eth002")]
     [InlineData(19, "devantech-eth008")]
     [InlineData(52, "devantech-eth1610")]
+    [InlineData(51, "devantech-eth1620")]
     [InlineData(20, "devantech-eth484")]
     [InlineData(21, "devantech-eth8020")]
     [InlineData(29, null)]

@@ -23,6 +23,7 @@ public sealed class DevantechProbeTests
     [InlineData("devantech-eth002")]
     [InlineData("devantech-eth008")]
     [InlineData("devantech-eth1610")]
+    [InlineData("devantech-eth1620")]
     [InlineData("devantech-eth484")]
     [InlineData("devantech-eth8020")]
     public async Task Should_FindEachModel_ByItsModuleId_WithOnlyTheReads(string id)

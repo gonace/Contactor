@@ -8,7 +8,7 @@ namespace Contactor.Boards.Devantech;
 
 /// <summary>
 /// Talks to a Devantech ETH relay board with its binary TCP commands (<see cref="DevantechApi"/>): polls its relays
-/// (0x24), inputs (0x25) and analog inputs (0x32 per input, or 0x34 for all on the ETH1610) through
+/// (0x24), inputs (0x25) and analog inputs (0x32 per input, or 0x34 for all on the ETH1610 and ETH1620) through
 /// <see cref="BoardPoller{TReading}"/> and switches relays one at a time (0x20, 0x21). The analog inputs are read in
 /// polls only, before the relays and inputs, and an analog answer that fails never fails the poll: it gives
 /// "no reading" for a while (<see cref="AnalogRetryInterval"/>). One TCP connection and one command at a time (the
@@ -551,8 +551,9 @@ public sealed class DevantechClient : IPolledBoard<DevantechStatus>, IDisposable
         return readings is not null ? (readings, null) : (none, problem ?? "");
     }
 
-    // One 0x34 for all inputs on the ETH1610, one 0x32 per input on the others. Returns the readings, or why the answer
-    // can't be read: a value above 1023, or for 0x34 a length other than 2 bytes per input. Throws as ExchangeAsync.
+    // One 0x34 for all inputs on the ETH1610 and ETH1620, one 0x32 per input on the others. Returns the readings, or why
+    // the answer can't be read: a value above 1023, or for 0x34 a length other than 2 bytes per input. Throws as
+    // ExchangeAsync.
     private async Task<(AnalogReadings? Readings, string? Problem)> TryReadAnalogAsync(AnalogAbility ability, AnalogReadings? last, CancellationToken cancellationToken)
     {
         if (_layout.AllAnalog)
