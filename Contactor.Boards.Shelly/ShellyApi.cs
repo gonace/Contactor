@@ -98,7 +98,8 @@ public static class ShellyApi
     /// an array of strings ("Shelly", "Shelly.ListMethods"). Asked once a connection while it answers (again with the
     /// next schedules read while that tells nothing: an error frame, an answer that can't be read, no answer, or with a
     /// password a list that didn't answer the digest and doesn't list it), to tell whether the device has
-    /// <see cref="ScheduleList"/>; with a password, only from an answer to a request with the digest.
+    /// <see cref="ScheduleList"/>; with a password, only from an answer to a request with the digest, unless the
+    /// connection's <see cref="GetDeviceInfo"/> said <c>auth_en</c> false: then an unsigned list is the whole list.
     /// </summary>
     public const string ListMethods = "Shelly.ListMethods";
 

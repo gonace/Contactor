@@ -496,6 +496,10 @@ The `Shelly` section applies to all four entries:
 - That `Shelly.ListMethods` lists `Schedule.List` on a device with schedules, with and without a password, and that
   its answer comes in `result` (the docs' curl example shows `params`).
 - On a device with a password, that `Shelly.ListMethods` without the digest gets 401, not a shorter list.
+- That a device whose `auth_en` is false lists `Schedule.List` in an unsigned `Shelly.ListMethods` when it has
+  schedules (issue #642).
+- That turning the password on while the app is connected makes the next unsigned request get 401 at once, so the app
+  never takes an unsigned list from a device that has a password now (issue #642).
 - If `schedule_rev` can be missing on a relay device with firmware 0.11.0 or later (a battery H&T sensor has none).
 - That a method the device hasn't gets HTTP 200 with an error frame, as Mongoose OS answers, not HTTP 404.
 - What `Schedule.Update` answers for a job that no longer exists.
