@@ -132,6 +132,10 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // a password (auth_en; null when it didn't say). ConnectAsync starts it afresh.
     private bool? _authEnabled;
 
+    // Only used under the poller's lock: the MAC address the current connection's Shelly.GetDeviceInfo gave, or null when
+    // it gave none the app can read (issue #746).
+    private string? _mac;
+
     // Only used under the poller's lock: how many inputs the device has for the current connection, from the connect's
     // status; those of them not set as a switch then (no state); and those whose setting changed since the connect,
     // unknown until the next one. ConnectAsync starts them afresh.
@@ -453,6 +457,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         _nonceEndpoint = null;
         _nonceCount = 0;
         _authEnabled = null;
+        _mac = null;
 
         var target = Endpoint;
         var info = await GetDeviceInfoAsync(target, cancellationToken).ConfigureAwait(false);
@@ -474,6 +479,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         _methodsFailed = false;
 
         var switches = await GetSwitchesAsync(target, routine: false, cancellationToken).ConfigureAwait(false);
+        CheckSameDevice(switches);
         CheckCount(switches);
 
         // The inputs the device has, whatever their type, for this whole connection: a change of their settings while
@@ -580,6 +586,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
             .ConfigureAwait(false);
         var info = ShellyJson.ReadDeviceInfo(result);
         _authEnabled = ShellyJson.ReadAuthEnabled(result);
+        _mac = ShellyJson.ReadMac(result);
         Trace(BoardTraceDirection.Received, ShellyTraceText.DeviceInfo(info));
         return info;
     }
@@ -623,6 +630,17 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         }
     }
 
+    // Under the poller's lock (issue #746): a status whose sys.mac isn't the mac of this connection's
+    // Shelly.GetDeviceInfo comes from another device. Nothing is checked when either is missing or unreadable. The MAC
+    // itself is never traced or logged.
+    private void CheckSameDevice(ShellySwitches switches)
+    {
+        if (_mac is { } mac && switches.Mac is { } now && !string.Equals(mac, now, StringComparison.Ordinal))
+        {
+            throw Refuse("Another device answers at this address.", ShellyMismatch.AnotherDevice, problem: null);
+        }
+    }
+
     private ShellyWrongDeviceException Refuse(string message, ShellyMismatch mismatch, ConnectionProblem? problem)
     {
         Trace(BoardTraceDirection.None, message, isError: true);
@@ -643,6 +661,11 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     private async Task<ShellyStatus> ReadStatusAsync(BoardEndpoint target, bool readSettings, CancellationToken cancellationToken)
     {
         var switches = await GetSwitchesAsync(target, routine: true, cancellationToken).ConfigureAwait(false);
+
+        // Another device may answer at the address while the connection lasts, e.g. one given the same address by DHCP:
+        // it fails the read, so the poller connects again and reads everything of the new device. The read that confirms
+        // a Switch.Set fails the same way, so it never counts as confirmation.
+        CheckSameDevice(switches);
 
         // The profile can change while the app runs: a device with other switches now is lost, and the connect after
         // it says why.

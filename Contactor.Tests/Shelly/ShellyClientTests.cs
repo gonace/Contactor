@@ -569,6 +569,82 @@ public sealed class ShellyClientTests
         Assert.Contains(run.Traces, t => t.Text.Contains("drive a cover", StringComparison.Ordinal));
     }
 
+    // Another device given the same address while the connection lasts, e.g. by DHCP (issue #746): its status's sys.mac
+    // isn't the mac of the connect's Shelly.GetDeviceInfo, so the polls fail, the device is lost, and the connect after
+    // reads everything of the new one. The first had no schedules (per Shelly.ListMethods), the second has one.
+    [Fact]
+    public async Task Should_ReconnectAndReadTheRulesAgain_WhenAnotherDeviceAnswersAtTheAddress()
+    {
+        await using var simulator = Start(ShellyModels.OneRelay);
+        simulator.HasSchedules = false;
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        Assert.Empty(run.Client.State.OwnRules!);
+
+        simulator.Mac = "0A1B2C3D4E60";
+        simulator.HasSchedules = true;
+        simulator.AddSchedule("""[{"method":"Switch.Set","params":{"id":0,"on":true}}]""");
+        for (var poll = 0; poll < BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost; poll++)
+        {
+            await Wait.UntilAsync(() => run.Time.WaitsOnly(run.PollInterval));
+            run.Time.Advance(run.PollInterval);
+        }
+
+        await Wait.UntilAsync(() => !run.Client.State.IsConnected);
+        Assert.Contains(run.Traces, t => t.Text == "Another device answers at this address." && t.IsError);
+        Assert.DoesNotContain(run.Traces, t => t.Text.Contains("0A1B2C3D4E60", StringComparison.OrdinalIgnoreCase));
+
+        await Wait.UntilAsync(() => run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
+        run.Time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(2, simulator.Received.Count(r => r == ShellyApi.GetDeviceInfo));
+        Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], run.Client.State.OwnRules!);
+    }
+
+    // The same MAC, or a status without sys.mac (the device swapped then too): nothing changes, and nothing more is asked.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_StayConnected_WhenTheMacIsTheSame_OrTheStatusHasNone(bool reportsStatusMac)
+    {
+        await using var simulator = Start(ShellyModels.OneRelay);
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+        var sent = simulator.Received.Count;
+
+        simulator.ReportsStatusMac = reportsStatusMac;
+        if (!reportsStatusMac)
+        {
+            simulator.Mac = "0A1B2C3D4E60";
+        }
+
+        for (var poll = 0; poll < BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost + 1; poll++)
+        {
+            await run.PollAsync();
+        }
+
+        Assert.True(run.Client.State.IsConnected);
+        Assert.Equal(Enumerable.Repeat(ShellyApi.GetStatus, BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost + 1), simulator.Received.Skip(sent));
+        Assert.DoesNotContain(run.Traces, t => t.Text == "Another device answers at this address.");
+    }
+
+    // The read that confirms a Switch.Set comes from another device: it confirms nothing. The relay the device took is
+    // returned (the IRelayBoard contract), the state keeps the last reading, and the read at once fails too.
+    [Fact]
+    public async Task Should_NotTakeTheReadAfterASwitch_AsConfirmation_WhenAnotherDeviceAnswers()
+    {
+        await using var simulator = Start(ShellyModels.OneRelay);
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay, pollSeconds: 60);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        simulator.AfterSwitchSet = _ => simulator.Mac = "0A1B2C3D4E60";
+
+        Assert.Equal(0b0001, await run.Client.TurnOnAsync(0b0001, Cancel));
+
+        await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "Another device answers at this address.") == 2);
+        Assert.Equal(0b0001, simulator.Relays);
+        Assert.Equal(0, run.Client.State.Relays);
+    }
+
     [Fact]
     public async Task Should_ShowTheDevicesOwnMessage_WhenItRefusesASwitchSet()
     {
