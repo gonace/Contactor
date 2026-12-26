@@ -1,12 +1,11 @@
 @using Contactor.Web.Features.Boards
-@using Contactor.Web.Features.Relays
 @using Microsoft.AspNetCore.Components.Forms
 @using Contactor.Web.Features.Languages
 @inject BoardProblemText ProblemText
 
 @* The board filter of Relays, Events and Debug: below 1024 px a row of chips under the heading, on a desktop a list
    in the side menu (TabBar's SideList). A tap posts the page's form, which keeps the choice in the screen's own cookie
-   and comes back to the page (RelaysEndpoints); no JavaScript. Only the boards: a board is added from Settings. With
+   and comes back to the page (BoardsEndpoints); no JavaScript. Only the boards: a board is added from Settings. With
    one board there is nothing to filter: no chips, as the page already names the board and its state, and the side
    menu's list shows only the board, as picked, as it is the one shown. No chips with one board, and no list without a
    board. *@

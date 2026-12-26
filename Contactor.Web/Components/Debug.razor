@@ -20,7 +20,7 @@
         @if (Several)
         {
             <p class="hint">@Texts["Debug.Hint.Several", BoardTrace.Capacity]</p>
-            @* Which boards' traffic shows: this browser's, in its own cookie (RelaysEndpoints). *@
+            @* Which boards' traffic shows: this browser's, in its own cookie (BoardsEndpoints). *@
             <div class="boards-bar">
                 <BoardPicker Screen="BoardFilterScreen.Debug" Boards="Boards" Filter="BoardsFilter" Plain="true" Showing="@ShowingText" />
             </div>

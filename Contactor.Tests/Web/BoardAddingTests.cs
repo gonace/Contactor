@@ -226,7 +226,7 @@ public sealed class BoardAddingTests
 
         // To Relays, showing every board, so a filter can't hide the board just added.
         var navigation = Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
-        Assert.Equal("http://localhost" + RelaysEndpoints.ShowAllPath, navigation.Location);
+        Assert.Equal("http://localhost" + BoardsEndpoints.ShowAllPath, navigation.Location);
         await using var db = await boards.Factory.CreateDbContextAsync(Cancel);
         Assert.Equal("Door motor", await db.Relays.Where(r => r.BoardId == garage.BoardId && r.Channel == 1).Select(r => r.Name).SingleAsync(Cancel));
         Assert.NotNull(registry.Find(garage.BoardId));
@@ -472,7 +472,7 @@ public sealed class BoardAddingTests
         await page.ClickAsync(Button("Done"));
 
         var navigation = Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
-        Assert.Equal("http://localhost" + RelaysEndpoints.ShowAllPath, navigation.Location);
+        Assert.Equal("http://localhost" + BoardsEndpoints.ShowAllPath, navigation.Location);
         Assert.False(made.IsUnfinished);
         Assert.True(registry.IsShown(made.BoardId));
         await using var next = new BoardRegistry(

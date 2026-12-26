@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 
-namespace Contactor.Web.Features.Relays;
+namespace Contactor.Web.Features.Boards;
 
-public static class RelaysEndpoints
+public static class BoardsEndpoints
 {
     /// <summary>Where the Relays screen's board filter is sent.</summary>
     public const string BoardsPath = "/relays/boards";
@@ -23,16 +23,16 @@ public static class RelaysEndpoints
     /// the person renamed themselves while the page was open: the token covers their name) changes nothing and goes
     /// back to the page, which comes with a fresh token, rather than a bare error.
     /// </summary>
-    public static IEndpointRouteBuilder MapRelaysGroup(this IEndpointRouteBuilder endpoints)
+    public static IEndpointRouteBuilder MapBoardsGroup(this IEndpointRouteBuilder endpoints)
     {
         foreach (var screen in BoardFilterScreen.All)
         {
             // The token is checked in the handler, so a stale one leads back to the page instead of a 400.
             endpoints.MapPost(screen.FormPath, (HttpContext context, IAntiforgery antiforgery) => ShowBoardsAsync(context, antiforgery, screen))
-                .WithTags("Relays").ExcludeFromDescription().DisableAntiforgery();
+                .WithTags("Boards").ExcludeFromDescription().DisableAntiforgery();
         }
 
-        endpoints.MapGet(ShowAllPath, ShowAllBoards).WithTags("Relays").ExcludeFromDescription();
+        endpoints.MapGet(ShowAllPath, ShowAllBoards).WithTags("Boards").ExcludeFromDescription();
         return endpoints;
     }
 

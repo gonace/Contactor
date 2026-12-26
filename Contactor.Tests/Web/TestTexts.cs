@@ -1,4 +1,5 @@
 using Contactor.Web.Features.BoardRules;
+using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Groups;
 using Contactor.Web.Features.Inputs;

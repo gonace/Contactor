@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Contactor.Web.Features.Boards;
-using Contactor.Web.Features.Relays;
 using Microsoft.EntityFrameworkCore;
 
 namespace Contactor.Tests.Web;

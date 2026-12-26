@@ -102,7 +102,7 @@ public sealed partial class Program
         app.MapSetupGroup();
         app.MapBackupGroup();
         app.MapUpdatesGroup();
-        app.MapRelaysGroup();
+        app.MapBoardsGroup();
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         app.Run();
         return 0;

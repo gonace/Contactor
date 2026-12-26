@@ -90,7 +90,7 @@
             {
                 <p class="error" role="alert">@_allBoardsMessage</p>
             }
-            @* The board filter is this browser's: a tap posts the new choice, which comes back as a cookie (RelaysEndpoints). *@
+            @* The board filter is this browser's: a tap posts the new choice, which comes back as a cookie (BoardsEndpoints). *@
             <BoardPicker Screen="BoardFilterScreen.Relays" Boards="Boards" Filter="Filter" Showing="@ShowingText" />
             @* A board out of contact is never out of sight: a line for each one the filter hides. *@
             @foreach (var board in Boards.Where(b => !Filter.Shows(b.BoardId) && !b.State.IsConnected))
