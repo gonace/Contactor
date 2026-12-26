@@ -265,7 +265,7 @@ server that answers for this.
 2. It sends `10`. The board answers 3 bytes, and the module id names the model (`DevantechModels.ModelFor`). The
    original ETH002, ETH008, ETH484 and ETH8020 have the same module ids, so they are found as the -B models.
 3. It sends `7A`. `FF` (no password) or `01` to `1E` (unlocked) is a board found. `00` (locked) is a board that needs
-   a password.
+   a password, shown with its model from `10`.
 4. In the search, that is all: no password is sent. When a person adds a locked board and types its password, the same
    reads go once more, then `79` and the password: `01` is the board found, `02` a wrong password.
 5. It closes the connection.
@@ -288,6 +288,9 @@ Sources, the same Devantech manuals as above (11 February 2026):
 - `7A` and `79`: *ETH1610* p. 18, *ETH484-B* p. 19, *ETH8020-B* p. 18. "0 - password protection is enabled and
   password entry is required before changes can be made", "1-30 - seconds until TCP/IP password protection is
   re-enabled", "255 - TCP/IP password is not enabled". `79`: "board will return 1 for success or 2 for failure".
+- Each connection starts locked and is unlocked on its own, so the probe's connection never unlocks the board for the
+  app's own connection or anyone else's: *ETH1610* p. 17 ("TCP access and commands": "Five connections are allowed at
+  any one time, these are independently protected but all using the same password").
 - The password locks only changes: *ETH1610* p. 9 ("Configuration", "TCP/IP Password": "the input password will be
   required to change any outputs via TCP/IP commands") and p. 18 ("TCP/IP Password": "a password will be required to be
   entered before relay states can be changed").

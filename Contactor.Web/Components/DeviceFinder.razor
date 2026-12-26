@@ -552,10 +552,10 @@ else
             Dictionary<Row, DeviceProbe> identified = [];
             foreach (var row in ticked)
             {
-                var (probe, outcome) = await Adding.IdentifyAsync(row.Device, row.Password, CancellationToken.None);
+                var (probe, outcome, message) = await Adding.IdentifyAsync(row.Device, row.Password, CancellationToken.None);
                 if (probe is null)
                 {
-                    row.Error = ErrorText(outcome, null);
+                    row.Error = ErrorText(outcome, message);
                     continue;
                 }
 
@@ -652,14 +652,14 @@ else
         };
     }
 
-    // The device's own name; its model's when it has none; "Tasmota device" while it needs its password to be read.
+    // The device's own name; its model's when it has none; "Tasmota device" when it can't be read without its password.
     private string RowName(Row row)
     {
         var probe = row.Device.Probe;
         return probe.Name ?? probe.Model?.Name ?? Texts["Discovery.Device", Brand(row.Device.Make)];
     }
 
-    // "Tasmota · 2 relays · 192.168.1.23", without the relays while it needs its password.
+    // "Tasmota · 2 relays · 192.168.1.23", without the relays when it can't be read without its password.
     private string RowLine(Row row)
     {
         // Where only one host's ports may be used (the public demo), the port tells the devices apart.

@@ -261,7 +261,7 @@ public sealed class DeviceSearchTests
     }
 
     // A Devantech board among a Tasmota and a web server of another kind, one locked with a password: each found on its
-    // command port as its model, the locked one as needing a password, with only 0x10 and 0x7A sent. The Devantech
+    // command port as its model, the locked one too, as needing a password, with only 0x10 and 0x7A sent. The Devantech
     // boards have no web server here (their addresses' port 80 closes at once), and are found all the same.
     [Fact]
     public async Task Should_FindDevantechBoards_OnTheirCommandPort_AmongOtherDevices()
@@ -281,7 +281,7 @@ public sealed class DeviceSearchTests
         var devantech = found.Where(d => d.Make == DeviceMake.Devantech).OrderBy(d => d.Where.Address.GetAddressBytes()[3]).ToList();
         Assert.Equal(new DeviceProbe(DeviceProbeOutcome.Found, DevantechModels.Eth008), devantech[0].Probe);
         Assert.Equal(new BoardEndpoint("127.0.0.1", board.Port), devantech[0].Endpoint);
-        Assert.Equal(DeviceProbe.Password(given: false), devantech[1].Probe);
+        Assert.Equal(DeviceProbe.Password(given: false, model: DevantechModels.Eth8020), devantech[1].Probe);
         Assert.True(devantech[1].NeedsPassword);
         Assert.Equal(new BoardEndpoint("127.0.0.1", locked.Port), devantech[1].Endpoint);
         Assert.Equal(["10", "7A"], board.ReceivedRequests);

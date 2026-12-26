@@ -1,4 +1,8 @@
+using System.Diagnostics;
 using Contactor.Boards;
+using Contactor.Boards.Devantech;
+using Contactor.Boards.Shelly;
+using Contactor.Boards.Tasmota;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Resources;
 using Microsoft.Extensions.Localization;
@@ -16,6 +20,12 @@ public enum DeviceAddOutcome
 
     /// <summary>The device refused the password typed: nothing was added.</summary>
     WrongPassword,
+
+    /// <summary>
+    /// The password typed is one the app can't send to the device (<see cref="DeviceAddResult.Message"/> says why, as
+    /// Settings does): nothing was sent or added.
+    /// </summary>
+    PasswordUnusable,
 
     /// <summary>The device didn't answer as it did in the search: nothing was added.</summary>
     NoAnswer,
@@ -41,6 +51,7 @@ public sealed partial class DeviceAdd
     private readonly BoardAddressHandler _address;
     private readonly BoardRemoval _removal;
     private readonly DeviceSearch _search;
+    private readonly BoardLoginText _login;
     private readonly IStringLocalizer<Texts> _texts;
     private readonly ILogger<DeviceAdd> _logger;
 
@@ -49,6 +60,7 @@ public sealed partial class DeviceAdd
         BoardAddressHandler address,
         BoardRemoval removal,
         DeviceSearch search,
+        BoardLoginText login,
         IStringLocalizer<Texts> texts,
         ILogger<DeviceAdd> logger)
     {
@@ -56,33 +68,40 @@ public sealed partial class DeviceAdd
         _address = address;
         _removal = removal;
         _search = search;
+        _login = login;
         _texts = texts;
         _logger = logger;
     }
 
     /// <summary>
     /// What the device is, read with <paramref name="password"/> when it asks for one (its model and name); the search's
-    /// own reading otherwise. Null with the outcome when it can't be read.
+    /// own reading otherwise. Null with the outcome when it can't be read, and for a password the app can't send, why,
+    /// in words (nothing is sent then).
     /// </summary>
-    public async Task<(DeviceProbe? Probe, DeviceAddOutcome Outcome)> IdentifyAsync(FoundDevice device, string? password, CancellationToken cancellationToken)
+    public async Task<(DeviceProbe? Probe, DeviceAddOutcome Outcome, string? Message)> IdentifyAsync(FoundDevice device, string? password, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(device);
         if (!device.NeedsPassword)
         {
-            return (device.Probe, DeviceAddOutcome.Added);
+            return (device.Probe, DeviceAddOutcome.Added, null);
         }
 
         if (string.IsNullOrEmpty(password))
         {
-            return (null, DeviceAddOutcome.PasswordMissing);
+            return (null, DeviceAddOutcome.PasswordMissing, null);
+        }
+
+        if (PasswordProblem(device.Make, password) is { } problem)
+        {
+            return (null, DeviceAddOutcome.PasswordUnusable, _login.Problem(problem));
         }
 
         var probe = await _search.AskAgainAsync(device, password, cancellationToken);
         return probe.Outcome switch
         {
-            DeviceProbeOutcome.Found when probe.Model is not null => (probe, DeviceAddOutcome.Added),
-            DeviceProbeOutcome.PasswordRefused => (null, DeviceAddOutcome.WrongPassword),
-            _ => (null, DeviceAddOutcome.NoAnswer),
+            DeviceProbeOutcome.Found when probe.Model is not null => (probe, DeviceAddOutcome.Added, null),
+            DeviceProbeOutcome.PasswordRefused => (null, DeviceAddOutcome.WrongPassword, null),
+            _ => (null, DeviceAddOutcome.NoAnswer, null),
         };
     }
 
@@ -115,10 +134,13 @@ public sealed partial class DeviceAdd
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
-        var (probe, outcome) = identified is { Model: not null } ? (identified, DeviceAddOutcome.Added) : await IdentifyAsync(device, password, cancellationToken);
+        // Only a device read as found counts: a Devantech board that needs a password has its model too.
+        var (probe, outcome, message) = identified is { Outcome: DeviceProbeOutcome.Found, Model: not null }
+            ? (identified, DeviceAddOutcome.Added, null)
+            : await IdentifyAsync(device, password, cancellationToken);
         if (probe?.Model is not { } model)
         {
-            return new DeviceAddResult(outcome == DeviceAddOutcome.Added ? DeviceAddOutcome.NoAnswer : outcome);
+            return new DeviceAddResult(outcome == DeviceAddOutcome.Added ? DeviceAddOutcome.NoAnswer : outcome, Message: message);
         }
 
         var name = NameFor(probe, [.. _registry.All.Select(b => b.Name)]);
@@ -159,6 +181,22 @@ public sealed partial class DeviceAdd
         }
 
         return new DeviceAddResult(DeviceAddOutcome.Added, board);
+    }
+
+    // Why the app can't send the password typed to a device of this make, as Settings says it for its board: e.g. a
+    // space in a Devantech board's password. Null when it can.
+    private static LoginProblem? PasswordProblem(DeviceMake make, string password)
+    {
+        return make switch
+        {
+            DeviceMake.Tasmota => TasmotaModels.CheckPassword(password),
+            DeviceMake.Shelly => ShellyModels.CheckPassword(password),
+            DeviceMake.Devantech => DevantechModels.CheckPassword(password),
+
+            // It never asks for one, so no password reaches this.
+            DeviceMake.Vm208 => null,
+            _ => throw new UnreachableException($"No password check for {make}."),
+        };
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Adding a found device, a {Model}, failed")]

@@ -27,7 +27,10 @@ public enum DeviceProbeOutcome
 /// for a device that asks for one, it reads the same again.
 /// </summary>
 /// <param name="Outcome">What answered.</param>
-/// <param name="Model">The catalogue's model for the device, by its number of relays; only when <see cref="DeviceProbeOutcome.Found"/>.</param>
+/// <param name="Model">
+/// The catalogue's model for the device, by its number of relays: when <see cref="DeviceProbeOutcome.Found"/>, and for a
+/// device that asks for a password when it names its model without one (a Devantech board).
+/// </param>
 /// <param name="Name">The device's own name, when it has one the app can read; trimmed, at most <see cref="MaxNameLength"/> characters.</param>
 /// <param name="Id">What else tells the device apart, e.g. a Shelly's device id; null when there is nothing.</param>
 public sealed record DeviceProbe(DeviceProbeOutcome Outcome, BoardModel? Model = null, string? Name = null, string? Id = null)
@@ -42,10 +45,13 @@ public sealed record DeviceProbe(DeviceProbeOutcome Outcome, BoardModel? Model =
 
     public static DeviceProbe NotThisMake { get; } = new(DeviceProbeOutcome.NotThisMake);
 
-    /// <summary>A device that asks for a password: refused when one was given, otherwise needed.</summary>
-    public static DeviceProbe Password(bool given, string? id = null)
+    /// <summary>
+    /// A device that asks for a password: refused when one was given, otherwise needed. With its model when it named it
+    /// without the password.
+    /// </summary>
+    public static DeviceProbe Password(bool given, string? id = null, BoardModel? model = null)
     {
-        return new DeviceProbe(given ? DeviceProbeOutcome.PasswordRefused : DeviceProbeOutcome.PasswordNeeded, Id: id);
+        return new DeviceProbe(given ? DeviceProbeOutcome.PasswordRefused : DeviceProbeOutcome.PasswordNeeded, model, Id: id);
     }
 
     /// <summary>
