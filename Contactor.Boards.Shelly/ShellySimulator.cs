@@ -248,6 +248,16 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     /// </summary>
     public bool SendsAuthEnabled { get; set; } = true;
 
+    /// <summary>
+    /// For the tests only: the MAC address in <c>Shelly.GetDeviceInfo</c>, <c>Sys.GetConfig</c> and the status's
+    /// <c>sys.mac</c>, as the docs write it (12 hexadecimal digits). A test changes it to swap the device at the address
+    /// for another while a connection lasts (issue #746).
+    /// </summary>
+    public string Mac { get; set; } = "0A1B2C3D4E5F";
+
+    /// <summary>For the tests only: when false, the status's <c>sys</c> leaves out <c>mac</c>. True by default.</summary>
+    public bool ReportsStatusMac { get; set; } = true;
+
     /// <summary>The schedules whose <c>Schedule.Update</c> is refused with <see cref="Refusal"/>, by job id.</summary>
     public IReadOnlySet<long> FailScheduleUpdates { get; set; } = new HashSet<long>();
 
@@ -1212,7 +1222,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     {
         // The fields of "Shelly.GetDeviceInfo", in the order of the docs' /shelly example.
         writer.WriteString("id", _deviceId);
-        writer.WriteString("mac", "0A1B2C3D4E5F");
+        writer.WriteString("mac", Mac);
         writer.WriteString("model", string.Create(CultureInfo.InvariantCulture, $"SIM-{_model.Capabilities.RelayCount}"));
         if (Generation is { } gen && gen >= 2)
         {
@@ -1257,7 +1267,7 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             writer.WriteNull("name");
         }
 
-        writer.WriteString("mac", "0A1B2C3D4E5F");
+        writer.WriteString("mac", Mac);
         writer.WriteString("fw_id", $"20260101-000000/{Firmware}-sim");
         writer.WriteBoolean("eco_mode", false);
         if (Profile is not null)
@@ -1373,7 +1383,11 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             }
 
             writer.WriteStartObject("sys");
-            writer.WriteString("mac", "0A1B2C3D4E5F");
+            if (ReportsStatusMac)
+            {
+                writer.WriteString("mac", Mac);
+            }
+
             writer.WriteBoolean("restart_required", false);
             if (ReportsConfigRevision)
             {

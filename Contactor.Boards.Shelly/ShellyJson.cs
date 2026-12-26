@@ -33,7 +33,11 @@ public sealed record ShellyFrame(JsonElement? Result, ShellyRpcError? Error);
 /// Bit per input, bit 0 = <c>input:0</c>: 1 for each <c>input:N</c> the status has, whatever its type or state. Only
 /// <c>input:0</c> to <c>input:3</c>, so an add-on's inputs (<c>input:100</c> on) are left out.
 /// </param>
-public sealed record ShellySwitches(int Count, uint Outputs, long? ConfigRevision = null, long? ScheduleRevision = null, byte Inputs = 0, byte InputsOn = 0, byte InputsPresent = 0)
+/// <param name="Mac">
+/// <c>sys.mac</c>, "Mac address of the device" ("Sys", Status), in upper case; null when the status has none, or one
+/// that isn't 12 hexadecimal digits (<see cref="ShellyJson.ReadMac"/>).
+/// </param>
+public sealed record ShellySwitches(int Count, uint Outputs, long? ConfigRevision = null, long? ScheduleRevision = null, byte Inputs = 0, byte InputsOn = 0, byte InputsPresent = 0, string? Mac = null)
 {
     /// <summary>
     /// How many inputs the device has for the app: every <c>input:N</c> it has, whatever its type, from <c>input:0</c>
@@ -64,6 +68,9 @@ public static class ShellyJson
     private static readonly JsonDocumentOptions Options = new() { MaxDepth = 32 };
 
     private const int MaxIdLength = 64;
+
+    // A MAC address as the docs' examples give it: 6 bytes, 12 hexadecimal digits without separators.
+    private const int MacLength = 12;
 
     /// <summary>
     /// A request frame: <c>{"id":1,"src":"contactor","method":"Switch.Set","params":{"id":0,"on":true}}</c> ("RPC
@@ -509,6 +516,23 @@ public static class ShellyJson
     }
 
     /// <summary>
+    /// The <c>mac</c> of an object, <c>Shelly.GetDeviceInfo</c>'s result or the status's <c>sys</c>: "Mac address of the
+    /// device", a string ("Shelly", <c>Shelly.GetDeviceInfo</c>; "Sys", Status), 12 hexadecimal digits in the docs'
+    /// examples (<c>F008D1D8B8B8</c>, <c>A8032AB636EC</c>). In upper case, so two can be compared as they are. Null when
+    /// it is missing or anything else: the app then can't tell another device by it (issue #746).
+    /// </summary>
+    public static string? ReadMac(JsonElement element)
+    {
+        return element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty("mac", out var value)
+            && value.ValueKind == JsonValueKind.String
+            && value.GetString() is { Length: MacLength } mac
+            && mac.All(char.IsAsciiHexDigit)
+                ? mac.ToUpperInvariant()
+                : null;
+    }
+
+    /// <summary>
     /// The device's own name in <c>Sys.GetConfig</c>'s result: <c>device.name</c>, "Name of the device", a string
     /// ("Sys", Configuration; the docs' example has <c>"name": null</c>). Null when it is missing, null or not a string.
     /// </summary>
@@ -575,7 +599,8 @@ public static class ShellyJson
         }
 
         var (inputs, inputsOn, present) = ReadInputs(result);
-        return new ShellySwitches(count, outputs, SysRevision(result, ShellyApi.ConfigRevision), SysRevision(result, ShellyApi.ScheduleRevision), inputs, inputsOn, present);
+        var mac = result.TryGetProperty("sys", out var sys) ? ReadMac(sys) : null;
+        return new ShellySwitches(count, outputs, SysRevision(result, ShellyApi.ConfigRevision), SysRevision(result, ShellyApi.ScheduleRevision), inputs, inputsOn, present, mac);
     }
 
     // The inputs in a status: every input:0 to input:3 it has, and those with a state that is true or false ("Input",

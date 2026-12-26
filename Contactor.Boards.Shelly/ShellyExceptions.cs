@@ -66,6 +66,12 @@ public enum ShellyMismatch
 
     /// <summary>Another number of switches than the chosen entry has.</summary>
     RelayCount,
+
+    /// <summary>
+    /// The status's <c>sys.mac</c> isn't the <c>mac</c> that <c>Shelly.GetDeviceInfo</c> gave at connect: another device
+    /// answers at the address (issue #746).
+    /// </summary>
+    AnotherDevice,
 }
 
 /// <summary>The device at the address isn't one the app can use as the chosen entry: the app switches nothing on it.</summary>

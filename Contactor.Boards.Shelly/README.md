@@ -27,6 +27,7 @@ The pages, and what the app takes from each:
 | Components and Services → *Schedule* | The job (`id`, `enable`, "true by default", `timespec`, `calls` with `method` and `params`), "a limit of 20 schedule instances per device" and "a limit of 5 calls per schedule job". `Schedule.List` (`jobs` and `rev`) and `Schedule.Update` (`id` and `enable`, and its result `rev`), with their examples |
 | Components and Services → *Input* (read 2026-11-20) | The input's status: `state` "boolean or null (only for type switch, button)", "null if the input instance is stateless, i.e. for type button", `percent` for type `analog` and `counts` for type `count`. `enable`: "When disabled, the input instance ... reports status properties as null". Inputs are "identified with input:<id>". The `Input.GetStatus` example `{"id":0,"state":false}` |
 | Devices → *Shelly Plus 1*, *Pro 1*, *Plus 2PM*, *Pro 3*, *Pro 4PM* (read 2026-11-20) | Their inputs: `input:0` on the Plus 1, `input:0` and `input:1` on the Pro 1 and Plus 2PM, `input:0` to `input:2` on the Pro 3, and `input:0` to `input:3` on the Pro 4PM |
+| Components and Services → *Shelly* and *Sys* (read 2026-12-26), for another device at the address (issue #746) | `Shelly.GetDeviceInfo`'s `mac`, a string, "Mac address of the device", with `"mac":"F008D1D8B8B8"` in its example. `Shelly.GetStatus`: "Attributes in the result are the status objects of all components in the device", and its example has `sys`. The Sys status's `mac`, a string, "Mac address of the device", with `"mac": "A8032AB636EC"` in the `Sys.GetStatus` example |
 | Components and Services → *Sys* | `cfg_rev` in the status: "Configuration revision. This number will be incremented for every configuration change of a device component. If the new config value is the same as the old one there will be no change of this property". `schedule_rev`: "Schedules revision number, present if schedules are enabled" |
 | *Changelog* | 2.0.0 (2026-07-13): "Authentication: Implement brute-force protection" and "RFC 7616-compliant nonce management". 0.11.0: "Webhooks and schedules revisions", so older firmware has no `schedule_rev`. 0.11.4: "RPC handlers are disabled when a soft reboot is scheduled. Error code will be -109" (both read 2026-11-27) |
 
@@ -338,6 +339,17 @@ On each new connection, the client:
 
 The device counts as connected only after a poll after that answered.
 
+The client keeps the `mac` of the connect's `Shelly.GetDeviceInfo`, and checks it against `sys.mac` in every
+`Shelly.GetStatus` (the connect's, every poll and the read after a command; issue #746). Another MAC is another device
+at the address, e.g. one that got the same address from DHCP: the read fails with "Another device answers at this
+address." From then on every read fails until the next connect, even when the first device answers again (two devices
+on one address answer in turn), so the device is lost after 3 reads, and the connect after it reads everything of the
+device there now: the model, the power-on states and the own rules. Until then the last state is kept, and every command
+(`Switch.Set`, `Switch.SetConfig`, `Schedule.Update`) is refused with `BoardNotConnectedException` before anything is
+sent, so nothing meant for the first device reaches the second. The read that confirms a `Switch.Set` never counts as
+confirmation then. Nothing is checked when either MAC is missing, or isn't 12 hexadecimal digits. The check adds no
+request, and its trace line doesn't name the MAC.
+
 When the device refuses the connection, the state says why (`ShellyState.Problem`, a `ConnectionProblem`):
 
 - `WrongModel` for another number of relays, with the count found (`FoundRelayCount`) and the entry for it
@@ -351,7 +363,8 @@ When the device refuses the connection, the state says why (`ShellyState.Problem
   changed. A 429 comes after wrong passwords or with too many clients, so the words don't say the password is
   wrong, and the login fields stay as they are. The poller tries again after 10 minutes, or on "Check again".
 
-`ShellyWrongDeviceException.Mismatch` tells the four refusals of the device apart.
+`ShellyWrongDeviceException.Mismatch` tells the four refusals of the device apart, and another device at the address
+(`AnotherDevice`).
 
 A command (ON or OFF) switches the relays in the mask one at a time:
 
@@ -437,6 +450,8 @@ The `Shelly` section applies to all four entries:
   answers it without the digest, on a device with a password, with only `Shelly.GetDeviceInfo` and
   `Shelly.ListMethods` (the docs don't say whether a device does this). `SendsAuthEnabled` false, for the tests
   only, leaves `auth_en` and `auth_domain` out of `Shelly.GetDeviceInfo`. The page has a checkbox for `HasSchedules`.
+- `Mac`, for the tests only, is the MAC in `Shelly.GetDeviceInfo`, `Sys.GetConfig` and `sys.mac`: a test changes it to
+  swap the device at the address. `ReportsStatusMac` false, for the tests only, leaves `sys.mac` out of the status.
 - Any other method gets the error 404 "No handler for …", which isn't from the docs but from the community sources
   above.
 - With a password it asks for the digest, in the way of the firmware it is set to (`Firmware`, "2.0.0" by default):
@@ -470,6 +485,8 @@ The `Shelly` section applies to all four entries:
 - That `Shelly.GetDeviceInfo` answers without a password with `auth_en` true on a device that has one, on a Plus
   device on 1.7.x and on a 2.x device, so "Find devices on the network" lists it as needing a password.
 - That `switch:0` is the relay marked O1 (or O) on the device, and so on.
+- That `sys.mac` in `Shelly.GetStatus` is the same as `mac` in `Shelly.GetDeviceInfo`, written the same way (12
+  hexadecimal digits), on a Plus device on 1.7.x and on a 2.x device (issue #746).
 - The relay states after a power cut, with each `initial_state`: `off`, `restore_last` (once with the relay on and
   once off), `on` and `match_input`. Also with `power_restore_delay_enable`, which keeps the output off for a while
   first.

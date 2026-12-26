@@ -289,6 +289,7 @@ public sealed class ShellyJsonTests
         var info = ShellyJson.ReadDeviceInfo(document.RootElement);
 
         Assert.Equal(new ShellyDeviceInfo("shellypro4pm-f008d1d8b8b8", "SPSW-004PE16EU", 2, "0.6.7", null), info);
+        Assert.Equal("F008D1D8B8B8", ShellyJson.ReadMac(document.RootElement));
     }
 
     [Fact]
@@ -298,7 +299,7 @@ public sealed class ShellyJsonTests
 
         // sys.cfg_rev is 26 and sys.schedule_rev 0 in the docs' example, and input:0 to input:3 have the state false.
         var switches = ShellyJson.ReadSwitches(document.RootElement);
-        Assert.Equal(new ShellySwitches(4, 0b0001, 26, 0, Inputs: 0b1111, InputsOn: 0, InputsPresent: 0b1111), switches);
+        Assert.Equal(new ShellySwitches(4, 0b0001, 26, 0, Inputs: 0b1111, InputsOn: 0, InputsPresent: 0b1111, Mac: "A8032ABE54DC"), switches);
         Assert.Equal(4, switches.InputCount);
     }
 
@@ -912,6 +913,22 @@ public sealed class ShellyJsonTests
             Encoding.UTF8.GetString(ShellyJson.WriteSwitchAutoOffOff(3, relay: 4)));
         Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOffOff(1, relay: 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => ShellyJson.WriteSwitchAutoOffOff(1, relay: 5));
+    }
+
+    [Theory]
+    [InlineData("""{"switch:0":{"output":true},"sys":{"mac":"a8032abe54dc"}}""", "A8032ABE54DC")]
+    [InlineData("""{"switch:0":{"output":true},"sys":{"mac":"A8:03:2A:BE:54:DC"}}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"sys":{"mac":"A8032ABE54DC0"}}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"sys":{"mac":"A8032ABE54DG"}}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"sys":{"mac":12345678}}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"sys":{}}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"sys":"A8032ABE54DC"}""", null)]
+    [InlineData("""{"switch:0":{"output":true},"mac":"A8032ABE54DC"}""", null)]
+    public void Should_ReadSysMac_OnlyAsTwelveHexDigits_InUpperCase(string json, string? mac)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+
+        Assert.Equal(mac, ShellyJson.ReadSwitches(document.RootElement).Mac);
     }
 
     [Theory]
