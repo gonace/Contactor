@@ -134,8 +134,10 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time wit
   keeps the last state it read and reads again at once. The echo of function 05 is not proof that a relay switched: a
   relay in linkage mode echoes and stays as it is.
 
-`WaveshareClient.PulseAsync` and `WaveshareBoard.PulseAsync` throw `ArgumentOutOfRangeException` for a length outside
-0.1 s to 3276.7 s, or not in steps of 0.1 s, before anything is sent.
+`WaveshareClient.PulseAsync` throws `ArgumentOutOfRangeException` for a length outside 0.1 s to 3276.7 s, or not in
+steps of 0.1 s, before anything is sent, so a bad length never reaches some relays and not others.
+`WaveshareBoard.PulseAsync` passes it on. The codec refuses such a length too, so a length it can't encode never becomes
+a wrong frame.
 
 `WaveshareBoard`, `WaveshareConnection` and `WaveshareTraffic` are the adapters for the app.
 `Features/Waveshare` in `Contactor.Web` registers them. `WaveshareTraceText` puts each frame in plain words. The polls

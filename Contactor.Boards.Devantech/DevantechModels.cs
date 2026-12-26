@@ -34,6 +34,9 @@ public static class DevantechModels
     /// </summary>
     public static PulseAbility Pulse { get; } = new(DevantechApi.PulseUnit, DevantechApi.PulseUnit * DevantechApi.MaxPulseTime, DevantechApi.PulseUnit);
 
+    /// <summary>What <see cref="ArgumentOutOfRangeException"/> says for a pulse length the board can't do.</summary>
+    public const string PulseRange = "A Devantech board pulses for 0.1 s to 25.5 s, in steps of 0.1 s.";
+
     public static BoardModel Eth002 { get; } = Create("devantech-eth002", "ETH002-B", relays: 2, inputs: 0, analog: null);
 
     public static BoardModel Eth008 { get; } = Create("devantech-eth008", "ETH008-B", relays: 8, inputs: 0, analog: null);

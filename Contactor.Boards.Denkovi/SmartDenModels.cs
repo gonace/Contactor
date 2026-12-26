@@ -14,6 +14,9 @@ public static class SmartDenModels
     /// </summary>
     public static PulseAbility Pulse { get; } = new(SmartDenApi.PulseUnit, SmartDenApi.PulseUnit * SmartDenApi.MaxPulseTime, SmartDenApi.PulseUnit);
 
+    /// <summary>What <see cref="ArgumentOutOfRangeException"/> says for a pulse length the board can't do.</summary>
+    public const string PulseRange = "The smartDEN pulses for 0.1 s to 6553.5 s, in steps of 0.1 s.";
+
     public static BoardModel Ip16RMt { get; } = new(
         "denkovi-smartden-ip-16r-mt",
         DenkoviBrand.Name,

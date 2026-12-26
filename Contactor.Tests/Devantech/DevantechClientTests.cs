@@ -550,18 +550,22 @@ public sealed class DevantechClientTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(150)]
-    [InlineData(25_600)]
-    public async Task Should_RefuseAPulseLength_BeforeAnythingIsSent(int milliseconds)
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(-100 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(100 * TimeSpan.TicksPerMillisecond + 1)]
+    [InlineData(150 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(25_600 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(int.MaxValue * TimeSpan.TicksPerMillisecond)]
+    public async Task Should_RefuseAPulseLength_BeforeAnythingIsSent(long ticks)
     {
         await using var simulator = Started(DevantechModels.Eth008);
         await using var run = ClientRun.Start(simulator.Port, DevantechModels.Eth008);
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
         var sent = simulator.ReceivedRequests.Count;
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(0b0001, TimeSpan.FromMilliseconds(milliseconds), Cancel));
+        Assert.False(DevantechModels.Pulse.CanDo(TimeSpan.FromTicks(ticks)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(0b0001, TimeSpan.FromTicks(ticks), Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(1UL << 8, TimeSpan.FromSeconds(1), Cancel));
 
         Assert.Equal(sent, simulator.ReceivedRequests.Count);

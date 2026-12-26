@@ -158,7 +158,7 @@ public sealed class WaveshareClient : IPolledBoard<WaveshareStatus>, IDisposable
     {
         if (!WaveshareModels.Pulse.CanDo(length))
         {
-            throw new ArgumentOutOfRangeException(nameof(length), length, "A Waveshare board pulses for 0.1 s to 3276.7 s, in steps of 0.1 s.");
+            throw new ArgumentOutOfRangeException(nameof(length), length, WaveshareModels.PulseRange);
         }
 
         return CommandAsync(mask, relay => WaveshareModbus.FlashOn(WaveshareApi.UnitId, relay, length), cancellationToken);

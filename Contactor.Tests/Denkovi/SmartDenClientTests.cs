@@ -92,17 +92,21 @@ public sealed class SmartDenClientTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(150)]
-    [InlineData(6_553_600)]
-    public async Task Should_RefuseAPulseLength_BeforeAnythingIsSent(int milliseconds)
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(-100 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(100 * TimeSpan.TicksPerMillisecond + 1)]
+    [InlineData(150 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(6_553_600 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(int.MaxValue * TimeSpan.TicksPerMillisecond)]
+    public async Task Should_RefuseAPulseLength_BeforeAnythingIsSent(long ticks)
     {
         await using var simulator = Started();
         await using var run = ClientRun.Start(simulator.Port);
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(0b0001, TimeSpan.FromMilliseconds(milliseconds), Cancel));
+        Assert.False(SmartDenModels.Pulse.CanDo(TimeSpan.FromTicks(ticks)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(0b0001, TimeSpan.FromTicks(ticks), Cancel));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.PulseAsync(1UL << 16, TimeSpan.FromSeconds(1), Cancel));
 
         Assert.Equal(FirstPoll, simulator.ReceivedRequests);

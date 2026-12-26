@@ -58,22 +58,17 @@ public sealed class WaveshareModbusTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(50)]
-    [InlineData(150)]
-    [InlineData(3_276_800)]
-    [InlineData(int.MaxValue)]
-    public void Should_RefuseAFlashLengthTheBoardCantDo(int milliseconds)
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(3_276_800 * TimeSpan.TicksPerMillisecond)]
+    public void Should_RefuseAFlashLengthTheBoardCantDo(long ticks)
     {
-        Assert.False(WaveshareModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 1, TimeSpan.FromMilliseconds(milliseconds)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 1, TimeSpan.FromTicks(ticks)));
     }
 
     [Fact]
-    public void Should_RefuseAFlashOfPartsOfATenth_AndRelaysItCantAddress()
+    public void Should_RefuseAFlashOfRelaysItCantAddress()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 1, TimeSpan.FromMilliseconds(100) + TimeSpan.FromTicks(1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 0, TimeSpan.FromSeconds(1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => WaveshareModbus.FlashOn(1, 65, TimeSpan.FromSeconds(1)));
     }

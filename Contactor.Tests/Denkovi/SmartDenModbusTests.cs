@@ -39,16 +39,12 @@ public sealed class SmartDenModbusTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-100)]
-    [InlineData(50)]
-    [InlineData(150)]
-    [InlineData(6_553_600)]
-    [InlineData(int.MaxValue)]
-    public void Should_RefuseAPulseLengthTheBoardCantDo(int milliseconds)
+    [InlineData(0 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(50 * TimeSpan.TicksPerMillisecond)]
+    [InlineData(6_553_600 * TimeSpan.TicksPerMillisecond)]
+    public void Should_RefuseAPulseLengthTheBoardCantDo(long ticks)
     {
-        Assert.False(SmartDenModels.Pulse.CanDo(TimeSpan.FromMilliseconds(milliseconds)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => SmartDenModbus.Pulse(1, 1, TimeSpan.FromMilliseconds(milliseconds)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SmartDenModbus.Pulse(1, 1, TimeSpan.FromTicks(ticks)));
     }
 
     [Fact]

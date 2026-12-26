@@ -243,8 +243,10 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time:
   new state. When that read gets an answer it cannot read or no answer, the command returns the relays that the board
   took. The client keeps the last state it read and reads again at once.
 
-`DevantechClient.PulseAsync` and `DevantechBoard.PulseAsync` throw `ArgumentOutOfRangeException` for a length outside
-0.1 s to 25.5 s, or not in steps of 0.1 s, before anything is sent.
+`DevantechClient.PulseAsync` throws `ArgumentOutOfRangeException` for a length outside 0.1 s to 25.5 s, or not in steps
+of 0.1 s, before anything is sent, so a bad length never reaches some relays and not others. `DevantechBoard.PulseAsync`
+passes it on. The codec refuses such a length too, so a length it can't encode never becomes a wrong frame (25.6 s would
+be a pulse time of 0x00, a plain ON).
 
 A change in the analog values alone is no state change: `DevantechStatus.SwitchesComparer` compares the relays and the
 inputs only. Such a change comes as `DevantechClient.AnalogChanged` and `DevantechBoard.AnalogChanged`, never as

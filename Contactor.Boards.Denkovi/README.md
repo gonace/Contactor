@@ -193,8 +193,9 @@ A command (ON, OFF or a pulse) switches the relays in the mask one at a time:
 - When that read gets an unreadable answer or no answer, the command returns the relays that the board took. The client
   keeps the last state it read and reads again at once. An echo is not proof that a relay switched.
 
-`SmartDenClient.PulseAsync` and `SmartDenBoard.PulseAsync` throw `ArgumentOutOfRangeException` for a length outside
-0.1 s to 6553.5 s, or not in steps of 0.1 s, before anything is sent.
+`SmartDenClient.PulseAsync` throws `ArgumentOutOfRangeException` for a length outside 0.1 s to 6553.5 s, or not in steps
+of 0.1 s, before anything is sent, so a bad length never reaches some relays and not others. `SmartDenBoard.PulseAsync`
+passes it on. The codec refuses such a length too, so a length it can't encode never becomes a wrong frame.
 
 The week schedule is the board's own rules (`SmartDenApi.OwnRules`: `Reads`, `TurnsOff` and `MayHaveUnseen`):
 

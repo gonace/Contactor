@@ -160,7 +160,7 @@ public sealed class SmartDenClient : IPolledBoard<SmartDenStatus>, IDisposable, 
     {
         if (!SmartDenModels.Pulse.CanDo(length))
         {
-            throw new ArgumentOutOfRangeException(nameof(length), length, SmartDenModbus.PulseRange);
+            throw new ArgumentOutOfRangeException(nameof(length), length, SmartDenModels.PulseRange);
         }
 
         return CommandAsync(mask, relay => SmartDenModbus.Pulse(NextTransaction(), relay, length), cancellationToken);
