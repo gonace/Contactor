@@ -281,6 +281,13 @@ public sealed partial class DeviceSearch : IDisposable
                 {
                     device = await AskAsync(http, address, "", token).ConfigureAwait(false);
                 }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    // Anything a probe didn't expect is that address's alone: it counts as nothing found, so the search
+                    // goes on with the others. Only the search's own cancellation ends it. The search sends no password.
+                    LogAskFailed(ex);
+                    device = null;
+                }
                 finally
                 {
                     ReleaseSlot();
@@ -395,4 +402,7 @@ public sealed partial class DeviceSearch : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Searched {Count} addresses for devices and found {Found}")]
     private partial void LogEnded(int count, int found);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Asking an address for devices failed; counted as nothing found")]
+    private partial void LogAskFailed(Exception exception);
 }
