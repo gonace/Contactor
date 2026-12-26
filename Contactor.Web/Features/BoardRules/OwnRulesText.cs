@@ -1,7 +1,7 @@
 using System.Globalization;
 using Contactor.Boards;
+using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Languages;
-using Contactor.Web.Features.Relays;
 using Contactor.Web.Resources;
 using Microsoft.Extensions.Localization;
 

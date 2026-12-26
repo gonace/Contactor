@@ -5,7 +5,6 @@
 @using Contactor.Web.Features.Boards
 @using Contactor.Web.Features.Identity
 @using Contactor.Web.Features.Languages
-@using Contactor.Web.Features.Relays
 @using Contactor.Web.Features.Setup
 @using Contactor.Web.Persistence
 @inject BoardRegistry Registry
@@ -444,7 +443,7 @@
 
         if (_error is null)
         {
-            Navigation.NavigateTo(RelaysEndpoints.ShowAllPath.TrimStart('/'), forceLoad: true);
+            Navigation.NavigateTo(BoardsEndpoints.ShowAllPath.TrimStart('/'), forceLoad: true);
         }
     }
 

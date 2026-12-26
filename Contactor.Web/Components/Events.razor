@@ -24,7 +24,7 @@
         </div>
         @if (Several)
         {
-            @* Which boards' events show: this browser's, in its own cookie (RelaysEndpoints). Events about no board always show.
+            @* Which boards' events show: this browser's, in its own cookie (BoardsEndpoints). Events about no board always show.
                With one board there is nothing to filter: no chips (BoardPicker). *@
             <div class="boards-bar">
                 <BoardPicker Screen="BoardFilterScreen.Events" Boards="Boards" Filter="BoardsFilter" Plain="true" Showing="@ShowingText" />

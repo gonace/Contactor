@@ -85,7 +85,7 @@ public sealed partial class RelaysBoardsPageTests
         await PageAsync(http);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["show"] = "1" });
 
-        using var response = await http.PostAsync(RelaysEndpoints.BoardsPath, form, Cancel);
+        using var response = await http.PostAsync(BoardsEndpoints.BoardsPath, form, Cancel);
 
         AssertBackToThePage(response, cookie: null);
         Assert.Contains($"id=\"board-{boards.BarnId}\"", await PageAsync(http), StringComparison.Ordinal);
@@ -127,7 +127,7 @@ public sealed partial class RelaysBoardsPageTests
         fields.Add(new("__RequestVerificationToken", token));
         using var form = new FormUrlEncodedContent(fields);
 
-        using var response = await http.PostAsync(RelaysEndpoints.BoardsPath, form, Cancel);
+        using var response = await http.PostAsync(BoardsEndpoints.BoardsPath, form, Cancel);
 
         AssertBackToThePage(response, cookie: null);
     }
@@ -142,7 +142,7 @@ public sealed partial class RelaysBoardsPageTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
-        using var showAll = await http.GetAsync(RelaysEndpoints.ShowAllPath, Cancel);
+        using var showAll = await http.GetAsync(BoardsEndpoints.ShowAllPath, Cancel);
         Assert.Equal(HttpStatusCode.Forbidden, showAll.StatusCode);
         Assert.False(showAll.Headers.Contains("Set-Cookie"));
     }
@@ -159,7 +159,7 @@ public sealed partial class RelaysBoardsPageTests
         Assert.False(response.Headers.Contains("Set-Cookie"));
 
         // A page while the app is being set up: to the setup code's page.
-        using var showAll = await http.GetAsync(RelaysEndpoints.ShowAllPath, Cancel);
+        using var showAll = await http.GetAsync(BoardsEndpoints.ShowAllPath, Cancel);
         Assert.Equal((HttpStatusCode.Redirect, Contactor.Web.Features.Setup.SetupMode.CodePath), (showAll.StatusCode, showAll.Headers.Location?.OriginalString));
         Assert.False(showAll.Headers.Contains("Set-Cookie"));
     }
@@ -349,7 +349,7 @@ public sealed partial class RelaysBoardsPageTests
             ["show"] = show,
             ["__RequestVerificationToken"] = token,
         });
-        return await http.PostAsync(RelaysEndpoints.BoardsPath, form, Cancel);
+        return await http.PostAsync(BoardsEndpoints.BoardsPath, form, Cancel);
     }
 
     // Back to the Relays screen, with the filter's cookie set to this, or not set at all.
@@ -399,7 +399,7 @@ public sealed partial class RelaysBoardsPageTests
             ["show"] = show,
             ["__RequestVerificationToken"] = token.Groups[1].Value,
         });
-        using var response = await http.PostAsync(RelaysEndpoints.BoardsPath, form, Cancel);
+        using var response = await http.PostAsync(BoardsEndpoints.BoardsPath, form, Cancel);
         response.EnsureSuccessStatusCode();
         Assert.Equal("/", response.RequestMessage!.RequestUri!.AbsolutePath);
         return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Cancel));

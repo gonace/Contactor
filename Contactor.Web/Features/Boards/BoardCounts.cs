@@ -1,6 +1,6 @@
 using Contactor.Boards;
 
-namespace Contactor.Web.Features.Relays;
+namespace Contactor.Web.Features.Boards;
 
 /// <summary>
 /// "3 of 8 on" for each board, as the Relays screen counts: its active relays in no group, and each of its groups as

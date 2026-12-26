@@ -1,8 +1,8 @@
+@using Contactor.Web.Features.Boards
 @using Contactor.Web.Features.Discovery
-@using Contactor.Web.Features.Relays
 
 @* The board filters of Relays, Events and Debug, as this browser's cookies had them when the page was opened: every
-   page of the live connection is made from them, and changing one reloads the page (RelaysEndpoints). *@
+   page of the live connection is made from them, and changing one reloads the page (BoardsEndpoints). *@
 <CascadingValue Value="_boardFilters" IsFixed="true">
     @* The address the page was opened from: "Find devices on the network" guesses the network to search by it. *@
     <CascadingValue Value="_opener" IsFixed="true">

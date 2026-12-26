@@ -2,7 +2,7 @@ using Contactor.Web.Features.Languages;
 using Contactor.Web.Resources;
 using Microsoft.Extensions.Localization;
 
-namespace Contactor.Web.Features.Relays;
+namespace Contactor.Web.Features.Boards;
 
 /// <summary>The words about the boards on Relays, Events and Debug, with two or more boards.</summary>
 public sealed class BoardsText

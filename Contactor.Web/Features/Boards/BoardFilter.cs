@@ -1,16 +1,16 @@
 using System.Globalization;
 
-namespace Contactor.Web.Features.Relays;
+namespace Contactor.Web.Features.Boards;
 
 /// <summary>
 /// A screen with a board filter: Relays, Events and Debug, each remembered on its own.
 /// </summary>
 /// <param name="CookieName">The cookie that keeps the screen's picked boards: their ids, e.g. <c>1-3</c>.</param>
-/// <param name="FormPath">Where the screen's filter is sent (<see cref="RelaysEndpoints"/>).</param>
+/// <param name="FormPath">Where the screen's filter is sent (<see cref="BoardsEndpoints"/>).</param>
 /// <param name="PagePath">The screen, where the form goes back to.</param>
 public sealed record BoardFilterScreen(string CookieName, string FormPath, string PagePath)
 {
-    public static BoardFilterScreen Relays { get; } = new(BoardFilter.CookieName, RelaysEndpoints.BoardsPath, "/");
+    public static BoardFilterScreen Relays { get; } = new(BoardFilter.CookieName, BoardsEndpoints.BoardsPath, "/");
 
     public static BoardFilterScreen Events { get; } = new("contactor-events-boards", "/events/boards", "/events");
 
@@ -32,7 +32,7 @@ public sealed record BoardFilters(BoardFilter Relays, BoardFilter Events, BoardF
 /// <summary>
 /// Which boards a screen shows: all of them (<see cref="All"/>), or the ones picked.
 /// Remembered per browser and screen in a cookie (<see cref="BoardFilterScreen.CookieName"/>), set by
-/// <see cref="RelaysEndpoints"/> and read on the server when the page is made, so the page never shows every board
+/// <see cref="BoardsEndpoints"/> and read on the server when the page is made, so the page never shows every board
 /// first. A board that is gone is left out; when no picked board is left, every board shows.
 /// </summary>
 public sealed class BoardFilter

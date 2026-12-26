@@ -26,6 +26,7 @@ public static class BoardsServiceCollectionExtensions
         services.AddLocalization();
         services.AddSingleton<BoardLoginText>();
         services.AddSingleton<BoardProblemText>();
+        services.AddSingleton<BoardsText>();
         services.AddSingleton<BoardAddressHandler>();
         services.AddSingleton<BoardRemoval>();
         services.AddSingleton<BoardTrafficSetting>();
