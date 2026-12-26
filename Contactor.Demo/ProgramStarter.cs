@@ -69,7 +69,7 @@ public sealed record ProgramProbe(string Path, string Expect)
 
             return System.Text.Encoding.UTF8.GetString(buffer, 0, read).Contains(Expect, StringComparison.Ordinal);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return false;

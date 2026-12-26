@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Contactor.Demo;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -96,6 +97,15 @@ public sealed class ProgramStarterTests
         Assert.False(await ProgramProbe.App.AnswersAsync(client, port, Cancel));
     }
 
+    [Fact]
+    public async Task Should_NotTakeAPortThatClosesTheConnectionAtOnce_ForTheProgram()
+    {
+        // SocketsHttpHandler can throw a plain SocketException then, not an HttpRequestException (Issue #749).
+        using var client = new HttpMessageInvoker(new SocketErrorHandler());
+
+        Assert.False(await ProgramProbe.App.AnswersAsync(client, 80, Cancel));
+    }
+
     private static async Task<Server> ServeAsync(string path, string body)
     {
         var port = new LoopbackPorts().Take(1)[0];
@@ -134,6 +144,15 @@ public sealed class ProgramStarterTests
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
+        }
+    }
+
+    /// <summary>An HTTP handler that fails every request with the SocketException a connection closed at once can give.</summary>
+    private sealed class SocketErrorHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            throw new SocketException((int)SocketError.NotConnected);
         }
     }
 }
