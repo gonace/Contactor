@@ -42,13 +42,15 @@ public sealed class RunningBoard : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private long _nextId = 1;
     private int _hiddenRoutine;
+    private string? _password;
 
-    public RunningBoard(int id, ISimulatedBoard board, string? username, bool fromSettings, TimeProvider time)
+    public RunningBoard(int id, ISimulatedBoard board, string? username, string? password, bool fromSettings, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(board);
         Id = id;
         Board = board;
         Username = username;
+        _password = username is null ? null : password ?? "";
         FromSettings = fromSettings;
         _time = time;
         Shelly = board is ShellySimulator shelly ? new ShellyControls(shelly, text => Add(TrafficKind.AtBoard, text)) : null;
@@ -76,8 +78,21 @@ public sealed class RunningBoard : IAsyncDisposable
     /// <summary>Its short name on the page, its model's id in capitals, e.g. "VM201" or "SHELLY-2".</summary>
     public string ShortName => Board.Model.Id.ToUpperInvariant();
 
-    /// <summary>The user name it asks for, or null without a login. The password is never shown.</summary>
+    /// <summary>The user name it asks for, or null without a login.</summary>
     public string? Username { get; private set; }
+
+    /// <summary>
+    /// The login to type in the app, for its card on the page only, e.g. "community private", "password secret" or
+    /// "login john / secret"; null without a login. A simulated board's login is no secret, but it is never logged or
+    /// put in the traffic.
+    /// </summary>
+    public string? Login => (Username, _password) switch
+    {
+        (null, _) or (_, null) => null,
+        ("", var password) when Board.Model.LoginHint is { Kind: LoginHintKind.SnmpCommunity } => $"community {password}",
+        ("", var password) => $"password {password}",
+        (var username, var password) => $"login {username} / {password}",
+    };
 
     /// <summary>The controls for a Shelly's special cases, or null for any other board.</summary>
     public ShellyControls? Shelly { get; }
@@ -279,6 +294,7 @@ public sealed class RunningBoard : IAsyncDisposable
         }
 
         Username = username;
+        _password = password;
         Add(TrafficKind.AtBoard, passwordOnly ? "Password changed here: the app's no longer fits" : $"Login changed here to user {username}: the app's no longer fits");
         return null;
     }

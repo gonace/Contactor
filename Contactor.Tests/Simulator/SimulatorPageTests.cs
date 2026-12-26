@@ -32,13 +32,12 @@ public sealed class SimulatorPageTests
         Assert.Contains("Point the app at 127.0.0.1 and the board's port", html, StringComparison.Ordinal);
         Assert.Contains($"VM201 · 127.0.0.1:{port}", html, StringComparison.Ordinal);
         Assert.Contains($"Velleman VM201 · 127.0.0.1:{port}", html, StringComparison.Ordinal);
-        Assert.Contains("Waiting for the app · login john", html, StringComparison.Ordinal);
+        Assert.Contains("Waiting for the app · login john / secret", html, StringComparison.Ordinal);
         Assert.Contains("from the settings", html, StringComparison.Ordinal);
-        Assert.Contains($"Nothing yet. Set the app's board to 127.0.0.1, port {port}, user john.", html, StringComparison.Ordinal);
+        Assert.Contains($"Nothing yet. Set the app's board to 127.0.0.1, port {port}, login john / secret.", html, StringComparison.Ordinal);
         Assert.Contains("RELAY 8", html, StringComparison.Ordinal);
         Assert.Contains("TIMERS · NONE ON", html, StringComparison.Ordinal);
         Assert.Matches("<input type=\"checkbox\"[^>]*/?>\\s*Relay 8\\s*</label>", html);
-        Assert.DoesNotContain("secret", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Ask the app to wait", html, StringComparison.Ordinal);
 
         // "Add a board" is a button that opens its panel in the board's place; it starts closed.
@@ -94,7 +93,7 @@ public sealed class SimulatorPageTests
 
         Assert.Matches("<input type=\"checkbox\" checked[^>]*/?>\\s*Ask the app to wait \\(429\\)\\s*</label>", html);
         Assert.Contains("The app refuses a version before 1.7.0, or a version it can't read. Before 2.0.0 the password is asked for on every request.", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("apple", html, StringComparison.Ordinal);
+        Assert.Contains("Waiting for the app · password apple", html, StringComparison.Ordinal);
         Assert.Matches("<span[^>]*>Firmware</span>\\s*<input class=\"mono firmware\" maxlength=\"32\"[^>]*value=\"1.6.0\"", html);
         Assert.Matches("<option value=\"cover\" selected[^>]*>cover</option>", html);
         Assert.Contains(">none</option>", html, StringComparison.Ordinal);

@@ -94,7 +94,7 @@ public sealed class SimulatedRulesTests
     public async Task Should_RunNothing_WhileThePowerIsCut()
     {
         var time = new ManualTimeProvider();
-        await using var board = new RunningBoard(1, new Vm201Simulator(), null, fromSettings: false, time);
+        await using var board = new RunningBoard(1, new Vm201Simulator(), null, null, fromSettings: false, time);
         await board.SetTimerAsync(1, true);
         _ = board.PowerCutAsync(TimeSpan.FromSeconds(5));
 
@@ -106,7 +106,7 @@ public sealed class SimulatedRulesTests
     [Fact]
     public async Task Should_SayWhatRan_InTheTraffic()
     {
-        await using var board = new RunningBoard(1, new Vm201Simulator(), null, fromSettings: false, new FixedTimeProvider(Now));
+        await using var board = new RunningBoard(1, new Vm201Simulator(), null, null, fromSettings: false, new FixedTimeProvider(Now));
         await board.SetTimerAsync(5, true);
 
         await board.RunRuleAsync("timer-5-on");

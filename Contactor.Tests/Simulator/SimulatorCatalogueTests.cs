@@ -139,7 +139,7 @@ public sealed class SimulatorCatalogueTests
     [InlineData("shelly-2", SimulatorLoginFields.Password, "A password only, at most 128 characters. Empty: the board asks for no password.")]
     [InlineData("tasmota-2", SimulatorLoginFields.Password, "A password only, at most 32 characters. Empty: the board asks for no password.")]
     [InlineData("devantech-eth008", SimulatorLoginFields.Password, "A password only, at most 32 characters. Empty: the board asks for no password.")]
-    [InlineData("denkovi-daenetip2-v2-8", SimulatorLoginFields.Password, "Its read-write community, 4 to 12 characters. Empty: the factory one, private.")]
+    [InlineData("denkovi-daenetip2-v2-8", SimulatorLoginFields.Password, "Its read-write community, 4 to 12 characters. A new board has private.")]
     public void Should_OfferTheModelsOwnLoginFields_WithItsLimits(string type, SimulatorLoginFields fields, string text)
     {
         var model = SimulatorCatalogue.Find(type)!;

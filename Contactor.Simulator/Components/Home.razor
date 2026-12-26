@@ -124,14 +124,14 @@
                             {
                                 <div class="field">
                                     <label for="username">User name</label>
-                                    <input id="username" class="mono" placeholder="none" autocomplete="off" spellcheck="false" @bind="_add.Username" />
+                                    <input id="username" class="mono" placeholder="@(chosen.Model.LoginRequired ? null : "none")" autocomplete="off" spellcheck="false" @bind="_add.Username" />
                                 </div>
                             }
                             @if (chosen.LoginFields != SimulatorLoginFields.None)
                             {
                                 <div class="field">
                                     <label for="password">Password</label>
-                                    <input id="password" class="mono" placeholder="none" autocomplete="off" spellcheck="false" @bind="_add.Password" />
+                                    <input id="password" class="mono" placeholder="@(chosen.Model.LoginRequired ? null : "none")" autocomplete="off" spellcheck="false" @bind="_add.Password" />
                                 </div>
                             }
                         </div>
@@ -977,7 +977,7 @@
                         }
                         @if (current.Traffic.Count == 0)
                         {
-                            <p class="hint empty">@(state.Clients.Count == 0 ? $"Nothing yet. Set the app's board to {_address}, port {current.Board.Port}{(current.Username switch { null => "", "" => ", its password", var username => $", user {username}" })}." : "Nothing new.")</p>
+                            <p class="hint empty">@(state.Clients.Count == 0 ? $"Nothing yet. Set the app's board to {_address}, port {current.Board.Port}{(current.Login is { } login ? $", {login}" : "")}." : "Nothing new.")</p>
                         }
                     </div>
                 </section>
@@ -1100,12 +1100,8 @@
     private static string Connection(RunningBoard board)
     {
         var clients = board.Board.State.Clients;
-        var login = board.Username switch
-        {
-            null => "no login",
-            "" => "password",
-            var username => $"login {username}",
-        };
+        // The login to type in the app; a simulated board's is no secret.
+        var login = board.Login ?? "no login";
         return clients.Count switch
         {
             0 => $"Waiting for the app · {login}",

@@ -56,7 +56,8 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts a board as the page asks, with a login, or none when the user name and password are both empty. Either
+    /// Starts a board as the page asks, with a login, or none when the user name and password are both empty (a model that
+    /// always has a login then gets a new board's, e.g. the DAEnetIP2 v2's community "private"). Either
     /// may hold any character the model takes, ':' included. Returns null when it runs, otherwise why it can't, in
     /// words for the page.
     /// </summary>
@@ -71,7 +72,7 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
 
     /// <summary>
     /// Starts a board of the model <paramref name="type"/> on <paramref name="port"/>, with a login, or none when the
-    /// user name and password are both empty or null, and the device's own <paramref name="name"/> where the model has
+    /// user name and password are both empty or null (a new board's for a model that always has one), and the device's own <paramref name="name"/> where the model has
     /// one (a Tasmota's <c>DeviceName</c>; empty: the model's default). Returns null when it runs, otherwise why it can't.
     /// </summary>
     public string? Add(string? type, int port, string? username, string? password, bool fromSettings, string? name = null)
@@ -93,7 +94,8 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
 
         if (string.IsNullOrEmpty(username) && string.IsNullOrEmpty(password))
         {
-            (username, password) = (null, null);
+            // A board that always has a login runs with a new board's, so its card can say what to type in the app.
+            (username, password) = model.FactoryPassword.Length > 0 ? ("", model.FactoryPassword) : (null, null);
         }
         else
         {
@@ -147,7 +149,7 @@ public sealed partial class SimulatedBoards : IAsyncDisposable
                     : string.Create(CultureInfo.InvariantCulture, $"Can't listen on port {port}: {ex.Message}");
             }
 
-            var running = new RunningBoard(_nextId++, board, username, fromSettings, _time);
+            var running = new RunningBoard(_nextId++, board, username, password, fromSettings, _time);
             running.Changed += OnBoardChanged;
             _boards.Add(running);
             LogStarted(model.Model.Name, port);

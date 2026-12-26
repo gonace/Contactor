@@ -92,7 +92,13 @@ public sealed record SimulatorModel(
         ? SimulatorLoginFields.None
         : Model.PasswordOnly ? SimulatorLoginFields.Password : SimulatorLoginFields.UsernameAndPassword;
 
-    /// <summary>The model's login limits in words, and what an empty login means.</summary>
+    /// <summary>
+    /// The password "Add a board" starts with: a new board's, e.g. the DAEnetIP2 v2's community "private", for a model
+    /// that always has a login; empty otherwise, which means no login.
+    /// </summary>
+    public string FactoryPassword => Model.LoginRequired ? Model.LoginHint?.FactoryValue ?? "" : "";
+
+    /// <summary>The model's login limits in words, and what an empty login means, or that it always has one.</summary>
     public string LoginText
     {
         get
@@ -104,10 +110,16 @@ public sealed record SimulatorModel(
                 SimulatorLoginFields.None => "The board takes no login.",
                 SimulatorLoginFields.Password when hint is { Kind: LoginHintKind.SnmpCommunity } => string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Its read-write community, {hint.MinLength} to {hint.MaxLength} characters. Empty: the factory one, {hint.FactoryValue}."),
+                    $"Its read-write community, {hint.MinLength} to {hint.MaxLength} characters. A new board has {hint.FactoryValue}."),
+                SimulatorLoginFields.Password when Model.LoginRequired => string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"A password only, at most {max} characters. The board always has one."),
                 SimulatorLoginFields.Password => string.Create(
                     CultureInfo.InvariantCulture,
                     $"A password only, at most {max} characters. Empty: the board asks for no password."),
+                _ when Model.LoginRequired => string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"At most {max} characters each. The board always has a login."),
                 _ when hint is { TotalMaxLength: > 0 } => string.Create(
                     CultureInfo.InvariantCulture,
                     $"At most {max} characters each, {hint.TotalMaxLength} together. Empty: the board asks for no login."),
