@@ -136,6 +136,11 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     // it gave none the app can read (issue #746).
     private string? _mac;
 
+    // Only used under the poller's lock: whether a status of the current connection came from another device (issue
+    // #746). Until the poller loses the device, its last state stays, and no command is sent (EnsureSameDevice).
+    // ConnectAsync starts it afresh.
+    private bool _anotherDevice;
+
     // Only used under the poller's lock: how many inputs the device has for the current connection, from the connect's
     // status; those of them not set as a switch then (no state); and those whose setting changed since the connect,
     // unknown until the next one. ConnectAsync starts them afresh.
@@ -458,6 +463,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
         _nonceCount = 0;
         _authEnabled = null;
         _mac = null;
+        _anotherDevice = false;
 
         var target = Endpoint;
         var info = await GetDeviceInfoAsync(target, cancellationToken).ConfigureAwait(false);
@@ -637,6 +643,7 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
     {
         if (_mac is { } mac && switches.Mac is { } now && !string.Equals(mac, now, StringComparison.Ordinal))
         {
+            _anotherDevice = true;
             throw Refuse("Another device answers at this address.", ShellyMismatch.AnotherDevice, problem: null);
         }
     }
@@ -1356,13 +1363,19 @@ public sealed class ShellyClient : IPolledBoard<ShellyStatus>, IDisposable, IAsy
 
     /// <summary>
     /// Throws <see cref="BoardNotConnectedException"/> when the address moved from <paramref name="target"/> (another
-    /// device may be there now), or when the device counts as lost: nothing more is sent then.
+    /// device may be there now), when the device counts as lost, or when a status of this connection came from another
+    /// device (issue #746): nothing more is sent then. Under the poller's lock.
     /// </summary>
     private void EnsureSameDevice(BoardEndpoint target)
     {
         if (Endpoint != target || !_poller.State.IsConnected)
         {
             throw new BoardNotConnectedException("The Shelly's address changed, or it was lost: nothing more was sent.");
+        }
+
+        if (_anotherDevice)
+        {
+            throw new BoardNotConnectedException("Another device answers at this address: nothing more was sent.");
         }
     }
 

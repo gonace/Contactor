@@ -601,7 +601,8 @@ public sealed class ShellyClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.Timer)], run.Client.State.OwnRules!);
     }
 
-    // The same MAC, or a status without sys.mac (the device swapped then too): nothing changes, and nothing more is asked.
+    // The same MAC, also written in lower case, or a status without sys.mac (the device swapped then too): nothing
+    // changes, and nothing more is asked.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -612,11 +613,9 @@ public sealed class ShellyClientTests
         await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
         var sent = simulator.Received.Count;
 
+        // The same MAC in lower case in sys.mac, or another one the status doesn't give.
         simulator.ReportsStatusMac = reportsStatusMac;
-        if (!reportsStatusMac)
-        {
-            simulator.Mac = "0A1B2C3D4E60";
-        }
+        simulator.Mac = reportsStatusMac ? "0a1b2c3d4e5f" : "0A1B2C3D4E60";
 
         for (var poll = 0; poll < BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost + 1; poll++)
         {
@@ -626,6 +625,37 @@ public sealed class ShellyClientTests
         Assert.True(run.Client.State.IsConnected);
         Assert.Equal(Enumerable.Repeat(ShellyApi.GetStatus, BoardPoller<ShellyStatus>.DefaultFailuresBeforeLost + 1), simulator.Received.Skip(sent));
         Assert.DoesNotContain(run.Traces, t => t.Text == "Another device answers at this address.");
+    }
+
+    // Once a status came from another device, nothing is sent until the connection after it, though the device is lost
+    // only after 3 failed reads: a command meant for the first device never reaches the second (issue #746).
+    [Fact]
+    public async Task Should_RefuseCommands_UntilTheConnectAfter_WhenAnotherDeviceAnswers()
+    {
+        await using var simulator = Start(ShellyModels.OneRelay);
+        await using var run = ClientRun.Start(simulator, ShellyModels.OneRelay);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected && run.Time.WaitsOnly(run.PollInterval));
+
+        simulator.Mac = "0A1B2C3D4E60";
+        run.Time.Advance(run.PollInterval);
+        await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "Another device answers at this address.") == 1 && run.Time.WaitsOnly(run.PollInterval));
+        Assert.True(run.Client.State.IsConnected);
+        var sent = simulator.Received.Count;
+
+        await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.TurnOnAsync(0b0001, Cancel));
+        await Wait.UntilAsync(() => run.Traces.Count(t => t.Text == "Another device answers at this address.") == 2 && run.Time.WaitsOnly(run.PollInterval));
+        Assert.True(run.Client.State.IsConnected);
+        await Assert.ThrowsAsync<BoardNotConnectedException>(() => run.Client.SetPowerOnAsync(1, PowerOnState.On, Cancel));
+        Assert.Equal(0, simulator.Relays);
+        Assert.DoesNotContain(simulator.Received.Skip(sent), r => r is ShellyApi.SwitchSet or ShellyApi.SwitchSetConfig);
+
+        // The connect after it reads the device that is there now, and commands go again.
+        await Wait.UntilAsync(() => !run.Client.State.IsConnected);
+        await Wait.UntilAsync(() => run.Time.WaitsOnly(TimeSpan.FromSeconds(1)));
+        run.Time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+        Assert.Equal(0b0001, await run.Client.TurnOnAsync(0b0001, Cancel));
+        Assert.Equal(0b0001, simulator.Relays);
     }
 
     // The read that confirms a Switch.Set comes from another device: it confirms nothing. The relay the device took is
