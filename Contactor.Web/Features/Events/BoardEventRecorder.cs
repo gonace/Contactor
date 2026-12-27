@@ -40,6 +40,7 @@ public sealed class BoardEventRecorder : BackgroundService, IBoardWatcher
     private readonly IDbContextFactory<ContactorDbContext> _dbFactory;
     private readonly LocalClock _clock;
     private readonly RelayChanges _changes;
+    private readonly TimeProvider _timeProvider;
     private readonly ILoggerFactory _loggerFactory;
     private readonly InputChangeFeed? _inputChanges;
     private readonly BoardParts<BoardRecorder> _boards;
@@ -48,6 +49,7 @@ public sealed class BoardEventRecorder : BackgroundService, IBoardWatcher
         IDbContextFactory<ContactorDbContext> dbFactory,
         LocalClock clock,
         RelayChanges changes,
+        TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         InputChangeFeed? inputChanges = null)
     {
@@ -55,6 +57,7 @@ public sealed class BoardEventRecorder : BackgroundService, IBoardWatcher
         _dbFactory = dbFactory;
         _clock = clock;
         _changes = changes;
+        _timeProvider = timeProvider;
         _loggerFactory = loggerFactory;
         _inputChanges = inputChanges;
         _boards = new BoardParts<BoardRecorder>(loggerFactory.CreateLogger<BoardEventRecorder>());
@@ -73,7 +76,7 @@ public sealed class BoardEventRecorder : BackgroundService, IBoardWatcher
     public IAsyncDisposable Watch(LiveBoard board)
     {
         ArgumentNullException.ThrowIfNull(board);
-        var recorder = new BoardRecorder(board, _dbFactory, _clock, _changes, _loggerFactory.CreateLogger<BoardRecorder>(), _inputChanges);
+        var recorder = new BoardRecorder(board, _dbFactory, _clock, _changes, _timeProvider, _loggerFactory.CreateLogger<BoardRecorder>(), _inputChanges);
         _boards.Add(recorder);
         return new Watching(_boards, recorder);
     }

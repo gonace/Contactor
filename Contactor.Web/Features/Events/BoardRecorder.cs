@@ -23,11 +23,12 @@ public sealed partial class BoardRecorder : IBoardPart, IAsyncDisposable
     private readonly IDbContextFactory<ContactorDbContext> _dbFactory;
     private readonly LocalClock _clock;
     private readonly RelayChanges _changes;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<BoardRecorder> _logger;
     private readonly Channel<BoardState> _states = Channel.CreateUnbounded<BoardState>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _ended = new();
     private int _disposed;
-
+    private int _passes;
 
     // The last status the board reported while connected; null until the first one after start.
     private BoardState? _known;
@@ -61,6 +62,7 @@ public sealed partial class BoardRecorder : IBoardPart, IAsyncDisposable
         IDbContextFactory<ContactorDbContext> dbFactory,
         LocalClock clock,
         RelayChanges changes,
+        TimeProvider timeProvider,
         ILogger<BoardRecorder> logger,
         InputChangeFeed? inputChanges)
     {
@@ -70,6 +72,7 @@ public sealed partial class BoardRecorder : IBoardPart, IAsyncDisposable
         _dbFactory = dbFactory;
         _clock = clock;
         _changes = changes;
+        _timeProvider = timeProvider;
         _logger = logger;
 
         // From its making, before the board's connection starts: the first status can't come before it listens, or
@@ -103,6 +106,12 @@ public sealed partial class BoardRecorder : IBoardPart, IAsyncDisposable
         await _ended.CancelAsync();
     }
 
+    /// <summary>
+    /// How many passes of the loop have started: each waits up to <see cref="BoardEventRecorder.CheckInterval"/> for
+    /// statuses, then runs the checks. The count goes up once its wait is set, on the injected clock.
+    /// </summary>
+    public int Passes => Volatile.Read(ref _passes);
+
     /// <summary>The board's loop: records each status, and checks for a lasting disconnect every second.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -112,8 +121,9 @@ public sealed partial class BoardRecorder : IBoardPart, IAsyncDisposable
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                wait.CancelAfter(BoardEventRecorder.CheckInterval);
+                using var interval = new CancellationTokenSource(BoardEventRecorder.CheckInterval, _timeProvider);
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, interval.Token);
+                Interlocked.Increment(ref _passes);
                 try
                 {
                     while (await _states.Reader.WaitToReadAsync(wait.Token))
