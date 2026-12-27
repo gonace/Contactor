@@ -50,7 +50,6 @@ public sealed class AutoOffServiceTests
 
         await AutoOff(rig).CheckAsync(Cancel);
         await Wait.UntilAsync(() => !rig.Client.State.IsOn(3));
-        await rig.Client.RequestStatusAsync(Cancel);
         await rig.StatusesRecordedAsync();
 
         Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External && e.Action != EventActions.InputChanged);
