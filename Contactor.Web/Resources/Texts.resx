@@ -1128,6 +1128,7 @@
   </data>
   <data name="Events.OwnRules.Found.Shutter" xml:space="preserve">
     <value>A shutter's buttons on {0} switch relay {1}</value>
+    <comment>A Tasmota shutter's buttons (issue #674). {0} is "the board" or its name, {1} the relay's number.</comment>
   </data>
   <data name="Events.OwnRules.Found.Timer" xml:space="preserve">
     <value>{0} has its own timer for relay {1}</value>
@@ -1154,6 +1155,7 @@
   </data>
   <data name="Events.OwnRules.FoundNew.Shutter" xml:space="preserve">
     <value>A shutter's buttons on {0} now switch relay {1}</value>
+    <comment>Turned on while the app watched the board. {0} is "the board" or its name, {1} the relay's number.</comment>
   </data>
   <data name="Events.OwnRules.FoundNew.Timer" xml:space="preserve">
     <value>{0} own timer for relay {1} was turned on</value>
@@ -2240,6 +2242,7 @@
   </data>
   <data name="OwnRules.Card.Title.Shutter" xml:space="preserve">
     <value>The board's input rules</value>
+    <comment>The card on the board's page, for a Tasmota shutter's buttons: the same heading as the input rules'.</comment>
   </data>
   <data name="OwnRules.Card.Title.Timer" xml:space="preserve">
     <value>The board's own timers</value>
@@ -2279,6 +2282,7 @@
   </data>
   <data name="OwnRules.CardLine.Shutter" xml:space="preserve">
     <value>The shutter's buttons on the device can switch it</value>
+    <comment>On a relay's card on Relays, for a relay a Tasmota shutter's buttons switch.</comment>
   </data>
   <data name="OwnRules.CardLine.Timer" xml:space="preserve">
     <value>The relay is also run by a timer on the board</value>
@@ -2389,6 +2393,7 @@
   </data>
   <data name="OwnRules.Source.Shutter" xml:space="preserve">
     <value>Shutter {0}</value>
+    <comment>Under one of the board's own rules, where it comes from: {0} is the shutter's number on the device.</comment>
   </data>
   <data name="OwnRules.Source.Switch" xml:space="preserve">
     <value>Switch {0}</value>
@@ -2400,18 +2405,23 @@
   </data>
   <data name="OwnRules.Stays.Shutter" xml:space="preserve">
     <value>Shutter {0}</value>
+    <comment>The label of a box of rules Contactor can't turn off, in the add-board step, which names the relays below. {0} is the shutter's number. Shown in capitals.</comment>
   </data>
   <data name="OwnRules.Stays.ShutterRelays" xml:space="preserve">
     <value>Shutter {0} · {1}</value>
+    <comment>The label of a box of rules Contactor can't turn off: {0} is the shutter's number, {1} its relays, e.g. "relays 3 and 4" (OwnRules.Relays). Shown in capitals.</comment>
   </data>
   <data name="OwnRules.Stays.StepLine" xml:space="preserve">
     <value>It stays as it is when you turn the others off.</value>
+    <comment>In the add-board step, under a box of rules Contactor can't turn off: "Turn them off" leaves it as it is.</comment>
   </data>
   <data name="OwnRules.Stays.Title" xml:space="preserve">
     <value>Contactor can't turn this off</value>
+    <comment>Heads the boxes of the board's own rules Contactor can't turn off, e.g. a Tasmota shutter's buttons.</comment>
   </data>
   <data name="OwnRules.Stays.Why" xml:space="preserve">
     <value>The device's buttons for this shutter switch these relays. Contactor can't turn that off: it can only be changed in the device's own console (Tasmota).</value>
+    <comment>In a box of rules Contactor can't turn off: why, and where they can be changed.</comment>
   </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>It can turn a relay on and off without Contactor.</value>
