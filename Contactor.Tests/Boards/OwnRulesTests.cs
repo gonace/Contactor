@@ -159,6 +159,29 @@ public sealed class OwnRulesTests
         Assert.NotEqual(BoardState.Initial with { OwnRules = rules }, BoardState.Initial with { OwnRules = new OwnRules([T1, T2, T3, A4]) });
     }
 
+    // Where a rule comes from (e.g. a Tasmota device's buttons, issue #674): each once per rule, in the order given, only
+    // for one of the rules, and a change in them alone is a change.
+    [Fact]
+    public void Should_KnowWhereEachRuleComesFrom()
+    {
+        var button1 = new OwnRuleSource(OwnRuleSourceKind.Button, 1, ThroughMqtt: false);
+        var switch2 = new OwnRuleSource(OwnRuleSourceKind.Switch, 2, ThroughMqtt: true);
+        var rules = new OwnRules([T1, T2], null, sources: [KeyValuePair.Create(T1, button1), KeyValuePair.Create(T1, switch2), KeyValuePair.Create(T1, button1)]);
+
+        Assert.Equal([button1, switch2], rules.SourcesOf(T1));
+        Assert.Empty(rules.SourcesOf(T2));
+        Assert.Empty(rules.SourcesOf(T3));
+        Assert.Empty(rules.SourcesOf(null!));
+        Assert.Equal(rules, new OwnRules([T1, T2], null, sources: [KeyValuePair.Create(T1, button1), KeyValuePair.Create(T1, switch2)]));
+        Assert.NotEqual(rules, new OwnRules([T1, T2], null, sources: [KeyValuePair.Create(T1, switch2), KeyValuePair.Create(T1, button1)]));
+        Assert.NotEqual(rules, new OwnRules([T1, T2]));
+        Assert.Equal("[Timer 1, Timer 2; from: Timer 1 (Button 1, Switch 2 MQTT)]", rules.ToString());
+        Assert.Throws<ArgumentException>(() => new OwnRules([T1], null, sources: [KeyValuePair.Create(T2, button1)]));
+        Assert.Throws<ArgumentException>(() => new OwnRules([T1], null, sources: [KeyValuePair.Create(T1, (OwnRuleSource)null!)]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OwnRuleSource(OwnRuleSourceKind.Button, 0, false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OwnRuleSource((OwnRuleSourceKind)9, 1, false));
+    }
+
     // A rule the app can't turn off (e.g. a timer running on the VM208) never goes with another, and a change in which
     // rules those are alone is a change.
     [Fact]

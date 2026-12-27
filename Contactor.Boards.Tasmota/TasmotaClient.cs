@@ -30,8 +30,8 @@ namespace Contactor.Boards.Tasmota;
 /// The device's own rules are its timers (<c>Timers</c>), its rule sets (<c>Rule1</c> to <c>Rule3</c>), its
 /// <c>Interlock</c> (only asked of a device whose firmware counts two relays or more,
 /// <see cref="TasmotaApi.CanAskInterlock"/>), its pulse timers (<c>PulseTime</c>) and its buttons and switches
-/// (<c>Gpio 255</c>, then <c>SetOption73</c> with buttons, <c>SetOption114</c> and, while they aren't detached,
-/// <c>SwitchMode0</c> with switches), read with <c>PowerOnState</c> and in the same way: a read that fails makes them
+/// (<c>Gpio 255</c>, then <c>SetOption73</c> with buttons, <c>SetOption114</c> with switches, the topics with either,
+/// and <c>SwitchMode0</c> with switches while they aren't detached or their topic reaches the device), read with <c>PowerOnState</c> and in the same way: a read that fails makes them
 /// unknown until the next, never fails the connect or the poll.
 /// <see cref="TurnOffOwnRulesAsync"/> turns them off, only on a person's press.
 /// </para>
@@ -615,7 +615,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
     }
 
     // Under the poller's lock: the buttons and switches on the pins (Gpio 255); with buttons, whether they are detached
-    // (SetOption73); with switches, whether they are (SetOption114) and, while they aren't, their modes (SwitchMode0).
+    // (SetOption73); with switches, whether they are (SetOption114); with either, the topics (GetTopicsAsync); and with
+    // switches, while they aren't detached or their topic reaches the device, their modes (SwitchMode0).
     // Only what is needed is asked. A switch whose mode the firmware doesn't have (above 16) or that the answer leaves
     // out is an answer the app can't read: the rules are unknown, as the Shelly's with an in_mode the docs don't name.
     private async Task<TasmotaInputs> GetInputsAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
@@ -641,7 +642,10 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             Trace(BoardTraceDirection.Received, TasmotaTraceText.SwitchesRead(switchesDetached), isRoutine: routine);
         }
 
-        if (switches.Count > 0 && !switchesDetached)
+        var topics = buttons.Count > 0 || switches.Count > 0
+            ? await GetTopicsAsync(target, routine, buttons.Count > 0, switches.Count > 0, cancellationToken).ConfigureAwait(false)
+            : TasmotaTopics.None;
+        if (switches.Count > 0 && (!switchesDetached || topics.SwitchTopicReaches))
         {
             var body = await CallAsync(TasmotaApi.SwitchModesCommand, routine, target, cancellationToken).ConfigureAwait(false);
             modes = TasmotaJson.ReadSwitchModes(body) ?? throw NotNamed(TasmotaApi.SwitchModesCommand, body);
@@ -655,7 +659,36 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             }
         }
 
-        return new TasmotaInputs(buttons, buttonsDetached, switches, switchesDetached, modes);
+        return new TasmotaInputs(buttons, buttonsDetached, switches, switchesDetached, modes, topics);
+    }
+
+    // Under the poller's lock: the device's topics (Status); only while a button topic is set and there are buttons, or a
+    // switch topic and switches, whether MQTT is on (SetOption3), and only while it is, FullTopic and GroupTopic: what
+    // TasmotaTopics.Reaches needs. Throws as CallAsync does, and TasmotaProtocolException for an answer that doesn't name
+    // what was asked.
+    private async Task<TasmotaTopics> GetTopicsAsync(BoardEndpoint target, bool routine, bool buttons, bool switches, CancellationToken cancellationToken)
+    {
+        var statusBody = await CallAsync(TasmotaApi.StatusCommand, routine, target, cancellationToken).ConfigureAwait(false);
+        var (topic, buttonTopic, switchTopic) = TasmotaJson.ReadStatusTopics(statusBody) ?? throw NotNamed(TasmotaApi.StatusCommand, statusBody);
+        bool? mqtt = null;
+        var fullTopic = "";
+        IReadOnlyList<string> groupTopics = [];
+        if ((buttons && TasmotaTopics.IsSet(buttonTopic)) || (switches && TasmotaTopics.IsSet(switchTopic)))
+        {
+            mqtt = await ReadOptionAsync(TasmotaApi.MqttOption, target, routine, cancellationToken).ConfigureAwait(false);
+            if (mqtt == true)
+            {
+                var fullBody = await CallAsync(TasmotaApi.FullTopicCommand, routine, target, cancellationToken).ConfigureAwait(false);
+                fullTopic = TasmotaJson.ReadText(fullBody, TasmotaApi.FullTopicCommand) ?? throw NotNamed(TasmotaApi.FullTopicCommand, fullBody);
+                var groupBody = await CallAsync(TasmotaApi.GroupTopicCommand, routine, target, cancellationToken).ConfigureAwait(false);
+                groupTopics = TasmotaJson.ReadGroupTopics(groupBody) ?? throw NotNamed(TasmotaApi.GroupTopicCommand, groupBody);
+            }
+        }
+
+        // Only what the inputs on the pins use: a switch topic on a device without switches makes no rule.
+        var topics = new TasmotaTopics(topic, buttons ? buttonTopic : "", switches ? switchTopic : "", mqtt, fullTopic, groupTopics);
+        Trace(BoardTraceDirection.Received, TasmotaTraceText.TopicsRead(topics), isRoutine: routine);
+        return topics;
     }
 
     // Under the poller's lock: one SetOption<x> without a value, which changes nothing (CmndSetoptionBase).
@@ -792,6 +825,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Interlock => "the interlock",
             TasmotaRuleUnitKind.Buttons => "the buttons",
             TasmotaRuleUnitKind.Switches => "the switches",
+            TasmotaRuleUnitKind.ButtonTopic => "the button topic",
+            TasmotaRuleUnitKind.SwitchTopic => "the switch topic",
             _ => string.Create(CultureInfo.InvariantCulture, $"pulse timer {unit.Number}"),
         };
     }
@@ -808,6 +843,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Interlock => TasmotaJson.ReadInterlock(body) is { Enabled: false },
             TasmotaRuleUnitKind.Buttons => TasmotaJson.ReadOption(body, TasmotaApi.ButtonsDetachedOption) == true,
             TasmotaRuleUnitKind.Switches => TasmotaJson.ReadOption(body, TasmotaApi.SwitchesDetachedOption) == true,
+            TasmotaRuleUnitKind.ButtonTopic => TasmotaJson.ReadText(body, TasmotaApi.ButtonTopicKey) is { } button && !TasmotaTopics.IsSet(button),
+            TasmotaRuleUnitKind.SwitchTopic => TasmotaJson.ReadText(body, TasmotaApi.SwitchTopicKey) is { } switchTopic && !TasmotaTopics.IsSet(switchTopic),
             _ => TasmotaJson.ReadPulseTime(body, unit.Number) == 0,
         };
     }
@@ -822,6 +859,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             TasmotaRuleUnitKind.Interlock => TasmotaTraceText.InterlockOff,
             TasmotaRuleUnitKind.Buttons => TasmotaTraceText.ButtonsOff,
             TasmotaRuleUnitKind.Switches => TasmotaTraceText.SwitchesOff,
+            TasmotaRuleUnitKind.ButtonTopic => TasmotaTraceText.ButtonTopicOff,
+            TasmotaRuleUnitKind.SwitchTopic => TasmotaTraceText.SwitchTopicOff,
             _ => TasmotaTraceText.PulseTimeOff(unit.Number),
         };
     }

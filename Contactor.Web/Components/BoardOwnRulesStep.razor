@@ -31,6 +31,11 @@
                 {
                     <span class="note">@Texts["OwnRules.Unavailable.Step"]</span>
                 }
+                else if (_sources.GetValueOrDefault(rule) is { } source)
+                {
+                    @* Where it comes from on the board, e.g. "Button 2, through MQTT" (issue #674). *@
+                    <span class="note">@source</span>
+                }
             </li>
         }
     </ul>
@@ -56,6 +61,9 @@
     // The rules shown: what the board reports now that no person kept, kept while a press is under way so the list
     // doesn't change under it.
     private IReadOnlyList<OwnRule> _rules = [];
+
+    // Where each of _rules comes from, in words (OwnRulesText.Sources); a rule without one isn't in it.
+    private Dictionary<OwnRule, string> _sources = [];
 
     // The rules of _rules "Turn them off" turns off (OwnRulesHandler.TurnsOff): not one the board runs now and ends by
     // itself.
@@ -182,6 +190,22 @@
         _turnsOff = Handler.TurnsOff(Board.BoardId, rules);
         _running = Running(rules);
         _also = Also(_turnsOff);
+        _sources = Sources(rules);
+    }
+
+    // Where each rule comes from on the board, in words ("Button 1"), for those the board says it for.
+    private Dictionary<OwnRule, string> Sources(IReadOnlyList<OwnRule> rules)
+    {
+        var sources = new Dictionary<OwnRule, string>();
+        foreach (var rule in rules)
+        {
+            if (Words.Sources(Handler.Sources(Board.BoardId, rule)) is { } words)
+            {
+                sources[rule] = words;
+            }
+        }
+
+        return sources;
     }
 
     private IReadOnlyList<int> Running(IReadOnlyList<OwnRule> rules)
@@ -192,6 +216,11 @@
     private IReadOnlyList<OwnRule> Also(IReadOnlyList<OwnRule> rules)
     {
         return Board.Capabilities.OwnRulesOrCantTell.TurnsOff ? Handler.AlsoTurnsOff(Board.BoardId, rules) : [];
+    }
+
+    private bool SameSources(Dictionary<OwnRule, string> sources)
+    {
+        return sources.Count == _sources.Count && sources.All(s => _sources.GetValueOrDefault(s.Key) == s.Value);
     }
 
     private void Unsubscribe()
@@ -234,7 +263,7 @@
 
                 var now = Handler.ToAsk(_watched);
                 var turnsOff = Handler.TurnsOff(_watched, now);
-                if (!now.SequenceEqual(_rules) || !turnsOff.SequenceEqual(_turnsOff) || !Running(now).SequenceEqual(_running) || !Also(turnsOff).SequenceEqual(_also))
+                if (!now.SequenceEqual(_rules) || !turnsOff.SequenceEqual(_turnsOff) || !Running(now).SequenceEqual(_running) || !Also(turnsOff).SequenceEqual(_also) || !SameSources(Sources(now)))
                 {
                     Show(now);
                     StateHasChanged();

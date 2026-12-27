@@ -524,7 +524,7 @@ public sealed class TasmotaClientTests
 
         // Button 3 toggles relay 3, and relay 1 at a double press with SetOption11 (no relay 4); switch 1 follows into
         // relay 1, switch 2 toggles relay 2 at a press; switch 4 (relay 1) in SwitchMode 15 switches nothing.
-        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.SwitchModesCommand];
+        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, TasmotaApi.SwitchModesCommand];
         Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, .. inputsRead.Skip(1), TasmotaApi.State], simulator.Received);
         Assert.Equal(
             [new OwnRule(1, OwnRuleKind.InputToggle), new OwnRule(1, OwnRuleKind.InputEdge), new OwnRule(2, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle)],
@@ -549,7 +549,7 @@ public sealed class TasmotaClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], switches.AlsoOff);
         Assert.True(simulator.SwitchesDetached);
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
-        Assert.Equal([TasmotaApi.GpioCommand, "SetOption73", "SetOption114"], simulator.Received.TakeLast(3));
+        Assert.Equal([TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand], simulator.Received.TakeLast(4));
 
         // Put back at the device: seen at the first poll a minute or more after the last read, never with every poll.
         simulator.SetButtonsDetached(false);
@@ -562,6 +562,91 @@ public sealed class TasmotaClientTests
         Assert.Equal([TasmotaApi.ButtonsOff, TasmotaApi.SwitchesOff], simulator.Received.Where(r => r.StartsWith("SetOption", StringComparison.Ordinal) && r.Contains(' ', StringComparison.Ordinal)));
     }
 
+    // A detached button or switch whose topic reaches the device still switches its relay, through the broker (SendKey):
+    // the app reads the topics (Status), and while one is set SetOption3, FullTopic and GroupTopic, and asks the switch
+    // modes of detached switches. A press sends exactly ButtonTopic 0 or SwitchTopic 0; nothing else is ever sent to the
+    // topics. With the buttons not detached, one press sends SetOption73 1 and ButtonTopic 0.
+    [Fact]
+    public async Task Should_ReadTheTopicsThatReachTheDevice_AndClearThem_OnAPress()
+    {
+        await using var simulator = Start(TasmotaModels.TwoRelays);
+        simulator.SetButton(2, onPin: true);
+        simulator.SetSwitch(1, onPin: true);
+        simulator.SetSwitchMode(1, 1);
+        simulator.SetButtonsDetached(true);
+        simulator.SetSwitchesDetached(true);
+        simulator.SetButtonTopic("tasmotas");
+        simulator.SetSwitchTopic("livingroom");
+        await using var run = ClientRun.Start(simulator, TasmotaModels.TwoRelays, pollSeconds: 30);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        // The button topic is the group topic: button 2 turns relay 2 on. The switch topic is another device's: none.
+        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, "SetOption3", TasmotaApi.FullTopicCommand, TasmotaApi.GroupTopicCommand];
+        Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, .. inputsRead.Skip(1), TasmotaApi.State], simulator.Received);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], run.Client.State.OwnRules!.ToList());
+        Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Button, 2, ThroughMqtt: true)], run.Client.State.OwnRules!.SourcesOf(new OwnRule(2, OwnRuleKind.InputToggle)));
+        Assert.Contains(run.Traces, t => t.Text == "Topics: button topic tasmotas reaches the device, switch topic livingroom doesn't reach the device");
+
+        // The switch topic set to the device's own: switch 1 follows into relay 1, so its mode is asked too.
+        simulator.SetSwitchTopic(TasmotaSimulator.Topic);
+        var before = simulator.Received.Count;
+        var buttons = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.InputToggle)], Cancel);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], buttons.Taken);
+        Assert.Equal([.. RulesRead, .. inputsRead.Skip(1), TasmotaApi.SwitchModesCommand, TasmotaApi.ButtonTopicOff, TasmotaApi.State], simulator.Received.Skip(before).Take(RulesRead.Length + inputsRead.Length + 2));
+        Assert.Equal("", simulator.Topics.ButtonTopic);
+        Assert.Contains(run.Traces, t => t.Text == "Button topic cleared" && t.Direction == BoardTraceDirection.Received);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], run.Client.State.OwnRules!.ToList());
+        Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Switch, 1, ThroughMqtt: true)], run.Client.State.OwnRules!.SourcesOf(new OwnRule(1, OwnRuleKind.InputEdge)));
+
+        var switches = await run.Client.TurnOffOwnRulesAsync([new OwnRule(1, OwnRuleKind.InputEdge)], Cancel);
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], switches.Taken);
+        Assert.Equal("", simulator.Topics.SwitchTopic);
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+
+        // Not detached, with the button topic the device's own: the press goes through the broker in place of the device.
+        simulator.SetButtonsDetached(false);
+        simulator.SetButtonTopic(TasmotaSimulator.Topic);
+        await run.PollAsync();
+        await run.PollAsync();
+        Assert.Equal(
+            [new OwnRuleSource(OwnRuleSourceKind.Button, 2, ThroughMqtt: false), new OwnRuleSource(OwnRuleSourceKind.Button, 2, ThroughMqtt: true)],
+            run.Client.State.OwnRules!.SourcesOf(new OwnRule(2, OwnRuleKind.InputToggle)));
+        var both = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.InputToggle)], Cancel);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], both.Taken);
+        Assert.True(simulator.ButtonsDetached);
+        Assert.Equal("", simulator.Topics.ButtonTopic);
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+        Assert.Equal(
+            [TasmotaApi.ButtonTopicOff, TasmotaApi.SwitchTopicOff, TasmotaApi.ButtonsOff, TasmotaApi.ButtonTopicOff],
+            simulator.Received.Where(r => r.Contains("Topic ", StringComparison.Ordinal) || (r.StartsWith("SetOption", StringComparison.Ordinal) && r.Contains(' ', StringComparison.Ordinal))));
+    }
+
+    // MQTT off (SetOption3 0): no topic reaches the device, and FullTopic and GroupTopic aren't asked. No topic set: not
+    // even SetOption3 is.
+    [Fact]
+    public async Task Should_AskOnlyWhatTellsWhetherATopicReachesTheDevice()
+    {
+        await using var simulator = Start(TasmotaModels.OneRelay);
+        simulator.SetButton(1, onPin: true);
+        simulator.SetButtonsDetached(true);
+        await using var run = ClientRun.Start(simulator, TasmotaModels.OneRelay, pollSeconds: 30);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+        Assert.DoesNotContain("SetOption3", simulator.Received);
+
+        simulator.SetButtonTopic(TasmotaSimulator.Topic);
+        simulator.SetMqtt(false);
+        var before = simulator.Received.Count;
+        await run.PollAsync();
+        await run.PollAsync();
+        Assert.Contains("SetOption3", simulator.Received.Skip(before));
+        Assert.DoesNotContain(TasmotaApi.FullTopicCommand, simulator.Received);
+        Assert.DoesNotContain(TasmotaApi.GroupTopicCommand, simulator.Received);
+        Assert.DoesNotContain(TasmotaApi.ButtonTopicOff, simulator.Received);
+        Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
+    }
+
     // The buttons and switches are rules the app can't read, and the device stays connected, when the answer about them
     // can't be read: a pin it can't read, a detach option that isn't ON or OFF, or a switch with a mode the firmware
     // doesn't have.
@@ -571,6 +656,7 @@ public sealed class TasmotaClientTests
     [InlineData("cmnd=SetOption114", "{\"SetOption114\":1}")]
     [InlineData("cmnd=SwitchMode0", "{\"SwitchMode\":[17,0]}")]
     [InlineData("cmnd=SwitchMode0", "{\"SwitchMode\":[]}")]
+    [InlineData("cmnd=Status", "{\"Status\":{\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":1,\"SwitchTopic\":\"0\"}}")]
     public async Task Should_StayConnected_WithTheRulesUnknown_WhenTheInputsCantBeRead(string command, string answer)
     {
         await using var server = CannedDevice.Start(request => request.Contains(command, StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(answer)
@@ -581,6 +667,7 @@ public sealed class TasmotaClientTests
             : request.Contains("cmnd=Gpio", StringComparison.Ordinal) ? "{\"GPIO1\":{\"Switch1\":160}}"u8.ToArray()
             : request.Contains("cmnd=SetOption114", StringComparison.Ordinal) ? "{\"SetOption114\":\"OFF\"}"u8.ToArray()
             : request.Contains("cmnd=SwitchMode0", StringComparison.Ordinal) ? "{\"SwitchMode\":[1,0]}"u8.ToArray()
+            : request.Contains("cmnd=Status", StringComparison.Ordinal) ? "{\"Status\":{\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":\"0\",\"SwitchTopic\":\"0\"}}"u8.ToArray()
             : "{\"UptimeSec\":1,\"POWER\":\"ON\"}"u8.ToArray());
         await using var run = ClientRun.Start(server.Port, TasmotaModels.OneRelay);
 

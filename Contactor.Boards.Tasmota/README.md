@@ -26,13 +26,13 @@ Tasmota's own documentation, the page *Commands* (https://tasmota.github.io/docs
 | Commands List → *Control* | `PulseTime<x>`, x = `1..32`: "Display the amount of `PulseTime` remaining on the corresponding Relay<x>". A value is "the duration to keep Relay<x> `ON` when `Power<x> ON` command is issued. After this amount of time, the power will be turned `OFF`". `0` / `OFF` "disable use of PulseTime for Relay<x>", `1..111` in 0.1 second steps, `112..64900` in seconds offset by 100 |
 | Commands List → *Rules* | `Rule<x>`: `0` "disable Rule<x>", `1` "enable Rule<x>", `2` toggle, `4` to `10` one-shot and stop-on-error, `<value>` "define Rule<x>", `+<value>` "append to Rule<x>", `"` "clear Rule<x>". `Rule0`: "Same functionality as Rule<x> but affects all rulesets at once" (the app never sends it) |
 | Commands List → *Management* | `State`: "Display current device state" |
-| Commands List → *Management* | `Status`: "` ` = show abbreviated status information" (used only to find a device on the network) |
+| Commands List → *Management* | `Status`: "` ` = show abbreviated status information" (to find a device on the network, and its topics) |
 | Commands List → *Management* | `DeviceName`: "Device name displayed in the webUI and used for HA autodiscovery", "(default = `FriendlyName1` value)" |
 | Commands List → *Wi-Fi* | `WebPassword`: "set webUI password (32 char limit) for user `WEB_USERNAME` (Default WEB_USERNAME = `admin`)" |
 | Commands List → *MQTT* | `StateText<x>`: 1 is the `OFF` state text, 2 the `ON` state text |
 | Commands List → *Management* | `GPIO`: "Show current component assignments of the Module's configurable GPIO", `255` / `All` "Show component assignments for all the devices available GPIO" |
 | Commands List → *Control* | `SwitchMode<x>`: "Index `0` applies to **all** switches", `0` toggle (default), `1` follow, `2` inverted follow, `3` pushbutton, `4` inverted pushbutton, `5` and `6` the same with hold, `7` "pushbutton toggle (0 = toggle, 1 = toggle)", `8` to `10` "multi change" toggle, follow and inverted follow, `11` and `12` "pushbutton with dimmer mode", `13` and `14` "pushon mode (1 = on, switch off must come from something else …)", `15` and `16` "send only an MQTT message on switch change" |
-| Commands List → *MQTT* | `ButtonTopic`, `SwitchTopic`: `0` "disable use of MQTT button topic" (switch topic) *(default)*, `1` the device's own `%topic%`, `<value>` another topic |
+| Commands List → *MQTT* | `ButtonTopic`, `SwitchTopic`: `0` "disable use of MQTT button topic" (switch topic) *(default)*, `1` the device's own `%topic%`, `<value>` another topic. `FullTopic`: "Set MQTT full topic", by default `%prefix%/%topic%/`. `GroupTopic<x>`: "Set MQTT group topic", 1 to 4. `SetOption3`: "Enable MQTT", 1 by default (read 2026-12-27) |
 | Commands List → *SetOptions* | `SetOption73` "Detach buttons from relays and send multi-press and hold MQTT messages instead", `SetOption114` "Detach switches from relays and send MQTT messages instead": `0` *(default)*, `1` enable. `SetOption1` "restrict to single to penta press and hold actions", `SetOption11` "Swap button single and double press", `SetOption13` "only single press action for immediate response" |
 | Commands List → *SetOptions* | `SetOption0` "Save power state and use after restart", 1 by default. `SetOption26` "Use indexes even when only one relay is present": `0` "messages use POWER (default)", `1` "messages use POWER1". `SetOption128` "Allow HTTP API access without Web referer check", 0 by default |
 
@@ -97,9 +97,13 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `tasmota_support/support_button_v4.ino`, `ButtonHandler` | Drivers that take a press first (`XdrvCall(FUNC_BUTTON_PRESSED)`, before `SetOption73` is looked at) can still switch relays: the shutter driver's `ShutterButton` does (`xdrv_27_shutter.ino`; on an ESP32 `xdrv_27_esp32_shutter.ino`, which also sets `SetOption73` 1 itself). Apart from them, with `SetOption73` 1 no button switches a relay itself. Otherwise a single press toggles relay `button`; `Button1`'s 2 to 5 presses toggle relays 2 to 5 (`MAX_RELAY_BUTTON1`), unless `SetOption13` (single press only); with `SetOption11` and a `ButtonTopic`, a double press sends `SendKey` for the next button number. A hold, with `SetOption1` 0, can reset the device or start `WifiConfig`, never a relay |
 | `tasmota_support/support_switch_v4.ino`, `SwitchHandler` | With `SetOption114` 1 no switch switches a relay. Otherwise switch `x` sends `ExecuteCommandPower(x, …)` by its `SwitchMode`: 0, 7 and 8 toggle at each change; 1 and 9 follow, 2 and 10 follow inverted; 3 to 6, 11 and 12 toggle at a press; 13 and 14 turn on at a press; 15 and 16 send only a message |
 | `support_tasmota.ino`, `SendKey` | With a `ButtonTopic` or `SwitchTopic` set and MQTT connected, a press is sent over MQTT instead of switching the relay (unless `SetOption61`); a rule that catches `Button<x>#State` or `Switch<x>#State` takes it instead too. With `SetOption73` 1 and a `ButtonTopic`, a button still sends `POWER<x>` `ON` over MQTT (`MqttButtonTopic`, `SendKey` with a state of 10 to 15, which `GetStateText` makes `ON`); with `SetOption114` 1 and a `SwitchTopic`, a switch still sends `POWER<x>`. `SendKey` takes the device's group topic as its own, and the device listens on its own topic, on every group topic set (`GroupTopic1` to `GroupTopic4`) and on its fallback topic (`xdrv_02_9_mqtt.ino`, `MqttConnected`, when `FullTopic` holds `%topic%`) |
+| `xdrv_02_9_mqtt.ino`, `CmndButtonTopic`, `CmndSwitchTopic` (read 2026-12-27) | `ButtonTopic` and `SwitchTopic` without a value answer the stored text, `{"ButtonTopic":"0"}` (`ResponseCmndChar`). `0` (or `"`) stores `""` and answers `{"ButtonTopic":""}`; `1` copies the running topic; `2` stores `"0"`, the default (`MQTT_BUTTON_TOPIC`, `MQTT_SWITCH_TOPIC`). No restart. `SendKey` takes `""` and `"0"` as no topic, and expands a `%` in it (`Format`) |
+| `xdrv_02_9_mqtt.ino`, `CmndFullTopic`, `CmndGroupTopic`; `support_command.ino`, `ResponseCmndAll` (read 2026-12-27) | `FullTopic` without a value answers `{"FullTopic":"%prefix%/%topic%/"}`. `GroupTopic` without an index or a value answers every group topic, `{"GroupTopic1":"tasmotas","GroupTopic2":"","GroupTopic3":"","GroupTopic4":""}` (`MAX_GROUP_TOPICS` 4, `tasmota.h`; `MQTT_GRPTOPIC` `tasmotas`) |
+| `xdrv_02_9_mqtt.ino`, `MqttConnected`; `support_tasmota.ino`, `GetTopic_P`, `GetFallbackTopic_P` (read 2026-12-27) | The device listens on its own topic; while `FullTopic` holds `%topic%`, also on each group topic that is set and on its fallback topic `<MqttClient>_fb`. Without `%topic%` in `FullTopic`, every topic gives the same full topic as its own |
+| `support_command.ino`, `CmndSetoptionBase` (read 2026-12-27) | `SetOption3` answers `{"SetOption3":"ON"}` as `SetOption73` does; setting it restarts the device, so the app only reads it |
 | `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
 | `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
-| `support_command.ino`, `CmndStatus` | `Status` without a value (index 1, payload -99; `CommandHandler` gives `Status1` the same) answers only `{"Status":{"Module":<n>,"DeviceName":"<name>","FriendlyName":[…],"Topic":…,"ButtonTopic":…,"Power":"<binary>","PowerLock":"<binary>","PowerOnState":<n>,"LedState":<n>,"LedMask":"<hex>","SaveData":<n>,"SaveState":<n>,"SwitchTopic":…,"SwitchMode":[32 numbers],"ButtonRetain":…,"SwitchRetain":…,"SensorRetain":…,"PowerRetain":…,"InfoRetain":…,"StateRetain":…,"StatusRetain":…}}`. `FriendlyName` has one name per device (`devices_present`, at most `MAX_FRIENDLYNAMES` 8), and `Power` counts lights too, so the relays are counted from `State`, as the client does; only `DeviceName` is taken from it |
+| `support_command.ino`, `CmndStatus` | `Status` without a value (index 1, payload -99; `CommandHandler` gives `Status1` the same) answers only `{"Status":{"Module":<n>,"DeviceName":"<name>","FriendlyName":[…],"Topic":…,"ButtonTopic":…,"Power":"<binary>","PowerLock":"<binary>","PowerOnState":<n>,"LedState":<n>,"LedMask":"<hex>","SaveData":<n>,"SaveState":<n>,"SwitchTopic":…,"SwitchMode":[32 numbers],"ButtonRetain":…,"SwitchRetain":…,"SensorRetain":…,"PowerRetain":…,"InfoRetain":…,"StateRetain":…,"StatusRetain":…}}`. `FriendlyName` has one name per device (`devices_present`, at most `MAX_FRIENDLYNAMES` 8), and `Power` counts lights too, so the relays are counted from `State`, as the client does; only `DeviceName` (to find a device) and `Topic`, `ButtonTopic` and `SwitchTopic` (its own rules) are taken from it. `Topic` is the running topic (`TasmotaGlobal.mqtt_topic`, already expanded), the other two the stored texts |
 | `tasmota_support/settings.ino`, `SettingsDefaultSet`; `my_user_config.h` | `DeviceName` empty at first, so `FriendlyName1`, `FRIENDLY_NAME` `Tasmota` |
 | `lib/default/Ext-printf/src/ext_printf.cpp`, `ToBinary` (`%*_b`) | `Power` and `PowerLock` in `Status`: the bits as `0` and `1`, highest first, at least one digit per device |
 | `xdrv_01_9_webserver.ino`, `HandleHttpCommand`; `include/i18n.h`; `language/en_GB.h` | The 401 body: `{"` `D_RSLT_WARNING` `":"` `D_NEED_USER_AND_PASSWORD` `"}`, that is `{"WARNING":"Need user=<username>&password=<password>"}` in English. `WARNING` is the same in every language (`i18n.h`); the text is translated, so a device is known by the one key alone |
@@ -146,9 +150,15 @@ space is `%20`). With a password, `user=admin&password=<password>&` comes before
 | Read the buttons and switches on the pins | `Gpio 255` | `{"GPIO0":{"Button1":32},"GPIO1":{"None":0},…}` |
 | Read whether the buttons are detached | `SetOption73` (with buttons only) | `{"SetOption73":"OFF"}` |
 | Read whether the switches are detached | `SetOption114` (with switches only) | `{"SetOption114":"OFF"}` |
-| Read the switch modes | `SwitchMode0` (with switches not detached only) | `{"SwitchMode":[0,0,…]}` |
+| Read the topics | `Status` (with buttons or switches only) | `{"Status":{…,"Topic":"tasmota_5A1B2C","ButtonTopic":"0",…,"SwitchTopic":"0",…}}` |
+| Read whether MQTT is on | `SetOption3` (with a button or switch topic set only) | `{"SetOption3":"ON"}` |
+| Read the full topic | `FullTopic` (with MQTT on only) | `{"FullTopic":"%prefix%/%topic%/"}` |
+| Read the group topics | `GroupTopic` (with MQTT on only) | `{"GroupTopic1":"tasmotas","GroupTopic2":"",…}` |
+| Read the switch modes | `SwitchMode0` (with switches not detached, or a switch topic that reaches the device, only) | `{"SwitchMode":[0,0,…]}` |
 | Detach every button | `SetOption73 1` | `{"SetOption73":"ON"}` |
 | Detach every switch | `SetOption114 1` | `{"SetOption114":"ON"}` |
+| Clear the button topic | `ButtonTopic 0` | `{"ButtonTopic":""}` |
+| Clear the switch topic | `SwitchTopic 0` | `{"SwitchTopic":""}` |
 
 The client reads an answer as follows:
 
@@ -182,15 +192,21 @@ The client reads an answer as follows:
   that names no pin can't be read. A button or switch named twice counts once.
 - `SetOption73`, `SetOption114`: `"ON"` or `"OFF"`. `SetOption73 1` and `SetOption114 1` are taken when the answer says
   `"ON"`.
+- `Status`: an object `Status` with `Topic`, `ButtonTopic` and `SwitchTopic` as strings; anything else can't be read.
+  `FullTopic`: a string. `GroupTopic`: `GroupTopic1` to `GroupTopic4` as strings, one left out being empty.
+  `SetOption3`: `"ON"` or `"OFF"`. `ButtonTopic 0` and `SwitchTopic 0` are taken when the answer names the topic as
+  `""` or `"0"`.
 - `SwitchMode0`: 1 to 64 whole numbers from 0 to 255. A switch on a pin with no mode in the list, or a mode above 16,
   can't be read.
 - The buttons, while `SetOption73` is 0: one unit, with an `InputToggle` rule (a press switches the relay, as a
   Shelly's `momentary` input) on every relay any button can switch: its own (relay 1 when there is none with its
   number), the next (a double press with `SetOption11` and a `ButtonTopic`), and for `Button1` relays 1 to 5. More
-  rather than fewer: the app doesn't read `SetOption1`, `SetOption11`, `SetOption13`, `ButtonTopic` or the rules that
-  catch a button, which can only take some of that away.
+  rather than fewer: the app doesn't read `SetOption1`, `SetOption11`, `SetOption13` or the rules that catch a button,
+  and a `ButtonTopic` that doesn't reach the device (the press goes to another device in its place) is left as it is:
+  each can only take some of that away.
 - The switches, while `SetOption114` is 0: one unit, with each switch's rule on its relay (relay 1 when there is none
-  with its number), by its `SwitchMode`. Like the buttons, `SwitchTopic` and the rules that catch a switch aren't read:
+  with its number), by its `SwitchMode`. Like the buttons, a `SwitchTopic` that doesn't reach the device and the rules
+  that catch a switch are left as they are:
 
   | `SwitchMode` | Name (`SwitchModeOptions`) | What a change or press does (`SwitchHandler`; docs) | Rule |
   |---|---|---|---|
@@ -213,12 +229,26 @@ The client reads an answer as follows:
   | 16 | `PUSH_IGNORE_INV` | the same, inverted | none |
 
   `InputEdge` is as a Shelly's `flip` and `follow` inputs, `InputToggle` as its `momentary` and `activate`.
+- The button topic, while it reaches the device itself (issue #674): one unit, cleared with `ButtonTopic 0`. A press
+  then switches the relay through the broker (`SendKey`). With `SetOption73` 1, every press sends `POWER<x> ON` for
+  the button's own relay (relay 1 when there is none with its number): an `InputToggle` rule there, as a Shelly's
+  `activate`. With `SetOption73` 0, the press goes through the topic in place of the device: the same rules as the
+  buttons, behind both units, so "Turn off" sends `SetOption73 1` and `ButtonTopic 0`.
+- The switch topic, while it reaches the device itself: one unit, cleared with `SwitchTopic 0`. Each switch sends
+  `POWER<x>` by its `SwitchMode`, detached or not, for the relay with its own number (none past the last relay: there
+  `POWER<x>` is `Command` `Error`), so the rule its mode makes there. The app doesn't read `SetOption19`, which stops a
+  detached switch from sending: more rather than fewer.
+- A topic reaches the device while `SetOption3` is on and the topic is set (not `""` or `"0"`), and then when it is the
+  running `Topic` (from `Status`, already expanded), or `FullTopic` has no `%topic%`, or it is a group topic that is set,
+  or it ends in `_fb` (the fallback topic `<MqttClient>_fb`; the app doesn't read `MqttClient`). A button or switch
+  topic with a `%` in it counts too: `SendKey` expands it with the device's own MAC digits, which the app can't. A group
+  topic with a `%` counts only when the topic is the same text: the app doesn't guess that it expands to the button's
+  or switch's topic. The app can't see whether the broker is connected: MQTT on counts as "can switch". Each button and
+  switch rule names where it comes from: "Button 1", "Switch 2, through MQTT".
 - Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
   Dual's button, Berry), and Berry scripts. A shutter's buttons (`ShutterButton`), which the shutter driver handles
   whatever `SetOption73` says: "Turn off" then doesn't stop them, and on an ESP32 the driver sets `SetOption73` 1 itself,
-  so they show no rule. Also a button detached with `SetOption73` 1 whose `ButtonTopic` is the device's own topic, one of
-  its group topics (`GroupTopic1` to `GroupTopic4`) or its fallback topic, and a switch detached with `SetOption114` 1
-  whose `SwitchTopic` is: their MQTT message `POWER<x>` still switches the relay, through the broker.
+  so they show no rule. An automation on the MQTT broker, or another device, that switches a relay.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
   person can still choose off, as before or on. Choosing it on one relay's page sets it for every relay, and the page
@@ -249,18 +279,20 @@ switches a relay or changes a setting.
 `TasmotaClient` polls through `BoardPoller`:
 
 - Connect: `State`, the relay count checked, then `PowerOnState` and the own rules: `Timers`, `Rule1` to `Rule3`,
-  `Interlock`, `PulseTime`, `Gpio 255`, and only as needed `SetOption73`, `SetOption114` and `SwitchMode0`. Connected only once the first poll after that answered.
+  `Interlock`, `PulseTime`, `Gpio 255`, and only as needed `SetOption73`, `SetOption114`, `Status`, `SetOption3`,
+  `FullTopic`, `GroupTopic` and `SwitchMode0`. Connected only once the first poll after that answered.
 - Each poll: `State`. `PowerOnState` and the own rules again at most once a minute (`SettingsInterval`): nothing tells the
   app they changed. One that can't be read never fails the connect or the poll: the state after a power cut, or the
   own rules, are unknown until the next read. A change of the rules alone comes as `OwnRulesChanged`.
 - Turning off a relay's own rule, only on a person's press: the own rules read again, then one command for each
   timer, rule set, interlock, pulse timer, the buttons or the switches that make that rule now: `Timer<x> {"Enable":0}`,
-  `Rule<x> 0`, `Interlock 0`, `PulseTime<x> 0`, `SetOption73 1` (every button) or `SetOption114 1` (every switch) (one moved to another relay since the person saw it is left alone; a rule nothing
+  `Rule<x> 0`, `Interlock 0`, `PulseTime<x> 0`, `SetOption73 1` (every button), `SetOption114 1` (every switch),
+  `ButtonTopic 0` or `SwitchTopic 0` (one moved to another relay since the person saw it is left alone; a rule nothing
   makes any more is taken without a request), then `State` and the own rules read back. Never `Timer<x> 0`, which would
   clear the timer, and never `Rule<x> "`, which would clear the rules. Turning off a rule set, the interlock, the
   buttons or the switches takes its rule on every relay: the device detaches only every button or every switch at
-  once, so `GoesWith` names the others before the press. Never `Gpio`, `SwitchMode` or another `SetOption` with a
-  value. The rule is taken once everything behind it is off; when some is and some isn't, it is
+  once, so `GoesWith` names the others before the press. Never `Gpio`, `SwitchMode`, another `SetOption` with a
+  value, `ButtonTopic 1` or `2`, `Topic`, `FullTopic` or `GroupTopic` with a value. The rule is taken once everything behind it is off; when some is and some isn't, it is
   partly off. No answer, a refused password, a moved address or a lost device stops the rest: what the device confirmed
   before that is returned, and the client reads it again at once (issue #644). When it confirmed nothing, the command
   throws. When the own rules can't be read again, nothing is sent. Nothing is sent to the own rules at a connect,
@@ -315,8 +347,14 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   `Gpio` answers every pin as `Gpio 255` does, whatever its value (setting a pin isn't simulated); `SetOption73`,
   `SetOption114` and `SwitchMode<x>` read and set as the firmware does (the other `SetOption`s are unknown). While not
   detached, a button's single press and a switch's press or change (by its mode) are rules to "Run now".
-- `Power0` (every relay), `PowerLock`, `Rule0`, running rules, a button's multi-press and hold, `ButtonTopic`,
-  `SwitchTopic`, blinking and `Backlog` aren't simulated.
+- MQTT as by default: `SetOption3` on, `FullTopic` `%prefix%/%topic%/`, `GroupTopic1` `tasmotas`, `ButtonTopic` and
+  `SwitchTopic` `0`, the running topic `tasmota_5A1B2C` in `Status`. `ButtonTopic` and `SwitchTopic` read and set as
+  `CmndButtonTopic` does (`0`, `1`, `2` and a text), `SetOption3` reads and sets (without the restart), `FullTopic` and
+  `GroupTopic` only read. `SetMqtt`, `SetButtonTopic`, `SetSwitchTopic`, `SetFullTopic` and `SetGroupTopic` set them "at
+  the device". While a detached button's or switch's topic reaches the device, its press comes back as if through a
+  connected broker: a rule to "Run now".
+- `Power0` (every relay), `PowerLock`, `Rule0`, running rules, a button's multi-press and hold, a broker (no message
+  goes anywhere), a topic's press to another device, blinking and `Backlog` aren't simulated.
 - The simulator's page offers port 8190, because port 80 needs rights a developer doesn't have. It has controls for
   `PowerOnState`, on a one-relay device `SetOption26`, and the timers: `Timers` on or off, each timer in use armed or
   not, one to add (a relay on, off or toggled every day at a time), a firmware without timers, and "Run now". Also the
@@ -371,6 +409,15 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   `SetOption73` 1, on an ESP8266 and on an ESP32.
 - That a button or switch put on a pin, a `SwitchMode` changed, or `SetOption73` or `SetOption114` set at the device
   shows in the app within a minute.
+- That `Status` answers `Topic` as the running topic, and `ButtonTopic` and `SwitchTopic` as the stored text; that
+  `GroupTopic` answers all four, and `FullTopic` its text, also on an ESP32 and an older firmware.
+- That a detached button whose `ButtonTopic` is the device's own topic, a group topic, the fallback topic, or any topic
+  with a `FullTopic` without `%topic%`, turns its relay on at every press, and a detached switch whose `SwitchTopic` is
+  follows its `SwitchMode`; that a topic of another device switches nothing here; that `ButtonTopic 0` and
+  `SwitchTopic 0` stop it, without a restart, and stay after a restart. With `SetOption73` 0 and the device's own
+  `ButtonTopic`: that one press toggles the relay once.
+- That a group topic with a `%` (e.g. `GroupTopic2 grp_%06X`) which expands to the button's or switch's topic, which the
+  app doesn't count, does switch the relay at a press.
 - That a long rule set (more than `MAX_RULE_SIZE` - 3 characters) with a `{` in it, which `CmndRule` logs in parts at INFO
   (`xdrv_10_rules.ino`) and `HandleHttpCommand` copies into the `/cm` answer, makes the answer to `Rule<x>` one the app
   can't read, so every own rule shows as unknown.

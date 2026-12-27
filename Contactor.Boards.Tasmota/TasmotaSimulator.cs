@@ -106,6 +106,18 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private readonly int[] _switchModes = new int[MaxSwitches];
     private uint _switchesClosed;
 
+    // Under _lock: the MQTT settings as by default (my_user_config.h): SetOption3 on (MQTT_USE), FullTopic
+    // "%prefix%/%topic%/" (MQTT_FULLTOPIC), GroupTopic1 "tasmotas" (MQTT_GRPTOPIC) and the others empty, ButtonTopic and
+    // SwitchTopic "0" (MQTT_BUTTON_TOPIC, MQTT_SWITCH_TOPIC). The running topic is fixed, as Status shows it.
+    private bool _mqtt = true;
+    private string _fullTopic = "%prefix%/%topic%/";
+    private readonly string[] _groupTopics = ["tasmotas", "", "", ""];
+    private string _buttonTopic = "0";
+    private string _switchTopic = "0";
+
+    /// <summary>The device's running topic, <c>Status</c>'s <c>Topic</c>: <c>tasmota_%06X</c> with the MAC's last digits.</summary>
+    public const string Topic = "tasmota_5A1B2C";
+
     /// <summary>A device with this entry's relays and no password.</summary>
     public TasmotaSimulator(BoardModel model)
         : this(model, null, NullLogger.Instance)
@@ -375,6 +387,18 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
     }
 
+    /// <summary>The topics as the device has them now (<see cref="TasmotaTopics"/>), every one read.</summary>
+    public TasmotaTopics Topics
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return TopicsLocked();
+            }
+        }
+    }
+
     /// <summary>
     /// The armed timers that switch a relay, while the switch for all timers is on (<c>TimerEverySecond</c>), and the
     /// pulse timers that would end now (<c>ExecuteCommandPower</c>, <c>SRC_PULSETIMER</c>): a relay that is on with its
@@ -406,7 +430,25 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
                 if (!_switchesDetached)
                 {
-                    pulses.AddRange(Numbers(_switches).Select(SwitchRuleLocked).OfType<SimulatedRule>());
+                    pulses.AddRange(Numbers(_switches).Select(n => SwitchRuleLocked(n, throughMqtt: false)).OfType<SimulatedRule>());
+                }
+
+                // A detached button or switch whose topic reaches the device: its message comes back through the broker
+                // (SendKey), as if the broker were connected. Not detached, the same press goes the same way, already
+                // above.
+                var topics = TopicsLocked();
+                if (_buttonsDetached && topics.ButtonTopicReaches)
+                {
+                    pulses.AddRange(Numbers(_buttons).Select(b =>
+                    {
+                        var relay = TasmotaApi.InputRelay(b, count);
+                        return new SimulatedRule(MqttButtonRuleId(b), string.Create(CultureInfo.InvariantCulture, $"Button {b}, through MQTT: a press turns relay {relay} on"), [new SimulatedRuleSwitch(relay, true)]);
+                    }));
+                }
+
+                if (_switchesDetached && topics.SwitchTopicReaches)
+                {
+                    pulses.AddRange(Numbers(_switches).Where(n => n <= count).Select(n => SwitchRuleLocked(n, throughMqtt: true)).OfType<SimulatedRule>());
                 }
 
                 if (!HasTimers || !_timersEnabled)
@@ -637,6 +679,42 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         ChangeSettings(() => _switchesDetached = detached);
     }
 
+    /// <summary>Sets <c>SetOption3</c> "at the device": MQTT on or off (a real device restarts; the simulator doesn't).</summary>
+    public void SetMqtt(bool on)
+    {
+        ChangeSettings(() => _mqtt = on);
+    }
+
+    /// <summary>Sets the stored <c>ButtonTopic</c> "at the device", as typed in its console: <c>""</c> or <c>"0"</c> for none.</summary>
+    public void SetButtonTopic(string topic)
+    {
+        ArgumentNullException.ThrowIfNull(topic);
+        ChangeSettings(() => _buttonTopic = topic);
+    }
+
+    /// <summary>Sets the stored <c>SwitchTopic</c> "at the device", as <see cref="SetButtonTopic"/>.</summary>
+    public void SetSwitchTopic(string topic)
+    {
+        ArgumentNullException.ThrowIfNull(topic);
+        ChangeSettings(() => _switchTopic = topic);
+    }
+
+    /// <summary>Sets <c>FullTopic</c> "at the device", e.g. one without <c>%topic%</c>.</summary>
+    public void SetFullTopic(string fullTopic)
+    {
+        ArgumentNullException.ThrowIfNull(fullTopic);
+        ChangeSettings(() => _fullTopic = fullTopic);
+    }
+
+    /// <summary>Sets <c>GroupTopic&lt;x&gt;</c> "at the device", 1 to 4; <c>""</c> for none.</summary>
+    public void SetGroupTopic(int number, string topic)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(number, TasmotaApi.MaxGroupTopics);
+        ArgumentNullException.ThrowIfNull(topic);
+        ChangeSettings(() => _groupTopics[number - 1] = topic);
+    }
+
     /// <summary>
     /// Runs a rule now: an armed timer as when its time comes (<c>TimerEverySecond</c>), which disarms itself unless it
     /// repeats, a pulse timer as when it ends, a button's press or a switch's press or change; each switches its relay as
@@ -661,10 +739,10 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                 _timers[number - 1] = timer with { Enable = timer.Repeat };
             }
 
-            if (id.StartsWith("switch-", StringComparison.Ordinal))
+            if (id.StartsWith("switch-", StringComparison.Ordinal) || id.StartsWith(MqttSwitchPrefix, StringComparison.Ordinal))
             {
                 // A change of the switch's input: it stays as it is now, closed or open, until the next.
-                var number = int.Parse(id.AsSpan("switch-".Length), NumberStyles.None, CultureInfo.InvariantCulture);
+                var number = int.Parse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture);
                 if (IsFlip(_switchModes[number - 1]))
                 {
                     _switchesClosed ^= 1u << (number - 1);
@@ -1048,8 +1126,19 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                 return (CommandAnswer("Error", input), "Command error", true);
             case "GPIO":
                 return GpioAnswer();
-            case "SETOPTION" when hasIndex && index is TasmotaApi.ButtonsDetachedOption or TasmotaApi.SwitchesDetachedOption:
+            case "SETOPTION" when hasIndex && index is TasmotaApi.ButtonsDetachedOption or TasmotaApi.SwitchesDetachedOption or TasmotaApi.MqttOption:
                 return SetOptionAnswer(index, input, payload);
+            case "BUTTONTOPIC" when !hasIndex:
+                return KeyTopicAnswer(button: true, data);
+            case "SWITCHTOPIC" when !hasIndex:
+                return KeyTopicAnswer(button: false, data);
+            case "FULLTOPIC" when !hasIndex && data.Length == 0:
+                return ($"{{\"{TasmotaApi.FullTopicCommand}\":\"{TasmotaSimulatedRuleSet.Escape(Topics.FullTopic)}\"}}", "Full topic", false);
+            case "GROUPTOPIC" when !hasIndex && data.Length == 0:
+                return GroupTopicAnswer();
+            case "FULLTOPIC" or "GROUPTOPIC":
+                // Setting them, and a group topic by its index, aren't simulated.
+                return (CommandAnswer("Error", input), "Command error", true);
             case "SWITCHMODE" when index >= 0 && index <= MaxSwitches:
                 return SwitchModeAnswer(index, payload);
             case "SWITCHMODE":
@@ -1351,7 +1440,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         return (json.Append('}').ToString(), TasmotaTraceText.InputsRead(inputs), false);
     }
 
-    // CmndSetoptionBase for SetOption73 and SetOption114: 0 or 1 sets it, a number above 1 is "Error" (ptype 99), none
+    // CmndSetoptionBase for SetOption3, SetOption73 and SetOption114: 0 or 1 sets it, a number above 1 is "Error" (ptype 99), none
     // or a negative one shows it; then {"SetOption73":"ON"} (ResponseCmndIdxChar, GetStateText). The other SetOptions
     // aren't simulated.
     private (string Answer, string Text, bool IsError) SetOptionAnswer(int option, string input, int? payload)
@@ -1361,25 +1450,39 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             return (CommandAnswer("Error", input), "Command error", true);
         }
 
-        var buttons = option == TasmotaApi.ButtonsDetachedOption;
         if (payload is (0 or 1) and var value)
         {
+            // SetOption3 restarts a real device (CmndSetoptionBase); the simulator only keeps it.
             ChangeSettings(() =>
             {
-                if (buttons)
+                switch (option)
                 {
-                    _buttonsDetached = value == 1;
-                }
-                else
-                {
-                    _switchesDetached = value == 1;
+                    case TasmotaApi.ButtonsDetachedOption:
+                        _buttonsDetached = value == 1;
+                        break;
+                    case TasmotaApi.SwitchesDetachedOption:
+                        _switchesDetached = value == 1;
+                        break;
+                    default:
+                        _mqtt = value == 1;
+                        break;
                 }
             });
         }
 
-        var detached = buttons ? ButtonsDetached : SwitchesDetached;
-        var text = buttons ? TasmotaTraceText.ButtonsRead(detached) : TasmotaTraceText.SwitchesRead(detached);
-        return ($"{{\"{TasmotaApi.SetOption(option)}\":\"{(detached ? TasmotaApi.On : TasmotaApi.Off)}\"}}", text, false);
+        bool on;
+        string text;
+        lock (_lock)
+        {
+            (on, text) = option switch
+            {
+                TasmotaApi.ButtonsDetachedOption => (_buttonsDetached, TasmotaTraceText.ButtonsRead(_buttonsDetached)),
+                TasmotaApi.SwitchesDetachedOption => (_switchesDetached, TasmotaTraceText.SwitchesRead(_switchesDetached)),
+                _ => (_mqtt, _mqtt ? "MQTT on (SetOption3 1)" : "MQTT off (SetOption3 0)"),
+            };
+        }
+
+        return ($"{{\"{TasmotaApi.SetOption(option)}\":\"{(on ? TasmotaApi.On : TasmotaApi.Off)}\"}}", text, false);
     }
 
     // CmndSwitchMode: SwitchMode0 answers every switch's mode, {"SwitchMode":[0,…]}, a value 0 to 16 setting them all
@@ -1418,10 +1521,11 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     // (SwitchHandler; docs, SwitchMode): 0, 7 and 8 toggle the relay; 1 and 9 turn it on as the switch closes and off as
     // it opens, 2 and 10 the other way round; 3 to 6, 11 and 12 toggle it at a press; 13 and 14 turn it on. 15 and 16
     // switch nothing. A second change within 0.5 s (8 to 10) and a hold aren't simulated.
-    private SimulatedRule? SwitchRuleLocked(int number)
+    // Through MQTT (SendKey, POWER<x>), a switch switches the relay with its own number, never relay 1 in its place.
+    private SimulatedRule? SwitchRuleLocked(int number, bool throughMqtt)
     {
         var mode = _switchModes[number - 1];
-        var relay = TasmotaApi.InputRelay(number, _model.Capabilities.RelayCount);
+        var relay = throughMqtt ? number : TasmotaApi.InputRelay(number, _model.Capabilities.RelayCount);
         var isOn = (_relays & (1 << (relay - 1))) != 0;
         var closing = (_switchesClosed & (1u << (number - 1))) == 0;
         bool? on = mode switch
@@ -1439,7 +1543,9 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
 
         var what = IsFlip(mode) ? (closing ? "closing" : "opening") : "a press";
         var does = mode is 1 or 2 or 9 or 10 or 13 or 14 ? $"turns relay {relay} {(turnOn ? "on" : "off")}" : $"toggles relay {relay}";
-        return new SimulatedRule(SwitchRuleId(number), string.Create(CultureInfo.InvariantCulture, $"Switch {number} (SwitchMode {mode}): {what} {does}"), [new SimulatedRuleSwitch(relay, turnOn)]);
+        return throughMqtt
+            ? new SimulatedRule(MqttSwitchPrefix + number.ToString(CultureInfo.InvariantCulture), string.Create(CultureInfo.InvariantCulture, $"Switch {number}, through MQTT (SwitchMode {mode}): {what} {does}"), [new SimulatedRuleSwitch(relay, turnOn)])
+            : new SimulatedRule(SwitchRuleId(number), string.Create(CultureInfo.InvariantCulture, $"Switch {number} (SwitchMode {mode}): {what} {does}"), [new SimulatedRuleSwitch(relay, turnOn)]);
     }
 
     // Whether a SwitchMode is one where the switch stays closed or open (a toggle or follow mode), not a push-button.
@@ -1462,6 +1568,60 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private static string SwitchRuleId(int number)
     {
         return string.Create(CultureInfo.InvariantCulture, $"switch-{number}");
+    }
+
+    private const string MqttSwitchPrefix = "mqtt-switch-";
+
+    private static string MqttButtonRuleId(int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"mqtt-button-{number}");
+    }
+
+    // Under _lock.
+    private TasmotaTopics TopicsLocked()
+    {
+        return new TasmotaTopics(Topic, _buttonTopic, _switchTopic, _mqtt, _fullTopic, [.. _groupTopics]);
+    }
+
+    // CmndButtonTopic and CmndSwitchTopic (xdrv_02_9_mqtt.ino): a value sets the stored text first, "0" (or "\"") clearing
+    // it, "1" copying the running topic and "2" setting the default "0" (Shortcut, SC_CLEAR, SC_DEFAULT, SC_USER); then
+    // {"ButtonTopic":"<text>"} (ResponseCmndChar).
+    private (string Answer, string Text, bool IsError) KeyTopicAnswer(bool button, string data)
+    {
+        if (data.Length > 0)
+        {
+            var value = data switch
+            {
+                "0" or "\"" => "",
+                "1" => Topic,
+                "2" => "0",
+                _ => data,
+            };
+            ChangeSettings(() =>
+            {
+                if (button)
+                {
+                    _buttonTopic = value;
+                }
+                else
+                {
+                    _switchTopic = value;
+                }
+            });
+        }
+
+        var topics = Topics;
+        var key = button ? TasmotaApi.ButtonTopicKey : TasmotaApi.SwitchTopicKey;
+        var text = button ? topics.ButtonTopic : topics.SwitchTopic;
+        return ($"{{\"{key}\":\"{TasmotaSimulatedRuleSet.Escape(text)}\"}}", $"{(button ? "Button" : "Switch")} topic: {TasmotaTraceText.Shown(text)}", false);
+    }
+
+    // CmndGroupTopic without an index: every group topic (ResponseCmndAll); setting one isn't simulated.
+    private (string Answer, string Text, bool IsError) GroupTopicAnswer()
+    {
+        var topics = Topics.GroupTopics;
+        var json = string.Join(",", topics.Select((t, i) => string.Create(CultureInfo.InvariantCulture, $"\"{TasmotaApi.GroupTopicCommand}{i + 1}\":\"{TasmotaSimulatedRuleSet.Escape(t)}\"")));
+        return ("{" + json + "}", "Group topics", false);
     }
 
     // CmndTimers: 0 or 1 sets the switch for all timers, 2 toggles it; then the switch and every timer.
@@ -1675,7 +1835,7 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     // CmndStatus at v16.0.0 without a value (payload -99): only the "Status" object, as a device without a template
     // (Module 0), its FriendlyName list one name per relay (FRIENDLY_NAME, then "Tasmota2" …, SettingsDefaultSet), Power
     // and PowerLock as ToBinary writes them with one digit per relay (relay 1 last), and every setting as by default but
-    // PowerOnState and the switch modes the simulator has.
+    // PowerOnState, the button and switch topics and the switch modes the simulator has.
     private string StatusJson()
     {
         var count = _model.Capabilities.RelayCount;
@@ -1686,10 +1846,11 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
 
         var names = string.Join(",", Enumerable.Range(1, count).Select(i => i == 1 ? "\"Tasmota\"" : $"\"Tasmota{i.ToString(CultureInfo.InvariantCulture)}\""));
+        var topics = Topics;
         var modes = string.Join(",", SwitchModes.Concat(Enumerable.Repeat(0, MaxSwitches)).Take(MaxSwitches).Select(m => m.ToString(CultureInfo.InvariantCulture)));
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{{\"Status\":{{\"Module\":0,\"DeviceName\":\"{TasmotaSimulatedRuleSet.Escape(DeviceName)}\",\"FriendlyName\":[{names}],\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":\"0\",\"Power\":\"{Binary(relays, count)}\",\"PowerLock\":\"{Binary(FailRelays, count)}\",\"PowerOnState\":{PowerOnState},\"LedState\":1,\"LedMask\":\"FFFF\",\"SaveData\":1,\"SaveState\":1,\"SwitchTopic\":\"0\",\"SwitchMode\":[{modes}],\"ButtonRetain\":0,\"SwitchRetain\":0,\"SensorRetain\":0,\"PowerRetain\":0,\"InfoRetain\":0,\"StateRetain\":0,\"StatusRetain\":0}}}}");
+            $"{{\"Status\":{{\"Module\":0,\"DeviceName\":\"{TasmotaSimulatedRuleSet.Escape(DeviceName)}\",\"FriendlyName\":[{names}],\"Topic\":\"{Topic}\",\"ButtonTopic\":\"{TasmotaSimulatedRuleSet.Escape(topics.ButtonTopic)}\",\"Power\":\"{Binary(relays, count)}\",\"PowerLock\":\"{Binary(FailRelays, count)}\",\"PowerOnState\":{PowerOnState},\"LedState\":1,\"LedMask\":\"FFFF\",\"SaveData\":1,\"SaveState\":1,\"SwitchTopic\":\"{TasmotaSimulatedRuleSet.Escape(topics.SwitchTopic)}\",\"SwitchMode\":[{modes}],\"ButtonRetain\":0,\"SwitchRetain\":0,\"SensorRetain\":0,\"PowerRetain\":0,\"InfoRetain\":0,\"StateRetain\":0,\"StatusRetain\":0}}}}");
     }
 
     // ToBinary (ext_printf.cpp): at least this many digits, more when a higher bit is set.

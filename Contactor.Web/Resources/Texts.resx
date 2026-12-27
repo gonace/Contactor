@@ -2367,6 +2367,22 @@
     <value>Running on the board right now</value>
     <comment>Heads the relays with a pulse or a timer started on the board's own page, which the app can't turn off.</comment>
   </data>
+  <data name="OwnRules.Source.Button" xml:space="preserve">
+    <value>Button {0}</value>
+    <comment>Under one of the board's own rules, where it comes from: {0} is the button's number on the board, e.g. a Tasmota device's Button2.</comment>
+  </data>
+  <data name="OwnRules.Source.ButtonMqtt" xml:space="preserve">
+    <value>Button {0}, through MQTT</value>
+    <comment>Like OwnRules.Source.Button, for a button that switches the relay through an MQTT broker rather than at the board. {0} is its number.</comment>
+  </data>
+  <data name="OwnRules.Source.Switch" xml:space="preserve">
+    <value>Switch {0}</value>
+    <comment>Under one of the board's own rules, where it comes from: {0} is the switch's number on the board, e.g. a Tasmota device's Switch1.</comment>
+  </data>
+  <data name="OwnRules.Source.SwitchMqtt" xml:space="preserve">
+    <value>Switch {0}, through MQTT</value>
+    <comment>Like OwnRules.Source.Switch, for a switch that switches the relay through an MQTT broker rather than at the board. {0} is its number.</comment>
+  </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>It can turn a relay on and off without Contactor.</value>
     <comment>Under the own rules step's heading, for one rule.</comment>

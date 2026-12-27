@@ -47,6 +47,11 @@
                         <span class="text" id="@id">
                             <span class="label">@Texts["Relays.RelayLabel", row.Channel]</span>
                             <span class="name">@(_names.GetValueOrDefault(row.Channel) ?? Texts["Relays.DefaultName", row.Channel])</span>
+                            @if (Source(row) is { } source)
+                            {
+                                @* Where it comes from on the board, e.g. "Switch 1, through MQTT" (issue #674). *@
+                                <span class="source">@source</span>
+                            }
                             <span class="note">@(kept ? Texts["OwnRules.Kept"] : Words.Found(Clock.ToLocal(row.FoundUtc), Clock.Now))</span>
                             @if (canTurnOff && Also(row) is { } also)
                             {
@@ -195,13 +200,20 @@
         return Words.AlsoTurnsOff(Handler.AlsoTurnsOff(BoardId, [new OwnRule(row.Channel, row.Kind)]), _names);
     }
 
-    // Every row's "also" words and whether it can be turned off, to tell when the board's rules going together, or
-    // those it can't turn off, changed.
+    // "Button 1 · Button 2, through MQTT": where the row's rule comes from on the board, or null.
+    private string? Source(OwnRuleRow row)
+    {
+        return Words.Sources(Handler.Sources(BoardId, new OwnRule(row.Channel, row.Kind)));
+    }
+
+    // Every row's source, "also" words and whether it can be turned off, to tell when where the board's rules come from,
+    // which go together, or those it can't turn off, changed.
     private string AlsoShown()
     {
-        return Board is { } board && Ability(board).TurnsOff
-            ? string.Join("\n", _rows.Select(r => $"{Handler.CanTurnOff(BoardId, new OwnRule(r.Channel, r.Kind))} {Also(r)}"))
-            : "";
+        var turnsOff = Board is { } board && Ability(board).TurnsOff;
+        return string.Join("\n", _rows.Select(r => turnsOff
+            ? $"{Source(r)}\t{Handler.CanTurnOff(BoardId, new OwnRule(r.Channel, r.Kind))} {Also(r)}"
+            : Source(r)));
     }
 
     // The rows, in relay order, and the names of their relays. Only the latest load shows: an older one that finishes

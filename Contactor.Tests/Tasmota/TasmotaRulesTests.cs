@@ -86,6 +86,73 @@ public sealed class TasmotaRulesTests
         Assert.Empty(detached.Units(3, OwnRuleKind.AutoOff));
     }
 
+    // A button or switch topic that reaches the device is one unit more, cleared with ButtonTopic 0 or SwitchTopic 0
+    // (SendKey). Detached, a button's press turns its own relay on (relay 1 past the last relay); not detached, it goes
+    // through the topic in place of the device, so its rule is behind both units. A switch switches the relay with its
+    // own number by its SwitchMode, none past the last relay. Each rule says where it comes from.
+    [Fact]
+    public void Should_MakeEachTopicThatReachesTheDevice_OneUnitMore()
+    {
+        var reaches = new TasmotaTopics("tasmota_5A1B2C", "tasmota_5A1B2C", "tasmota_5A1B2C", true, "%prefix%/%topic%/", ["tasmotas", "", "", ""]);
+        var detached = new TasmotaInputs([2, 4], true, [1, 4], true, [3, 0, 0, 1], reaches);
+        var rules = new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], detached);
+
+        var own = rules.ToOwnRules(relayCount: 3, powerOnState: TasmotaApi.PowerOnSaved)!;
+
+        Assert.Equal([new OwnRule(1, OwnRuleKind.InputToggle), new OwnRule(2, OwnRuleKind.InputToggle)], own.ToList());
+        Assert.Equal([TasmotaApi.ButtonTopicOff, TasmotaApi.SwitchTopicOff], rules.Units(3, OwnRuleKind.AutoOff).Select(u => u.Command));
+        Assert.Equal(
+            [new OwnRuleSource(OwnRuleSourceKind.Button, 4, true), new OwnRuleSource(OwnRuleSourceKind.Switch, 1, true)],
+            own.SourcesOf(new OwnRule(1, OwnRuleKind.InputToggle)));
+        Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Button, 2, true)], own.SourcesOf(new OwnRule(2, OwnRuleKind.InputToggle)));
+
+        // Not detached: button 2's relays (its own, and the next at a double press) are behind the buttons and the button
+        // topic, so "Turn off" sends both.
+        var attached = new TasmotaInputs([2], false, [], false, [], reaches);
+        var both = new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], attached);
+        var bothOwn = both.ToOwnRules(3, TasmotaApi.PowerOnSaved)!;
+        Assert.Equal([TasmotaApi.ButtonsOff, TasmotaApi.ButtonTopicOff], both.Units(3, OwnRuleKind.AutoOff).Select(u => u.Command));
+        Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle)], bothOwn.ToList());
+        Assert.Equal(
+            [new OwnRuleSource(OwnRuleSourceKind.Button, 2, false), new OwnRuleSource(OwnRuleSourceKind.Button, 2, true)],
+            bothOwn.SourcesOf(new OwnRule(2, OwnRuleKind.InputToggle)));
+
+        // A topic that doesn't reach the device makes no rule: the buttons and switches stay detached.
+        var elsewhere = detached with { Topics = reaches with { ButtonTopic = "livingroom", SwitchTopic = "0" } };
+        Assert.Equal(OwnRules.Empty, new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], elsewhere).ToOwnRules(3, TasmotaApi.PowerOnSaved));
+
+        // A group topic with a % that the app can't expand doesn't make another device's topic count.
+        var grouped = detached with { Topics = reaches with { ButtonTopic = "kitchen_light", SwitchTopic = "0", GroupTopics = ["tasmotas", "grp_%06X", "", ""] } };
+        Assert.Equal(OwnRules.Empty, new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], grouped).ToOwnRules(3, TasmotaApi.PowerOnSaved));
+    }
+
+    // A topic reaches the device only while MQTT is on and the topic is set (SendKey), and then only when the device
+    // listens on it (MqttConnected): its own topic, a group topic or its fallback topic while FullTopic holds %topic%,
+    // any topic while it doesn't. A button or switch topic the firmware expands counts, as the app can't expand it; a
+    // group topic with a % doesn't make every topic count.
+    [Theory]
+    [InlineData("tasmota_5A1B2C", true, "%prefix%/%topic%/", "tasmotas", true)]
+    [InlineData("tasmotas", true, "%prefix%/%topic%/", "tasmotas", true)]
+    [InlineData("DVES_5A1B2C_fb", true, "%prefix%/%topic%/", "tasmotas", true)]
+    [InlineData("livingroom", true, "%prefix%/%topic%/", "tasmotas", false)]
+    [InlineData("Tasmota_5A1B2C", true, "%prefix%/%topic%/", "tasmotas", false)]
+    [InlineData("livingroom", true, "tasmota/%prefix%/", "tasmotas", true)]
+    [InlineData("livingroom", true, "%prefix%/%topic%/", "group_%06X", false)]
+    [InlineData("group_%06X", true, "%prefix%/%topic%/", "group_%06X", true)]
+    [InlineData("hall_%06X", true, "%prefix%/%topic%/", "", true)]
+    [InlineData("tasmota_5A1B2C", false, "%prefix%/%topic%/", "tasmotas", false)]
+    [InlineData("0", true, "tasmota/%prefix%/", "tasmotas", false)]
+    [InlineData("", true, "tasmota/%prefix%/", "tasmotas", false)]
+    public void Should_TellWhetherATopic_ReachesTheDevice(string topic, bool mqtt, string fullTopic, string groupTopic, bool reaches)
+    {
+        var topics = new TasmotaTopics("tasmota_5A1B2C", topic, "0", mqtt, fullTopic, [groupTopic, "", "", ""]);
+
+        Assert.Equal(reaches, topics.Reaches(topic));
+        Assert.Equal(reaches, topics.ButtonTopicReaches);
+        Assert.False(topics.SwitchTopicReaches);
+        Assert.False(topics with { Mqtt = null } is { ButtonTopicReaches: true });
+    }
+
     // SwitchMode 0 to 16 (SwitchHandler; docs, Buttons and Switches): each change switches the relay (0 to 2, 7 to 10),
     // a press does (3 to 6, 11 to 14), or nothing does (15, 16). Any other mode the firmware doesn't have.
     [Theory]

@@ -226,6 +226,54 @@ public static class TasmotaApi
     /// </summary>
     public const string SwitchesOff = "SetOption114 1";
 
+    /// <summary>
+    /// The <c>SetOption</c> that turns MQTT on: <c>SetOption3</c>, "Enable MQTT" (docs, Commands), 1 by default
+    /// (<c>MQTT_USE</c>, <c>my_user_config.h</c>). Only read: changing it restarts the device (<c>CmndSetoptionBase</c>).
+    /// </summary>
+    public const int MqttOption = 3;
+
+    /// <summary>
+    /// The running topic in <see cref="StatusCommand"/>'s answer, <c>"Topic":"tasmota_5A1B2C"</c>
+    /// (<c>CmndStatus</c>: <c>TasmotaGlobal.mqtt_topic</c>, already expanded). The command <c>Topic</c> would answer the
+    /// stored text instead, e.g. <c>tasmota_%06X</c>, so the app never asks it.
+    /// </summary>
+    public const string TopicKey = "Topic";
+
+    /// <summary>
+    /// The button topic, in <see cref="StatusCommand"/>'s answer and in the answer to <c>ButtonTopic</c>:
+    /// <c>{"ButtonTopic":"0"}</c> (<c>CmndButtonTopic</c>, <c>xdrv_02_9_mqtt.ino</c>; <c>CmndStatus</c>), the stored text.
+    /// </summary>
+    public const string ButtonTopicKey = "ButtonTopic";
+
+    /// <summary>The switch topic, as <see cref="ButtonTopicKey"/>: <c>{"SwitchTopic":"0"}</c> (<c>CmndSwitchTopic</c>).</summary>
+    public const string SwitchTopicKey = "SwitchTopic";
+
+    /// <summary>
+    /// "Set MQTT full topic" (docs, <c>FullTopic</c>): without a value it answers <c>{"FullTopic":"%prefix%/%topic%/"}</c>
+    /// (<c>CmndFullTopic</c>, <c>xdrv_02_9_mqtt.ino</c>; <c>MQTT_FULLTOPIC</c>, <c>my_user_config.h</c>).
+    /// </summary>
+    public const string FullTopicCommand = "FullTopic";
+
+    /// <summary>
+    /// "Set MQTT group topic" (docs, <c>GroupTopic&lt;x&gt;</c>): without an index or a value it answers every group topic,
+    /// <c>{"GroupTopic1":"tasmotas","GroupTopic2":"","GroupTopic3":"","GroupTopic4":""}</c> (<c>CmndGroupTopic</c>,
+    /// <c>ResponseCmndAll</c>; <c>MAX_GROUP_TOPICS</c> 4, <c>tasmota.h</c>).
+    /// </summary>
+    public const string GroupTopicCommand = "GroupTopic";
+
+    /// <summary>How many group topics a device has: <c>MAX_GROUP_TOPICS</c> (<c>tasmota.h</c>).</summary>
+    public const int MaxGroupTopics = 4;
+
+    /// <summary>
+    /// "<c>0</c> = disable use of MQTT button topic" (docs, <c>ButtonTopic</c>): <c>CmndButtonTopic</c> stores <c>""</c>
+    /// and answers <c>{"ButtonTopic":""}</c>; nothing else changes, and the device doesn't restart. A person's press
+    /// only. Never <c>ButtonTopic 1</c> or <c>2</c>, which set another topic.
+    /// </summary>
+    public const string ButtonTopicOff = "ButtonTopic 0";
+
+    /// <summary>"<c>0</c> = disable use of MQTT switch topic" (docs, <c>SwitchTopic</c>), as <see cref="ButtonTopicOff"/>.</summary>
+    public const string SwitchTopicOff = "SwitchTopic 0";
+
     /// <summary>The <c>SetOption</c> command's name, which its answer's key starts with (<c>D_CMND_SETOPTION</c>).</summary>
     public const string SetOptionCommand = "SetOption";
 
@@ -249,10 +297,10 @@ public static class TasmotaApi
 
     /// <summary>
     /// What the app can know and do about the device's own rules: it reads its timers, its rule sets, its
-    /// <c>Interlock</c>, its <c>PulseTime</c> and its buttons and switches on GPIO pins, and turns each off on a person's
-    /// press. Buttons and switches a driver adds without a pin, a shutter's buttons (its driver handles them whatever
-    /// <c>SetOption73</c> says), a detached button or switch whose MQTT topic is the device's own, one of its group topics
-    /// or its fallback topic, and any Berry script, it can't see.
+    /// <c>Interlock</c>, its <c>PulseTime</c> and its buttons and switches on GPIO pins, also through a button or switch
+    /// topic that reaches the device itself, and turns each off on a person's press. Buttons and switches a driver adds
+    /// without a pin, a shutter's buttons (its driver handles them whatever <c>SetOption73</c> says), an automation on the
+    /// MQTT broker, and any Berry script, it can't see.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
 

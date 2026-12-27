@@ -56,6 +56,12 @@ public sealed class TasmotaTraceTextTests
         Assert.Equal("Ask whether the switches are detached", TasmotaTraceText.Request("SetOption114"));
         Assert.Equal("Detach every switch", TasmotaTraceText.Request(TasmotaApi.SwitchesOff));
         Assert.Equal("Ask for the switch modes", TasmotaTraceText.Request(TasmotaApi.SwitchModesCommand));
+        Assert.Equal("Ask for the device's topics", TasmotaTraceText.Request(TasmotaApi.StatusCommand));
+        Assert.Equal("Ask whether MQTT is on", TasmotaTraceText.Request(TasmotaApi.SetOption(TasmotaApi.MqttOption)));
+        Assert.Equal("Ask for the full topic", TasmotaTraceText.Request(TasmotaApi.FullTopicCommand));
+        Assert.Equal("Ask for the group topics", TasmotaTraceText.Request(TasmotaApi.GroupTopicCommand));
+        Assert.Equal("Clear the button topic", TasmotaTraceText.Request(TasmotaApi.ButtonTopicOff));
+        Assert.Equal("Clear the switch topic", TasmotaTraceText.Request(TasmotaApi.SwitchTopicOff));
         Assert.Equal("Send SetOption73 0", TasmotaTraceText.Request("SetOption73 0"));
         Assert.Equal("Buttons and switches: button 1 and 2, switch 3", TasmotaTraceText.InputsRead([new(TasmotaInputKind.Button, 1), new(TasmotaInputKind.Button, 2), new(TasmotaInputKind.Switch, 3)]));
         Assert.Equal("Buttons and switches: none on the pins", TasmotaTraceText.InputsRead([]));
