@@ -27,7 +27,7 @@ public sealed class ShellyControlsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Should_NotAskTheAppToWait_WithoutAPassword()
+    public async Task Should_AskTheAppToWait_OnlyWithAPassword()
     {
         await using var board = new RunningBoard(2, new ShellySimulator(ShellyModels.OneRelay), null, null, fromSettings: false, new FixedTimeProvider(Now));
         var device = (ShellySimulator)board.Board;
@@ -39,23 +39,37 @@ public sealed class ShellyControlsTests : IAsyncDisposable
         board.Shelly.SetThrottle(true);
         Assert.False(device.Throttle);
         Assert.Empty(board.Traffic);
+
+        Controls.SetThrottle(true);
+        Assert.True(_device.Throttle);
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("1.6.0 beta")]
-    [InlineData("1.6\n0")]
-    [InlineData("1.6.0\"")]
-    [InlineData("ö.1")]
-    [InlineData("123456789012345678901234567890123")]
-    public void Should_RefuseAFirmware_ThePageDoesNotTake(string? typed)
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("1.6.0 beta", false)]
+    [InlineData("1.6\n0", false)]
+    [InlineData("1.6.0\"", false)]
+    [InlineData("ö.1", false)]
+    [InlineData("123456789012345678901234567890123", false)]
+    [InlineData("12345678901234567890123456789012", true)]
+    public void Should_SetOnlyAFirmware_ThePageTakes(string? typed, bool taken)
     {
-        Assert.Equal("The firmware is 1 to 32 letters, digits, '.', '-', '_' or '+'.", Controls.SetFirmware(typed));
+        var error = Controls.SetFirmware(typed);
 
-        Assert.Equal("2.0.0", _device.Firmware);
-        Assert.Empty(_board.Traffic);
+        if (taken)
+        {
+            Assert.Null(error);
+            Assert.Equal(typed, _device.Firmware);
+            Assert.Single(_board.Traffic);
+        }
+        else
+        {
+            Assert.Equal("The firmware is 1 to 32 letters, digits, '.', '-', '_' or '+'.", error);
+            Assert.Equal("2.0.0", _device.Firmware);
+            Assert.Empty(_board.Traffic);
+        }
     }
 
     [Fact]
