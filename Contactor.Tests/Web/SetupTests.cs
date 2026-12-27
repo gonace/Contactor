@@ -1388,7 +1388,7 @@ public sealed class SetupTests
 
         using var page = await PageRenderer.StartAsync<Contactor.Web.Components.SetupGuide>(app.Services, "john@example.com", "John");
         await page.ClickAsync(Button("Next"));
-        await page.ClickAsync(Button("Find devices on the network"));
+        await Wait.ForAsync(page.ClickAsync(Button("Find devices on the network")));
         await page.TypeAsync(PageRenderer.With("type", "password"), "joker");
 
         // The device takes the request and never answers, and the search's clock stands still: held until its power is cut.
