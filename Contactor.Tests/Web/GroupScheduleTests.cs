@@ -1,3 +1,4 @@
+using Contactor.Boards.Velleman;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,12 +40,12 @@ public sealed class GroupScheduleTests
         Assert.Equal((EventActors.Schedule, (DateTime?)null), (runtime.TurnedOnBy, runtime.AutoOffAtUtc));
 
         await TickAtAsync(rig, 14, 10);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
         await rig.Groups.StepAsync(Cancel);
         Assert.True(rig.Client.State.IsOn(1));
         rig.Time.Now = Local(14, 15).AddSeconds(1);
         await rig.Groups.StepAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.Outputs == 0);
+        await Wait.UntilAsync(() => rig.Client.State.Outputs == 0);
 
         var events = (await rig.EventsAsync()).Where(e => e.GroupId == groupId).ToList();
         Assert.Contains(events, e => e is { Action: EventActions.GroupOn, Actor: EventActors.Schedule });
@@ -65,7 +66,7 @@ public sealed class GroupScheduleTests
         await TickAtAsync(rig, 14, 4);
 
         await rig.Simulator.SetOutputsAsync(0x01);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
         await rig.Groups.StepAsync(Cancel);
         var runtime = await RuntimeAsync(rig, groupId);
         Assert.Equal((EventActors.External, (DateTime?)Local(14, 4).UtcDateTime.AddMinutes(120)), (runtime.TurnedOnBy, runtime.AutoOffAtUtc));
@@ -85,7 +86,7 @@ public sealed class GroupScheduleTests
 
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
     }
 
     [Fact]
@@ -100,7 +101,7 @@ public sealed class GroupScheduleTests
 
         await TickAtAsync(rig, 14, 30);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
         Assert.Equal(GroupPhases.Stopping, (await RuntimeAsync(rig, groupId)).Phase);
     }
 
@@ -115,9 +116,11 @@ public sealed class GroupScheduleTests
         await StartedAsync(rig);
         await TickAtAsync(rig, 14, 5);
 
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 14, 30);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.Off, 1, since) || rig.Received(Vm201Command.Off, 2, since));
         Assert.True(rig.Client.State.IsOn(2));
         var runtime = await RuntimeAsync(rig, groupId);
         Assert.Equal(John, runtime.TurnedOnBy);
@@ -137,7 +140,7 @@ public sealed class GroupScheduleTests
         await rig.Database.Services.GetRequiredService<SchedulesHandler>().DeleteAsync(scheduleId, John, Cancel);
         await TickAtAsync(rig, 14, 20);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
     }
 
     [Fact]
@@ -219,12 +222,14 @@ public sealed class GroupScheduleTests
         await TickAtAsync(rig, 14, 5);
         await StartedAsync(rig);
 
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 14, 10);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
+        Assert.False(rig.Received(Vm201Command.Off, 1, since) || rig.Received(Vm201Command.Off, 2, since));
         Assert.True(rig.Client.State.IsOn(2));
 
         await TickAtAsync(rig, 14, 20);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
     }
 
     [Fact]
@@ -240,7 +245,7 @@ public sealed class GroupScheduleTests
 
         await TickAtAsync(rig, 14, 10);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
     }
 
     [Fact]
@@ -257,16 +262,18 @@ public sealed class GroupScheduleTests
         // John's 2 h end at 16:00: the group stops with its run-on, and the schedule leaves it off.
         rig.Time.Now = Local(16, 1);
         await rig.Groups.StepAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
         await rig.Groups.StepAsync(Cancel);
         rig.Time.Now = Local(16, 7);
         await rig.Groups.StepAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.Outputs == 0);
+        await Wait.UntilAsync(() => rig.Client.State.Outputs == 0);
         await rig.Groups.StepAsync(Cancel);
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 16, 8);
         await TickAtAsync(rig, 17, 0);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.On, 1, since) || rig.Received(Vm201Command.On, 2, since));
         Assert.Equal(0, rig.Client.State.Outputs);
     }
 
@@ -280,15 +287,15 @@ public sealed class GroupScheduleTests
 
         rig.Simulator.RejectConnections = true;
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
         await TickAtAsync(rig, 14, 5);
         rig.Time.Now = Local(14, 20);
         rig.Simulator.RejectConnections = false;
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => rig.Client.State.IsConnected);
 
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
         Assert.Equal(EventActors.Schedule, (await RuntimeAsync(rig, groupId)).TurnedOnBy);
     }
 
@@ -302,7 +309,7 @@ public sealed class GroupScheduleTests
         await rig.Groups.StartGroupAsync(groupId, John, Cancel);
         await StartedAsync(rig);
         await rig.Groups.StopGroupAsync(groupId, John, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
         await rig.Groups.StepAsync(Cancel);
         Assert.True(rig.Client.State.IsOn(1));
 
@@ -311,7 +318,7 @@ public sealed class GroupScheduleTests
         rig.Time.Now += TimeSpan.FromSeconds(3);
         await rig.Groups.StepAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         var runtime = await RuntimeAsync(rig, groupId);
         Assert.Equal((EventActors.Schedule, (DateTime?)null), (runtime.TurnedOnBy, runtime.AutoOffAtUtc));
     }
@@ -366,11 +373,11 @@ public sealed class GroupScheduleTests
     // The fan is confirmed, its 3 s pass, then the heat, confirmed too: as the sequencer does every second.
     private static async Task StartedAsync(BoardTestRig rig)
     {
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
         await rig.Groups.StepAsync(Cancel);
         rig.Time.Now += TimeSpan.FromSeconds(3);
         await rig.Groups.StepAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
 
         // The board confirmed the heat: the start is done.
         await rig.Groups.StepAsync(Cancel);

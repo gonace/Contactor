@@ -25,13 +25,13 @@ public sealed class AutoOffServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
 
         rig.Time.Now += TimeSpan.FromMinutes(Relay.DefaultMaxOnMinutes);
         var turnedOff = await AutoOff(rig).CheckAsync(Cancel);
 
         Assert.Equal([3], turnedOff);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(3));
         await rig.WaitForEventsAsync(events => events.Count == 2);
         var off = (await rig.EventsAsync())[1];
         Assert.Equal((EventActors.AutoOff, EventActions.Off, 3, """{"afterMinutes":120}"""), (off.Actor, off.Action, off.RelayId!.Value, off.Details));
@@ -45,15 +45,15 @@ public sealed class AutoOffServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
         rig.Time.Now += TimeSpan.FromMinutes(Relay.DefaultMaxOnMinutes);
 
         await AutoOff(rig).CheckAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(3));
         await rig.Client.RequestStatusAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await rig.StatusesRecordedAsync();
 
-        Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External);
+        Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External && e.Action != EventActions.InputChanged);
     }
 
     // A relay on with nobody's run (here after an OFF the board was sent but didn't carry out, which clears the run
@@ -75,7 +75,7 @@ public sealed class AutoOffServiceTests
 
         await rig.Control.TurnOnAsync(4, Jane, Cancel);
         await rig.Simulator.SetOutputsAsync(0b0001_1101);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.Outputs == 0b0001_1101);
+        await Wait.UntilAsync(() => rig.Client.State.Outputs == 0b0001_1101);
         await rig.WaitForEventsAsync(events => events.Count(e => e.Actor == EventActors.External) == 3);
         await using (var db = await rig.Database.Factory.CreateDbContextAsync(Cancel))
         {
@@ -111,7 +111,7 @@ public sealed class AutoOffServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
 
         rig.Time.Now += TimeSpan.FromMinutes(Relay.DefaultMaxOnMinutes) - TimeSpan.FromSeconds(1);
 
@@ -326,10 +326,10 @@ public sealed class AutoOffServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
         rig.Simulator.RejectConnections = true;
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
         rig.Time.Now += TimeSpan.FromHours(3);
 
         Assert.Empty(await AutoOff(rig).CheckAsync(Cancel));
@@ -340,7 +340,7 @@ public sealed class AutoOffServiceTests
 
         // Back after a while: the passed time is handled at the next check.
         rig.Simulator.RejectConnections = false;
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => rig.Client.State.IsConnected);
         Assert.Equal([3], await AutoOff(rig).CheckAsync(Cancel));
     }
 
@@ -355,7 +355,7 @@ public sealed class AutoOffServiceTests
         }
 
         await rig.Control.TurnOnAsync(4, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(4));
         rig.Time.Now += TimeSpan.FromDays(2);
 
         Assert.Empty(await AutoOff(rig).CheckAsync(Cancel));

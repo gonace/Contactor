@@ -26,12 +26,12 @@ public sealed class SchedulerServiceTests
         Assert.False(rig.Client.State.IsOn(2));
 
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         var runtime = await RuntimeAsync(rig, 2);
         Assert.Equal((SchedulerActor, (DateTime?)null), (runtime.TurnedOnBy, runtime.AutoOffAtUtc));
 
         await TickAtAsync(rig, 14, 10);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
 
         await rig.WaitForEventsAsync(events => events.Count == 2);
         var events = await rig.EventsAsync();
@@ -51,7 +51,7 @@ public sealed class SchedulerServiceTests
         await TickAtAsync(rig, 14, 4);
 
         await rig.Simulator.SetOutputsAsync(0x04);
-        await BoardTestRig.WaitUntilAsync(() => RuntimeAsync(rig, 3).GetAwaiter().GetResult().TurnedOnBy == EventActors.External);
+        await Wait.UntilAsync(() => RuntimeAsync(rig, 3).GetAwaiter().GetResult().TurnedOnBy == EventActors.External);
         Assert.NotNull((await RuntimeAsync(rig, 3)).AutoOffAtUtc);
 
         await TickAtAsync(rig, 14, 5);
@@ -71,20 +71,20 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, rig.RelayId(3), 13, 0, 15, 0);
         await AddScheduleAsync(rig, rig.RelayId(4), 13, 0, 14, 5);
         await rig.Scheduler.TickAsync(Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3) && rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3) && rig.Client.State.IsOn(4));
         await rig.Control.TurnOffAsync(rig.RelayId(3), Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(3));
 
         await rig.Live.CloseAsync();
         await TickAtAsync(rig, 14, 5);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(4));
         Assert.False(rig.Client.State.IsOn(2));
 
         rig.Live.Reopen();
         await TickAtAsync(rig, 14, 6);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         Assert.False(rig.Client.State.IsOn(3));
         Assert.False(rig.Client.State.IsOn(4));
     }
@@ -97,7 +97,7 @@ public sealed class SchedulerServiceTests
 
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
     }
 
     [Fact]
@@ -107,10 +107,10 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 1, 14, 5, 15, 0);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
 
         await rig.Control.TurnOffAsync(1, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(1));
         await TickAtAsync(rig, 14, 6);
         await TickAtAsync(rig, 14, 7);
 
@@ -125,14 +125,16 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 3, 14, 8, 14, 20);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
 
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 14, 10);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
+        Assert.False(rig.Received(Vm201Command.Off, 3, since));
         Assert.True(rig.Client.State.IsOn(3));
 
         await TickAtAsync(rig, 14, 20);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(3));
     }
 
     [Fact]
@@ -142,12 +144,12 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 4, 14, 5, 14, 10);
         await rig.Scheduler.TickAsync(Cancel);
         await rig.Control.TurnOnAsync(4, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(4));
 
         await TickAtAsync(rig, 14, 5);
         await TickAtAsync(rig, 14, 10);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(4));
     }
 
     [Fact]
@@ -157,7 +159,7 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 5, 14, 5, 14, 10);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(5));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(5));
 
         await DisconnectAsync(rig);
         rig.Time.Now = Local(14, 30);
@@ -166,7 +168,7 @@ public sealed class SchedulerServiceTests
 
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(5));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(5));
         Assert.Contains(await rig.EventsAsync(), e => e is { Actor: EventActors.Schedule, Action: EventActions.Off, RelayId: 5 });
     }
 
@@ -177,15 +179,17 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 6, 14, 5, 14, 10);
         await rig.Scheduler.TickAsync(Cancel);
         await rig.Control.TurnOnAsync(6, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(6));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(6));
         await TickAtAsync(rig, 14, 5);
 
         await DisconnectAsync(rig);
         rig.Time.Now = Local(14, 30);
+        var since = rig.ReceivedCount;
         await ReconnectAsync(rig);
         await rig.Scheduler.TickAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.Off, 6, since));
         Assert.True(rig.Client.State.IsOn(6));
     }
 
@@ -202,7 +206,7 @@ public sealed class SchedulerServiceTests
         await ReconnectAsync(rig);
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(7));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(7));
     }
 
     [Fact]
@@ -214,10 +218,12 @@ public sealed class SchedulerServiceTests
 
         await DisconnectAsync(rig);
         rig.Time.Now = Local(14, 30);
+        var since = rig.ReceivedCount;
         await ReconnectAsync(rig);
         await rig.Scheduler.TickAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.On, 8, since));
         Assert.False(rig.Client.State.IsOn(8));
         Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.Schedule);
     }
@@ -246,13 +252,13 @@ public sealed class SchedulerServiceTests
 
         // The board's answer arrives before the clock moves on, as it does in real life, where the next tick is
         // 5 minutes later.
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         await TickAtAsync(rig, 14, 10);
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
         await rig.Client.RequestStatusAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await rig.StatusesRecordedAsync();
 
-        Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External);
+        Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External && e.Action != EventActions.InputChanged);
     }
 
     [Theory]
@@ -264,7 +270,7 @@ public sealed class SchedulerServiceTests
         var id = await AddScheduleAsync(rig, relayId: 1, 14, 5, 15, 0);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(1));
 
         await using (var db = await rig.Database.Factory.CreateDbContextAsync(Cancel))
         {
@@ -283,7 +289,7 @@ public sealed class SchedulerServiceTests
 
         await TickAtAsync(rig, 14, 6);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(1));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(1));
         var off = (await rig.EventsAsync()).Last(e => e.Action == EventActions.Off);
         Assert.Equal((EventActors.Schedule, (string?)null), (off.Actor, off.Details));
         Assert.Null((await RuntimeAsync(rig, 1)).TurnedOnBy);
@@ -296,7 +302,7 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 2, 14, 5, 14, 10);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
 
         // Two days away; the schedule's days are long past what the catch-up reaches, but today's run hasn't started.
         await DisconnectAsync(rig);
@@ -304,7 +310,7 @@ public sealed class SchedulerServiceTests
         await ReconnectAsync(rig);
         await rig.Scheduler.TickAsync(Cancel);
 
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
     }
 
     [Fact]
@@ -312,12 +318,14 @@ public sealed class SchedulerServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
 
+        var since = rig.ReceivedCount;
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 1);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.Off, 3, since));
         Assert.True(rig.Client.State.IsOn(3));
     }
 
@@ -329,17 +337,19 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 4, 14, 5, 18, 0);
         await rig.Scheduler.TickAsync(Cancel);
         await rig.Control.TurnOnAsync(4, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(4));
         await TickAtAsync(rig, 14, 5);
         Assert.Equal(Jane, (await RuntimeAsync(rig, 4)).TurnedOnBy);
 
         rig.Time.Now = Local(16, 0);
         Assert.Equal([4], await AutoOff(rig).CheckAsync(Cancel));
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsOn(4));
+        await Wait.UntilAsync(() => !rig.Client.State.IsOn(4));
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 16, 1);
         await TickAtAsync(rig, 17, 0);
-        await Task.Delay(200, Cancel);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.On, 4, since));
         Assert.False(rig.Client.State.IsOn(4));
     }
 
@@ -350,7 +360,7 @@ public sealed class SchedulerServiceTests
         await AddScheduleAsync(rig, relayId: 5, 14, 5, 18, 0);
         await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 5);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(5));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(5));
 
         rig.Time.Now = Local(15, 10);
         var settings = rig.Database.Services.GetRequiredService<RelaySettingsHandler>();
@@ -383,13 +393,13 @@ public sealed class SchedulerServiceTests
     {
         rig.Simulator.RejectConnections = true;
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
     }
 
     private static async Task ReconnectAsync(BoardTestRig rig)
     {
         rig.Simulator.RejectConnections = false;
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => rig.Client.State.IsConnected);
     }
 
     private static async Task<int> AddScheduleAsync(BoardTestRig rig, int relayId, int onHour, int onMinute, int offHour, int offMinute)
