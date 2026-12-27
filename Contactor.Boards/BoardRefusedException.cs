@@ -6,18 +6,8 @@ namespace Contactor.Boards;
 /// </summary>
 public sealed class BoardRefusedException : Exception
 {
-    public BoardRefusedException()
-        : base("The relay board answered, but didn't take the command.")
-    {
-    }
-
     public BoardRefusedException(string message)
         : base(message)
-    {
-    }
-
-    public BoardRefusedException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 }

@@ -765,14 +765,4 @@ public sealed class GroupUnavailableException : InvalidOperationException
         : base("The board controls a relay of the group itself; reset it to start the group.")
     {
     }
-
-    public GroupUnavailableException(string message)
-        : base(message)
-    {
-    }
-
-    public GroupUnavailableException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
 }

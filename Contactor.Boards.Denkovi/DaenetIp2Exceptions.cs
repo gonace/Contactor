@@ -7,18 +7,8 @@ namespace Contactor.Boards.Denkovi;
 /// </summary>
 public sealed class DaenetIp2ProtocolException : Exception
 {
-    public DaenetIp2ProtocolException()
-        : base("The board's answer wasn't an SNMP answer to the request.")
-    {
-    }
-
     public DaenetIp2ProtocolException(string message)
         : base(message)
-    {
-    }
-
-    public DaenetIp2ProtocolException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 }
@@ -26,21 +16,6 @@ public sealed class DaenetIp2ProtocolException : Exception
 /// <summary>The board answered with an error-status: it refused the request.</summary>
 public sealed class DaenetIp2RefusedException : Exception
 {
-    public DaenetIp2RefusedException()
-        : base("The board refused the request.")
-    {
-    }
-
-    public DaenetIp2RefusedException(string message)
-        : base(message)
-    {
-    }
-
-    public DaenetIp2RefusedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="errorStatus">The answer's error-status, e.g. 2 for an OID the board doesn't have.</param>
     /// <param name="errorIndex">The answer's error-index: 1 for the one variable, or 0.</param>
     public DaenetIp2RefusedException(int errorStatus, int errorIndex)

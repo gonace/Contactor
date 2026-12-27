@@ -6,11 +6,6 @@ public sealed class Vm208ProtocolException : Exception
     /// <summary>Whether the board said it was busy: <c>{"Channels":[]}</c>, a status without relays.</summary>
     public bool IsBusy { get; init; }
 
-    public Vm208ProtocolException()
-        : base("The VM208's answer wasn't what a VM208 sends.")
-    {
-    }
-
     public Vm208ProtocolException(string message)
         : base(message)
     {

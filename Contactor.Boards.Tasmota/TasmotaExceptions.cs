@@ -6,11 +6,6 @@ namespace Contactor.Boards.Tasmota;
 /// </summary>
 public sealed class TasmotaProtocolException : Exception
 {
-    public TasmotaProtocolException()
-        : base("The device's answer wasn't what Tasmota sends.")
-    {
-    }
-
     public TasmotaProtocolException(string message)
         : base(message)
     {
@@ -25,21 +20,6 @@ public sealed class TasmotaProtocolException : Exception
 /// <summary>The device asks for a password and the app has none, or it refused the password (a 401).</summary>
 public sealed class TasmotaAccessDeniedException : Exception, IConnectionProblemSource
 {
-    public TasmotaAccessDeniedException()
-        : base("The Tasmota device refused the password.")
-    {
-    }
-
-    public TasmotaAccessDeniedException(string message)
-        : base(message)
-    {
-    }
-
-    public TasmotaAccessDeniedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="message">What is wrong, in English, without the password.</param>
     /// <param name="problem">Which of the two it is, for the screens.</param>
     public TasmotaAccessDeniedException(string message, ConnectionProblem problem)
@@ -58,21 +38,6 @@ public sealed class TasmotaAccessDeniedException : Exception, IConnectionProblem
 /// </summary>
 public sealed class TasmotaWrongDeviceException : Exception, IConnectionProblemSource
 {
-    public TasmotaWrongDeviceException()
-        : base("The device at this address isn't a Tasmota device the app can use.")
-    {
-    }
-
-    public TasmotaWrongDeviceException(string message)
-        : base(message)
-    {
-    }
-
-    public TasmotaWrongDeviceException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="message">What is wrong, in plain English.</param>
     /// <param name="problem">For the screens: another model, or another number of relays.</param>
     public TasmotaWrongDeviceException(string message, ConnectionProblem? problem)

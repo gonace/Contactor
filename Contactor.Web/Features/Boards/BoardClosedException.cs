@@ -13,14 +13,4 @@ public sealed class BoardClosedException : BoardNotConnectedException
         : base(LiveBoard.BeingRemoved)
     {
     }
-
-    public BoardClosedException(string message)
-        : base(message)
-    {
-    }
-
-    public BoardClosedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
 }
