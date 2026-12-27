@@ -260,6 +260,55 @@ internal sealed class BoardTestRig : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// How many commands the simulator has received so far: a starting point for <see cref="Received"/>. The simulator
+    /// keeps the newest 1,000, far more than a test sends.
+    /// </summary>
+    public int ReceivedCount => Simulator.ReceivedCommands.Count;
+
+    /// <summary>
+    /// Whether the simulator received <paramref name="command"/> (e.g. <see cref="Vm201Command.Off"/>) for the relay on
+    /// <paramref name="channel"/> since <paramref name="since"/> (<see cref="ReceivedCount"/>). Wait for
+    /// <see cref="SentCommandsArrivedAsync"/> first, so every command sent before has arrived.
+    /// </summary>
+    public bool Received(byte command, int channel, int since)
+    {
+        var mask = Vm201Channel.Mask(channel);
+        return Simulator.ReceivedCommands.Skip(since).Any(p => p.Command == command && (p.Data.Span[0] & mask) != 0);
+    }
+
+    /// <summary>
+    /// Returns once every command handed to the board's client before the call has reached the simulator, so a test
+    /// can check that nothing was sent without waiting for time to pass. Two status requests go after those commands
+    /// through the client's one queue, and TCP keeps the order. A keep-alive queued before the commands can stand in for
+    /// one of them at most, so once two more status requests have arrived, one of ours has, and everything before it.
+    /// </summary>
+    public async Task SentCommandsArrivedAsync()
+    {
+        var before = StatusRequests();
+        await Client.RequestStatusAsync(TestContext.Current.CancellationToken);
+        await Client.RequestStatusAsync(TestContext.Current.CancellationToken);
+        await Wait.UntilAsync(() => StatusRequests() >= before + 2);
+    }
+
+    /// <summary>
+    /// Returns once the event recorder has handled every status the client had received before the call. The input
+    /// changes at the simulator, which reports it in a later status; the recorder handles the statuses one at a time,
+    /// in order, so once that change is logged, every status before it was handled. The change is logged as an
+    /// <see cref="EventActions.InputChanged"/> event.
+    /// </summary>
+    public async Task StatusesRecordedAsync()
+    {
+        var before = (await EventsAsync()).Count(e => e.Action == EventActions.InputChanged);
+        await Simulator.SetInputAsync(!Client.State.Input);
+        await WaitForEventsAsync(events => events.Count(e => e.Action == EventActions.InputChanged) > before);
+    }
+
+    private int StatusRequests()
+    {
+        return Simulator.ReceivedCommands.Count(p => p.Command == Vm201Command.StatusRequest);
+    }
+
     public async Task WaitForEventsAsync(Func<List<EventLogEntry>, bool> condition)
     {
         var deadline = DateTime.UtcNow + WaitTimeout;
