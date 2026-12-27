@@ -580,8 +580,9 @@ public static partial class TasmotaJson
     }
 
     // A shutter button's position as CmndShutterButton writes it: a number, "t" (toggle) or "-" (none); on an ESP32 also
-    // "++n" or "-n" (a step), and "/<tilt>" after it.
-    [GeneratedRegex(@"\A(?:-|t|\+\+[0-9]{1,3}|-?[0-9]{1,3})(?:/-?[0-9]{1,3})?\z", RegexOptions.CultureInvariant)]
+    // a step, "++n" or "--n" (" -%d" with a negative step), and a tilt after "/": "t" (toggle), "++n", "--n" or a number,
+    // possibly negative (xdrv_27_esp32_shutter.ino).
+    [GeneratedRegex(@"\A(?:-|t|[0-9]{1,3}|\+\+[0-9]{1,3}|--[0-9]{1,3})(?:/(?:t|\+\+[0-9]{1,3}|--[0-9]{1,3}|-?[0-9]{1,3}))?\z", RegexOptions.CultureInvariant)]
     private static partial Regex ShutterPosition();
 
     /// <summary>

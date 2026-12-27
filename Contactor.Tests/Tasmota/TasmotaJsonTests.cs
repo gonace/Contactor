@@ -402,7 +402,7 @@ public sealed class TasmotaJsonTests
         Assert.Empty(TasmotaJson.ReadShutterButtons("{\"ShutterButton2\":\"-\"}"u8, 2)!);
         Assert.Equal(
             [new TasmotaShutterButton(1, false), new TasmotaShutterButton(32, false)],
-            TasmotaJson.ReadShutterButtons("{\"ShutterButton1\":\"1 0 t - 100 - - - - -|32 ++10 -10 50/20 - 1 - - - -\"}"u8, 1));
+            TasmotaJson.ReadShutterButtons("{\"ShutterButton1\":\"1 0 t - 100 - - - - -|32 ++10 --10 50/20 - 1 - - - -\"}"u8, 1));
         Assert.Null(TasmotaJson.ReadShutterButtons("{\"Command\":\"Error\",\"Input\":\"SHUTTERBUTTON1\"}"u8, 1));
 
         // Docs: ShutterRelay and ShutterButton<x> without a value only show; the app never sends one.
@@ -413,12 +413,27 @@ public sealed class TasmotaJsonTests
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":\"1\"}"u8));
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":33}"u8));
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("[]"u8));
-        foreach (var text in new[] { "", "1 100 50 74", "33 100 50 74 100 - - - 1 1", "0 100 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 2", "1 x 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 1|", "1 100 50 74 100 - - - 1 1 -" })
+        foreach (var text in new[] { "", "1 100 50 74", "33 100 50 74 100 - - - 1 1", "0 100 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 2", "1 x 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 1|", "1 100 50 74 100 - - - 1 1 -", "1 -10 - - - - - - - -", "1 +10 - - - - - - - -", "1 ++ - - - - - - - -", "1 50/x - - - - - - - -", "1 50/ - - - - - - - -", "1 50/1234 - - - - - - - -", "1 ++1234 - - - - - - - -" })
         {
             Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterButtons(System.Text.Encoding.UTF8.GetBytes($"{{\"ShutterButton1\":\"{text}\"}}"), 1));
         }
 
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterButtons(System.Text.Encoding.UTF8.GetBytes($"{{\"ShutterButton1\":\"{string.Join('|', Enumerable.Repeat("1 - - - - - - - - -", 33))}\"}}"), 1));
+    }
+
+    // An ESP32's CmndShutterButton (xdrv_27_esp32_shutter.ino, Tasmota v16.0.0) also writes a step as "++n" or, from
+    // " -%d" with a negative step, "--n", and a tilt after "/": "t" (toggle), "++n", "--n" or a number.
+    [Theory]
+    [InlineData("1 --10 ++10 - - - - - - -")]
+    [InlineData("1 50/t - - - - - - - -")]
+    [InlineData("1 50/++5 - - - - - - - -")]
+    [InlineData("1 50/--5 - - - - - - - -")]
+    [InlineData("1 t/-90 -/45 ++5/t 101 - - - - -")]
+    public void Should_ReadAShuttersButton_AsAnEsp32WritesIt(string text)
+    {
+        Assert.Equal(
+            [new TasmotaShutterButton(1, false)],
+            TasmotaJson.ReadShutterButtons(System.Text.Encoding.UTF8.GetBytes($"{{\"ShutterButton1\":\"{text}\"}}"), 1));
     }
 
     [Fact]
