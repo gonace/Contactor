@@ -185,15 +185,18 @@ public sealed class SetupTests
         Assert.Contains("The relay board has no address yet", html, StringComparison.Ordinal);
     }
 
+    // The board waits for an address on its clock: once it waits, nothing went out without one.
     [Fact]
     public async Task Should_NotConnect_UntilTheBoardHasAnAddress()
     {
         await using var simulator = new Vm201Simulator();
         simulator.Start();
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
         await using var database = TestDatabase.Create(
             (services, configuration) =>
             {
                 services.AddLocalClock(configuration);
+                services.AddSingleton<TimeProvider>(time);
                 services.AddBoards(configuration);
                 services.AddRelays(configuration);
                 services.AddGroups(configuration);
@@ -204,17 +207,21 @@ public sealed class SetupTests
         await database.Services.UseBoardAsync("vm201");
         var connection = database.Services.Live();
         var client = database.Services.BoardService<Vm201Client>();
+        var traced = 0;
+        client.Traced += (_, _) => Interlocked.Increment(ref traced);
         var service = database.Services.GetServices<IHostedService>().OfType<BoardHostedService>().Single();
 
         await service.StartAsync(Cancel);
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
+            await Wait.UntilAsync(() => time.Waits(LiveBoard.AddressCheck) || Volatile.Read(ref traced) > 0);
+            Assert.Equal(0, Volatile.Read(ref traced));
             Assert.Equal(0, simulator.ConnectionCount);
 
             connection.SetEndpoint(new BoardEndpoint("127.0.0.1", simulator.Port));
+            time.Advance(LiveBoard.AddressCheck);
 
-            await WaitUntilAsync(() => client.State.IsConnected);
+            await Wait.UntilAsync(() => client.State.IsConnected);
         }
         finally
         {
@@ -225,7 +232,7 @@ public sealed class SetupTests
     [Fact]
     public async Task Should_NotLogALostConnection_BeforeTheBoardHasAnAddress()
     {
-        var time = new FixedTimeProvider(new DateTimeOffset(Now));
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
         await using var database = TestDatabase.Create(
             (services, configuration) =>
             {
@@ -241,18 +248,26 @@ public sealed class SetupTests
         await database.Services.UseBoardAsync("vm201");
         var recorder = database.Services.GetServices<IHostedService>().OfType<BoardEventRecorder>().Single();
         await recorder.StartAsync(Cancel);
+        var board = recorder.For(database.Services.Live().BoardId)!;
+        await Wait.UntilAsync(() => board.Passes > 0);
+
+        // The recorder's checks at the new time: the move fires the wait of the pass under way, set when it started.
+        async Task AdvanceAsync(TimeSpan by)
+        {
+            var passes = board.Passes;
+            time.Advance(by);
+            await Wait.UntilAsync(() => board.Passes > passes);
+        }
+
         try
         {
-            time.Now += BoardEventRecorder.ConnectionLostAfter * 2;
-            await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
+            await AdvanceAsync(BoardEventRecorder.ConnectionLostAfter * 2);
             Assert.Empty(await EventsAsync(database));
 
             // Nothing listens there: from now on the board doesn't answer, and that counts.
             database.Services.Live().SetEndpoint(new BoardEndpoint("127.0.0.1", 1));
-            await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
-            time.Now += BoardEventRecorder.ConnectionLostAfter;
+            await AdvanceAsync(BoardEventRecorder.ConnectionLostAfter);
 
-            await WaitUntilAsync(() => EventsAsync(database).GetAwaiter().GetResult().Count == 1);
             Assert.Equal(EventActions.ConnectionLost, Assert.Single(await EventsAsync(database)).Action);
         }
         finally
@@ -519,7 +534,7 @@ public sealed class SetupTests
 
         Assert.True(rig.Board.State.IsOn(3));
         time.Advance(SetupHandler.TryLength);
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3));
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3));
     }
 
     // A board's pulse as the Devantech boards have it.
@@ -549,10 +564,10 @@ public sealed class SetupTests
         // The board's own end of the pulse, with nothing from the app: at once, or on a polled board after a slow poll,
         // well past the 5 s an ordinary expectation lasts.
         var expected = rig.Database.Services.Live().Expected;
-        await WaitUntilAsync(() => !expected.IsPending(3, on: true));
+        await Wait.UntilAsync(() => !expected.IsPending(3, on: true));
         time.Now += TimeSpan.FromSeconds(secondsUntilTheOffShows);
         await rig.Board.EndPulsesAsync();
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3) && !expected.IsPending(3, on: false));
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3) && !expected.IsPending(3, on: false));
 
         await using var check = await rig.Database.Factory.CreateDbContextAsync(Cancel);
         var events = await check.EventLog.Where(e => e.RelayId == 3).ToListAsync(Cancel);
@@ -680,12 +695,14 @@ public sealed class SetupTests
     [Fact]
     public async Task Should_TryWithOnAndOff_WhenThePulseCantDoTheTry()
     {
-        await using var rig = await Rig.StartAsync(pulse: new PulseAbility(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1)));
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
+        await using var rig = await Rig.StartAsync(pulse: new PulseAbility(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1)), time: time);
 
         await rig.Setup.TryAsync(3, JohnEmail, Cancel);
 
         Assert.Empty(rig.Board.Pulses);
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3) && OffLogged(rig, JohnEmail));
+        time.Advance(SetupHandler.TryLength);
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3) && OffLogged(rig, JohnEmail));
     }
 
     // Without the board, a try with a pulse records nothing and expects nothing.
@@ -764,7 +781,7 @@ public sealed class SetupTests
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => rig.Setup.TryAsync(3, JohnEmail, Cancel));
         await rig.Board.RefreshAsync(Cancel);
 
-        await WaitUntilAsync(() =>
+        await Wait.UntilAsync(() =>
         {
             using var db = rig.Database.Factory.CreateDbContext();
             return db.EventLog.Any(e => e.RelayId == 3 && e.Actor == EventActors.External && e.Action == EventActions.On);
@@ -816,14 +833,16 @@ public sealed class SetupTests
     [Fact]
     public async Task Should_TurnARelayOnForAMoment_WhenTried()
     {
-        await using var rig = await Rig.StartAsync();
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
+        await using var rig = await Rig.StartAsync(time: time);
 
         await rig.Setup.TryAsync(3, "john@example.com", Cancel);
 
         Assert.True(rig.Board.State.IsOn(3));
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3));
+        time.Advance(SetupHandler.TryLength);
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3));
         await using var db = await rig.Database.Factory.CreateDbContextAsync(Cancel);
-        await WaitUntilAsync(() => db.EventLog.Count() == 2);
+        await Wait.UntilAsync(() => db.EventLog.Count() == 2);
         var actions = await db.EventLog.OrderBy(e => e.Id).Select(e => e.Action).ToListAsync(Cancel);
         Assert.Equal([EventActions.On, EventActions.Off], actions);
     }
@@ -831,7 +850,8 @@ public sealed class SetupTests
     [Fact]
     public async Task Should_StillTurnATriedRelayOff_WhenItsAutoOffCannotBeSaved()
     {
-        await using var rig = await Rig.StartAsync();
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
+        await using var rig = await Rig.StartAsync(time: time);
         await using (var db = await rig.Database.Factory.CreateDbContextAsync(Cancel))
         {
             // Refuses an update that only sets the auto-off: the one "Try" makes after ON has gone out.
@@ -845,10 +865,11 @@ public sealed class SetupTests
         await Assert.ThrowsAnyAsync<Exception>(() => rig.Setup.TryAsync(3, "john@example.com", Cancel));
 
         Assert.True(rig.Board.State.IsOn(3));
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3));
+        time.Advance(SetupHandler.TryLength);
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3));
 
         // Until the turn-off has saved its event too, so the test's database isn't deleted under it.
-        await WaitUntilAsync(() =>
+        await Wait.UntilAsync(() =>
         {
             using var db = rig.Database.Factory.CreateDbContext();
             return db.EventLog.Any(e => e.RelayId == 3 && e.Action == EventActions.Off);
@@ -879,13 +900,15 @@ public sealed class SetupTests
     [Fact]
     public async Task Should_TurnATriedRelayOff_WhenItsOnFailedButCameOn()
     {
-        await using var rig = await Rig.StartAsync(startRecorder: true);
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
+        await using var rig = await Rig.StartAsync(startRecorder: true, time: time);
         rig.Board.SwitchSilentlyThenFail = true;
 
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => rig.Setup.TryAsync(3, JohnEmail, Cancel));
         await rig.Board.RefreshAsync(Cancel);
+        time.Advance(SetupHandler.TryLength);
 
-        await WaitUntilAsync(() => !rig.Board.State.IsOn(3) && OffLogged(rig, JohnEmail));
+        await Wait.UntilAsync(() => !rig.Board.State.IsOn(3) && OffLogged(rig, JohnEmail));
     }
 
     private const string JohnEmail = "john@example.com";
@@ -901,13 +924,15 @@ public sealed class SetupTests
     public async Task Should_SendNoOff_WhenATriedOnFailedAndNothingCameOn()
     {
         var logs = new LogCollector();
-        await using var rig = await Rig.StartAsync(logs, startRecorder: true);
+        var time = new ManualTimeProvider(new DateTimeOffset(Now));
+        await using var rig = await Rig.StartAsync(logs, startRecorder: true, time: time);
         rig.Board.SetConnected(false);
 
         await Assert.ThrowsAsync<BoardNotConnectedException>(() => rig.Setup.TryAsync(3, JohnEmail, Cancel));
         rig.Board.SetConnected(true);
+        time.Advance(SetupHandler.TryLength);
 
-        await WaitUntilAsync(() => logs.Contains("\"Try\" of relay 3 failed and the relay didn't come on"));
+        await Wait.UntilAsync(() => logs.Contains("\"Try\" of relay 3 failed and the relay didn't come on"));
         Assert.False(rig.Board.State.IsOn(3));
         await using var db = await rig.Database.Factory.CreateDbContextAsync(Cancel);
         Assert.DoesNotContain(await db.EventLog.ToListAsync(Cancel), e => e.RelayId == 3);
@@ -946,7 +971,7 @@ public sealed class SetupTests
     {
         var board = new FakeRelayBoard();
 
-        Assert.True(await BoardContact.AskAsync(board, WaitTimeout, TimeProvider.System, Cancel));
+        Assert.True(await Wait.ForAsync(BoardContact.AskAsync(board, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
     [Fact]
@@ -954,9 +979,15 @@ public sealed class SetupTests
     {
         var silent = new FakeRelayBoard { IgnoreRefresh = true };
         var gone = new FakeRelayBoard(connected: false);
+        var time = new ManualTimeProvider();
 
-        Assert.False(await BoardContact.AskAsync(silent, TimeSpan.FromMilliseconds(300), TimeProvider.System, Cancel));
-        Assert.False(await BoardContact.AskAsync(gone, WaitTimeout, TimeProvider.System, Cancel));
+        var asking = BoardContact.AskAsync(silent, WaitTimeout, time, Cancel);
+        await Wait.UntilAsync(() => time.PendingTimers > 0);
+        Assert.False(asking.IsCompleted);
+        time.Advance(WaitTimeout);
+
+        Assert.False(await Wait.ForAsync(asking));
+        Assert.False(await Wait.ForAsync(BoardContact.AskAsync(gone, WaitTimeout, time, Cancel)));
     }
 
     [Fact]
@@ -965,23 +996,24 @@ public sealed class SetupTests
         var board = new FakeRelayBoard();
         using var contact = BoardContact.Watch(board);
 
-        Assert.Equal(BoardContactResult.Connected, await contact.WaitAsync(moved: false, WaitTimeout, TimeProvider.System, Cancel));
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(contact.WaitAsync(moved: false, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
+    // The old connection reports again before the wait: had it counted, the wait would end at once. The clock never
+    // moves, so nothing else can end it.
     [Fact]
     public async Task Should_NotCountTheOldConnection_AfterAMove()
     {
         var board = new FakeRelayBoard();
         using var contact = BoardContact.Watch(board);
-        var wait = contact.WaitAsync(moved: true, WaitTimeout, TimeProvider.System, Cancel);
         board.SetConnected(true);
-        await Task.Delay(50, Cancel);
+        var wait = contact.WaitAsync(moved: true, WaitTimeout, new ManualTimeProvider(), Cancel);
         Assert.False(wait.IsCompleted);
 
         board.SetConnected(false);
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await wait);
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(wait));
     }
 
     // The client reconnects at once: the board can be back at its new address before the save even returns.
@@ -993,7 +1025,7 @@ public sealed class SetupTests
         board.SetConnected(false);
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await contact.WaitAsync(moved: true, TimeSpan.FromMilliseconds(100), TimeProvider.System, Cancel));
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(contact.WaitAsync(moved: true, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
     [Fact]
@@ -1001,11 +1033,11 @@ public sealed class SetupTests
     {
         var board = new FakeRelayBoard(connected: false);
         using var contact = BoardContact.Watch(board);
-        var wait = contact.WaitAsync(moved: true, WaitTimeout, TimeProvider.System, Cancel);
+        var wait = contact.WaitAsync(moved: true, WaitTimeout, new ManualTimeProvider(), Cancel);
 
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await wait);
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(wait));
     }
 
     [Fact]
@@ -1013,8 +1045,13 @@ public sealed class SetupTests
     {
         var board = new FakeRelayBoard(connected: false);
         using var contact = BoardContact.Watch(board);
+        var time = new ManualTimeProvider();
 
-        Assert.Equal(BoardContactResult.NoAnswer, await contact.WaitAsync(moved: false, TimeSpan.FromMilliseconds(100), TimeProvider.System, Cancel));
+        var wait = contact.WaitAsync(moved: false, WaitTimeout, time, Cancel);
+        Assert.False(wait.IsCompleted);
+        time.Advance(WaitTimeout);
+
+        Assert.Equal(BoardContactResult.NoAnswer, await Wait.ForAsync(wait));
     }
 
     // A board that refuses the connection says why at once: the wait ends then, not after its 10 s.
@@ -1024,12 +1061,12 @@ public sealed class SetupTests
         var board = new FakeRelayBoard(connected: false);
         var problem = new ConnectionProblem(ConnectionProblemKind.LoginRefused, Vm201Model.Model);
         using var contact = BoardContact.Watch(board);
-        var wait = contact.WaitAsync(moved: true, TimeSpan.FromMinutes(5), TimeProvider.System, Cancel);
+        var wait = contact.WaitAsync(moved: true, TimeSpan.FromMinutes(5), new ManualTimeProvider(), Cancel);
         Assert.False(wait.IsCompleted);
 
         board.SetProblem(problem);
 
-        Assert.Equal(new BoardContactResult(false, problem), await wait);
+        Assert.Equal(new BoardContactResult(false, problem), await Wait.ForAsync(wait));
     }
 
     // A problem the board reported already, with nothing moved since, is the answer.
@@ -1041,7 +1078,7 @@ public sealed class SetupTests
         board.SetProblem(problem);
         using var contact = BoardContact.Watch(board);
 
-        Assert.Equal(new BoardContactResult(false, problem), await contact.WaitAsync(moved: false, TimeSpan.FromMinutes(5), TimeProvider.System, Cancel));
+        Assert.Equal(new BoardContactResult(false, problem), await Wait.ForAsync(contact.WaitAsync(moved: false, TimeSpan.FromMinutes(5), new ManualTimeProvider(), Cancel)));
     }
 
     // A problem cleared (a new login) and no answer after it: no answer, not the problem from before.
@@ -1052,8 +1089,13 @@ public sealed class SetupTests
         board.SetProblem(new ConnectionProblem(ConnectionProblemKind.LoginRefused, Vm201Model.Model));
         using var contact = BoardContact.Watch(board);
         board.SetProblem(null);
+        var time = new ManualTimeProvider();
 
-        Assert.Equal(BoardContactResult.NoAnswer, await contact.WaitAsync(moved: true, TimeSpan.FromMilliseconds(100), TimeProvider.System, Cancel));
+        var wait = contact.WaitAsync(moved: true, WaitTimeout, time, Cancel);
+        Assert.False(wait.IsCompleted);
+        time.Advance(WaitTimeout);
+
+        Assert.Equal(BoardContactResult.NoAnswer, await Wait.ForAsync(wait));
     }
 
     // Issue #522: "Check again" asks the connection to try once more only while it waits after a refusal, never during
@@ -1275,7 +1317,7 @@ public sealed class SetupTests
             else
             {
                 board.SetOwnRules(OwnRules.Empty);
-                await WaitUntilAsync(() => page.TextAsync().GetAwaiter().GetResult().Contains("Name your relays", StringComparison.Ordinal));
+                await Wait.UntilAsync(() => page.TextAsync().GetAwaiter().GetResult().Contains("Name your relays", StringComparison.Ordinal));
             }
         }
 
@@ -1289,7 +1331,7 @@ public sealed class SetupTests
         Assert.Contains($"STEP {steps} OF {steps}", done, StringComparison.Ordinal);
         if (what != "keep")
         {
-            await WaitUntilAsync(() => !db.BoardOwnRules.Any(r => r.BoardId == first.BoardId));
+            await Wait.UntilAsync(() => !db.BoardOwnRules.Any(r => r.BoardId == first.BoardId));
         }
 
         var rows = await db.BoardOwnRules.Where(r => r.BoardId == first.BoardId).OrderBy(r => r.Channel).ToListAsync(Cancel);
@@ -1346,7 +1388,7 @@ public sealed class SetupTests
 
         using var page = await PageRenderer.StartAsync<Contactor.Web.Components.SetupGuide>(app.Services, "john@example.com", "John");
         await page.ClickAsync(Button("Next"));
-        await page.ClickAsync(Button("Find devices on the network"));
+        await Wait.ForAsync(page.ClickAsync(Button("Find devices on the network")));
         await page.TypeAsync(PageRenderer.With("type", "password"), "joker");
 
         // The device takes the request and never answers, and the search's clock stands still: held until its power is cut.
@@ -1357,7 +1399,7 @@ public sealed class SetupTests
         Assert.False(setUp.IsCompleted);
 
         await device.CutPowerAsync();
-        await setUp;
+        await Wait.ForAsync(setUp);
         await page.ClickAsync(PageRenderer.With("class", "back"));
         Assert.Contains("About you", await page.TextAsync(), StringComparison.Ordinal);
         Assert.Empty(page.Errors);
@@ -1391,20 +1433,6 @@ public sealed class SetupTests
         var app = new TestWebApp("Development", settings, configureServices: configureServices, setUp: false);
         app.SaveBeforeStart(new Installation { AccessType = "cloudflare", SignInType = "cloudflare-access" });
         return app;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + WaitTimeout;
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail("The condition was not met in time.");
-            }
-
-            await Task.Delay(20, Cancel);
-        }
     }
 
     /// <summary>

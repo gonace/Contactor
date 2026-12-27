@@ -36,4 +36,19 @@ internal static class Wait
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
     }
+
+    /// <summary>
+    /// Awaits a task another thread or an event finishes, e.g. on a fake clock that never moves: a task that never
+    /// finishes fails the test at the deadline instead of hanging the run.
+    /// </summary>
+    public static Task<T> ForAsync<T>(Task<T> task)
+    {
+        return task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>As <see cref="ForAsync{T}(Task{T})"/>, for a task with no result.</summary>
+    public static Task ForAsync(Task task)
+    {
+        return task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
+    }
 }

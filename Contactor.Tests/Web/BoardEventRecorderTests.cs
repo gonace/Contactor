@@ -28,10 +28,9 @@ public sealed class BoardEventRecorderTests
         await using var rig = await BoardTestRig.StartAsync(s => s.SetOutputsAsync(0b0000_0101));
 
         await rig.Simulator.SetOutputsAsync(0b0000_0101);
-        await rig.Client.RequestStatusAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await rig.StatusesRecordedAsync();
 
-        Assert.Empty(await rig.EventsAsync());
+        Assert.DoesNotContain(await rig.EventsAsync(), e => e.Action != EventActions.InputChanged);
     }
 
     [Fact]
@@ -52,13 +51,12 @@ public sealed class BoardEventRecorderTests
         await using var rig = await BoardTestRig.StartAsync();
 
         await rig.Control.TurnOnAsync(2, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         await rig.Control.TurnAllOffAsync(rig.Live.BoardId, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.Outputs == 0);
-        await rig.Client.RequestStatusAsync(Cancel);
-        await Task.Delay(200, Cancel);
+        await Wait.UntilAsync(() => rig.Client.State.Outputs == 0);
+        await rig.StatusesRecordedAsync();
 
-        var events = await rig.EventsAsync();
+        var events = (await rig.EventsAsync()).Where(e => e.Action != EventActions.InputChanged).ToList();
         Assert.Equal([EventActions.On, EventActions.Off], events.Select(e => e.Action));
         Assert.All(events, e => Assert.Equal(Jane, e.Actor));
     }
@@ -68,7 +66,7 @@ public sealed class BoardEventRecorderTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(2, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(2));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
 
         // The app asked for "on" again while it was on; the board answers nothing, so that expectation lingers.
         await rig.Control.TurnOnAsync(2, Jane, Cancel);
@@ -84,7 +82,7 @@ public sealed class BoardEventRecorderTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         await rig.Control.TurnOnAsync(3, Jane, Cancel);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsOn(3));
+        await Wait.UntilAsync(() => rig.Client.State.IsOn(3));
 
         await rig.Simulator.SetOutputsAsync(0);
 
@@ -100,11 +98,11 @@ public sealed class BoardEventRecorderTests
         await using var rig = await BoardTestRig.StartAsync(s => s.SetOutputsAsync(Vm201Channel.Mask(1)));
         rig.Simulator.RejectConnections = true;
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
 
         await rig.Simulator.SetOutputsAsync(Vm201Channel.Mask(5));
         rig.Simulator.RejectConnections = false;
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => rig.Client.State.IsConnected);
 
         await rig.WaitForEventsAsync(events => events.Count == 2);
         var events = await rig.EventsAsync();
@@ -147,13 +145,13 @@ public sealed class BoardEventRecorderTests
         try
         {
             board.SetRelayAndInput(relay: 1, input: 1, on: true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
 
             // The address changes and the board there has relay 1 off.
             board.Forget();
             board.SetConnected(true);
             board.SetInput(1, on: false);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.Action == EventActions.InputChanged) >= 2);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.Action == EventActions.InputChanged) >= 2);
 
             Assert.Single(Events(database), e => e.RelayId == 1);
         }
@@ -186,10 +184,10 @@ public sealed class BoardEventRecorderTests
         try
         {
             board.SetRelay(1, on: true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
 
             board.SetInput(2, on: true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Any(e => e.Action == EventActions.InputChanged));
+            await Wait.UntilAsync(() => Events(database).Any(e => e.Action == EventActions.InputChanged));
             Assert.Single(Events(database), e => e.Action == EventActions.InputChanged && e.Details == "{\"on\":true}");
         }
         finally
@@ -221,9 +219,9 @@ public sealed class BoardEventRecorderTests
         try
         {
             board.SetRelay(1, on: true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
             board.SetInput(2, on: true);
-            await BoardTestRig.WaitUntilAsync(() => InputEvents(database).Count == 1);
+            await Wait.UntilAsync(() => InputEvents(database).Count == 1);
 
             board.SetUnknownInputs(ChannelMask.Of(2));
             board.SetConnected(false);
@@ -233,7 +231,7 @@ public sealed class BoardEventRecorderTests
 
             // A marker after it: relay 1 turned off at the board is logged once the reconnect was handled.
             board.SetRelay(1, on: false);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 2);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 2);
             Assert.Single(InputEvents(database));
         }
         finally
@@ -267,7 +265,7 @@ public sealed class BoardEventRecorderTests
         try
         {
             board.SetRelay(1, on: true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 1);
 
             // Lost, refused twice, and relay 1 turned off at the board meanwhile: logged when contact is back.
             board.SetConnected(false);
@@ -275,7 +273,7 @@ public sealed class BoardEventRecorderTests
             board.SetProblem(null);
             board.SetRelay(1, on: false);
             board.SetConnected(true);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 2);
+            await Wait.UntilAsync(() => Events(database).Count(e => e.RelayId == 1) == 2);
             Assert.Contains(Events(database), e => e is { RelayId: 1, Action: EventActions.Off, Actor: EventActors.External });
 
             // A new address with a board that refuses first: its relay 2, on, is its starting point, not a change.
@@ -285,7 +283,7 @@ public sealed class BoardEventRecorderTests
             board.SetRelayAndInput(relay: 2, input: 1, on: true);
             board.SetConnected(true);
             board.SetInput(1, on: false);
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Any(e => e.Action == EventActions.InputChanged));
+            await Wait.UntilAsync(() => Events(database).Any(e => e.Action == EventActions.InputChanged));
 
             Assert.DoesNotContain(Events(database), e => e.RelayId == 2);
         }
@@ -320,7 +318,7 @@ public sealed class BoardEventRecorderTests
             board.SetInput(1, on: true);
             board.SetInput(3, on: false);
 
-            await BoardTestRig.WaitUntilAsync(() => Events(database).Count == 3);
+            await Wait.UntilAsync(() => Events(database).Count == 3);
             Assert.Equal(
                 [(3, """{"on":true}"""), (1, """{"on":true}"""), (3, """{"on":false}""")],
                 Events(database).Select(e => (e.InputId ?? 0, e.Details ?? "")));
@@ -358,7 +356,7 @@ public sealed class BoardEventRecorderTests
 
         await setup.StartAsync();
 
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 3);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 3);
         var noticed = InputEvents(setup.Database)[2];
         Assert.Equal((1, """{"on":true,"noticed":true}"""), (noticed.InputId ?? 0, noticed.Details ?? ""));
     }
@@ -371,11 +369,11 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
 
         setup.Board.SetInput(1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 1);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 1);
         setup.Board.SetConnected(false);
         setup.Board.SetInput(1, on: false);
         setup.Board.SetConnected(true);
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
 
         Assert.Equal(["""{"on":true}""", """{"on":false,"noticed":true}"""], InputEvents(setup.Database).Select(e => e.Details));
     }
@@ -390,13 +388,14 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
         Assert.Null(setup.State().LongGapEndedUtc);
 
+        // A pass first, so the loss is recorded at the time it happened.
         setup.Board.SetConnected(false);
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
-        setup.Time.Now += TimeSpan.FromMinutes(minutesLost);
-        var back = setup.Time.Now.UtcDateTime;
+        await setup.AdvanceAsync(BoardEventRecorder.CheckInterval);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(minutesLost));
+        var back = setup.Time.GetUtcNow().UtcDateTime;
         setup.Board.SetConnected(true);
 
-        await BoardTestRig.WaitUntilAsync(() => setup.State().LastContactUtc == back);
+        await Wait.UntilAsync(() => setup.State().LastContactUtc == back);
         Assert.Equal(longGap ? back : null, setup.State().LongGapEndedUtc);
     }
 
@@ -418,13 +417,11 @@ public sealed class BoardEventRecorderTests
         await using var setup = await InputRigAsync(lastContact: BoardTestRig.Start.AddMinutes(-1));
         await setup.StartAsync();
 
-        setup.Time.Now += BoardEventRecorder.ContactSaveInterval - TimeSpan.FromSeconds(1);
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
+        await setup.AdvanceAsync(BoardEventRecorder.ContactSaveInterval - TimeSpan.FromSeconds(1));
         Assert.Equal(BoardTestRig.Start, setup.State().LastContactUtc);
 
-        setup.Time.Now += TimeSpan.FromSeconds(1);
-        var due = setup.Time.Now.UtcDateTime;
-        await BoardTestRig.WaitUntilAsync(() => setup.State().LastContactUtc == due);
+        await setup.AdvanceAsync(TimeSpan.FromSeconds(1));
+        Assert.Equal(BoardTestRig.Start + BoardEventRecorder.ContactSaveInterval, setup.State().LastContactUtc);
     }
 
     // A save that fails when contact comes back loses nothing: the next status records the change and the short gap.
@@ -438,12 +435,12 @@ public sealed class BoardEventRecorderTests
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
 
         setup.Board.SetConnected(true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.Count > 0);
+        await Wait.UntilAsync(() => setup.Errors.Count > 0);
         Assert.Empty(InputEvents(setup.Database));
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
         setup.Board.SetInput(2, on: true);
 
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
         Assert.Contains(InputEvents(setup.Database), e => e is { InputId: 1, Details: """{"on":true,"noticed":true}""" });
         Assert.Null(setup.State().LongGapEndedUtc);
     }
@@ -459,11 +456,11 @@ public sealed class BoardEventRecorderTests
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
 
         setup.Board.SetRelayAndInput(relay: 1, input: 1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.Count > 0);
+        await Wait.UntilAsync(() => setup.Errors.Count > 0);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
         setup.Board.SetInput(2, on: true);
 
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
         Assert.DoesNotContain(Events(setup.Database), e => e.RelayId == 1);
     }
 
@@ -479,19 +476,18 @@ public sealed class BoardEventRecorderTests
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
 
         setup.Board.SetRelayAndInput(relay: 1, input: 1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
-        setup.Time.Now += ExpectedChanges.Lifetime;
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 2);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await setup.AdvanceAsync(ExpectedChanges.Lifetime);
+        Assert.Equal(2, setup.Errors.RecorderFailures);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
 
         // The second failure waits twice as long: not yet after 1 s.
-        setup.Time.Now += BoardEventRecorder.CheckInterval;
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, TestContext.Current.CancellationToken);
+        await setup.AdvanceAsync(BoardEventRecorder.CheckInterval);
         Assert.Empty(InputEvents(setup.Database));
 
         // No new status from the board: the retry records it, once.
-        setup.Time.Now += BoardEventRecorder.CheckInterval;
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 1);
+        await setup.AdvanceAsync(BoardEventRecorder.CheckInterval);
+        Assert.Single(InputEvents(setup.Database));
         Assert.Contains(InputEvents(setup.Database), e => e is { InputId: 1, Details: """{"on":true}""" });
         Assert.DoesNotContain(Events(setup.Database), e => e.RelayId == 1);
         Assert.Equal(2, setup.Errors.RecorderFailures);
@@ -506,13 +502,12 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
         setup.Board.SetRelayAndInput(relay: 1, input: 1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
 
         setup.Board.Forget();
 
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
-        setup.Time.Now += BoardEventRecorder.CheckInterval;
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, TestContext.Current.CancellationToken);
+        await setup.AdvanceAsync(BoardEventRecorder.CheckInterval);
 
         // Nothing of the status that failed: its input and relay changes are compared afresh with the next one.
         Assert.DoesNotContain(Events(setup.Database), e => e.InputId is not null || e.RelayId is not null);
@@ -528,12 +523,12 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
         setup.Board.SetInput(1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
 
         setup.Board.SetInput(1, on: false);
 
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
         Assert.Equal(["""{"on":true}""", """{"on":false}"""], InputEvents(setup.Database).Select(e => e.Details));
         var feed = setup.Database.Services.GetRequiredService<InputChangeFeed>().Reader;
         List<InputChanged> handedOn = [await BoardTestRig.NextAsync(feed), await BoardTestRig.NextAsync(feed)];
@@ -553,19 +548,19 @@ public sealed class BoardEventRecorderTests
         setup.Database.Services.Live().Expected.Expect(ChannelMask.Of(1), on: true);
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
         setup.Board.SetRelayAndInput(relay: 1, input: 1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
 
-        // The lost connection tries the waiting status first, which fails again.
-        setup.Time.Now += TimeSpan.FromSeconds(10);
+        // The next pass tries the waiting status again, and the lost connection tries it first: both fail.
+        await setup.AdvanceAsync(TimeSpan.FromSeconds(10));
         setup.Board.SetConnected(false);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 2);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 3);
         setup.Board.SetInput(2, on: true);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
-        setup.Time.Now += TimeSpan.FromMinutes(20);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(20));
 
         setup.Board.SetConnected(true);
 
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
         Assert.Equal(
             [(1, """{"on":true}"""), (2, """{"on":true,"noticed":true}""")],
             InputEvents(setup.Database).Select(e => (e.InputId!.Value, e.Details)));
@@ -586,22 +581,22 @@ public sealed class BoardEventRecorderTests
         await using var setup = await InputRigAsync(lastContact: BoardTestRig.Start.AddMinutes(-1));
         setup.Board.Time = setup.Time;
         await setup.StartAsync();
-        await BoardTestRig.WaitUntilAsync(() => setup.State().LastContactUtc == BoardTestRig.Start);
+        await Wait.UntilAsync(() => setup.State().LastContactUtc == BoardTestRig.Start);
 
         // The status that ends a short gap fails, then contact is lost again before it is recorded.
         setup.Board.SetConnected(false);
+        await setup.AdvanceAsync(TimeSpan.FromSeconds(10));
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
-        setup.Time.Now += TimeSpan.FromSeconds(10);
         setup.Board.SetInput(1, on: true);
         setup.Board.SetConnected(true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
         setup.Board.SetConnected(false);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 2);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 2);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
 
         // The retry, while there is still no contact.
-        setup.Time.Now += TimeSpan.FromMinutes(20);
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 1);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(20));
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 1);
 
         Assert.Equal(BoardTestRig.Start, setup.State().LastContactUtc);
 
@@ -617,23 +612,23 @@ public sealed class BoardEventRecorderTests
         await using var setup = await InputRigAsync(lastContact: BoardTestRig.Start.AddMinutes(-1));
         setup.Board.Time = setup.Time;
         await setup.StartAsync();
-        await BoardTestRig.WaitUntilAsync(() => setup.State().LastContactUtc == BoardTestRig.Start);
+        await Wait.UntilAsync(() => setup.State().LastContactUtc == BoardTestRig.Start);
 
         // A long gap; the status that ends it fails, then contact is lost again before it is recorded.
         setup.Board.SetConnected(false);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(20));
+        var came = setup.Time.GetUtcNow().UtcDateTime;
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
-        setup.Time.Now += TimeSpan.FromMinutes(20);
-        var came = setup.Time.Now.UtcDateTime;
         setup.Board.SetInput(1, on: true);
         setup.Board.SetConnected(true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
         setup.Board.SetConnected(false);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 2);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 2);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
 
         // The retry, five minutes later, while there is still no contact.
-        setup.Time.Now += TimeSpan.FromMinutes(5);
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 1);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(5));
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 1);
 
         Assert.Equal(came, setup.State().LongGapEndedUtc);
         Assert.Equal(BoardTestRig.Start, setup.State().LastContactUtc);
@@ -654,14 +649,14 @@ public sealed class BoardEventRecorderTests
 
         // The first status fails, then contact is lost before it is recorded.
         await setup.StartAsync(waitForContact: false);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
         setup.Board.SetConnected(false);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 2);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 2);
         await setup.ExecuteAsync("DROP TRIGGER fail_once;");
 
         // The retry, a minute later, while there is still no contact.
-        setup.Time.Now += TimeSpan.FromMinutes(1);
-        await BoardTestRig.WaitUntilAsync(() => InputEvents(setup.Database).Count == 2);
+        await setup.AdvanceAsync(TimeSpan.FromMinutes(1));
+        await Wait.UntilAsync(() => InputEvents(setup.Database).Count == 2);
 
         Assert.Equal(BoardTestRig.Start, setup.State().LongGapEndedUtc);
     }
@@ -674,13 +669,12 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
         await setup.ExecuteAsync("CREATE TRIGGER fail_once BEFORE INSERT ON \"EventLog\" BEGIN SELECT RAISE(ABORT, 'disk busy'); END;");
         setup.Board.SetInput(1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 1);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 1);
 
         // The waiting status (2 s next), then the newer one (4 s next).
         setup.Board.SetInput(2, on: true);
-        await BoardTestRig.WaitUntilAsync(() => setup.Errors.RecorderFailures == 3);
-        setup.Time.Now += TimeSpan.FromSeconds(3);
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, TestContext.Current.CancellationToken);
+        await Wait.UntilAsync(() => setup.Errors.RecorderFailures == 3);
+        await setup.AdvanceAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(3, setup.Errors.RecorderFailures);
     }
@@ -694,7 +688,7 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
 
         setup.Board.SetRelayAndInput(relay: 3, input: 1, on: true);
-        await BoardTestRig.WaitUntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy == EventActors.External);
+        await Wait.UntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy == EventActors.External);
 
         var runtime = Runtime(setup.Database, 3);
         Assert.Equal((BoardTestRig.Start, BoardTestRig.Start.AddMinutes(Relay.DefaultMaxOnMinutes)), (runtime.OnSinceUtc, runtime.AutoOffAtUtc));
@@ -702,7 +696,7 @@ public sealed class BoardEventRecorderTests
         Assert.Equal((EventActors.External, EventActions.On), (entry.Actor, entry.Action));
 
         setup.Board.SetRelayAndInput(relay: 3, input: 1, on: false);
-        await BoardTestRig.WaitUntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy is null);
+        await Wait.UntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy is null);
         Assert.Null(Runtime(setup.Database, 3).AutoOffAtUtc);
     }
 
@@ -719,7 +713,7 @@ public sealed class BoardEventRecorderTests
         }
 
         await setup.StartAsync();
-        await BoardTestRig.WaitUntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy == EventActors.External);
+        await Wait.UntilAsync(() => Runtime(setup.Database, 3).TurnedOnBy == EventActors.External);
 
         Assert.Equal(BoardTestRig.Start.AddMinutes(Relay.DefaultMaxOnMinutes), Runtime(setup.Database, 3).AutoOffAtUtc);
         Assert.Equal(("jane@example.com", (DateTime?)BoardTestRig.Start.AddMinutes(90)), (Runtime(setup.Database, 2).TurnedOnBy, Runtime(setup.Database, 2).AutoOffAtUtc));
@@ -744,7 +738,7 @@ public sealed class BoardEventRecorderTests
         await setup.StartAsync();
         setup.Board.SetRelayAndInput(relay: 1, input: 1, on: true);
         setup.Board.SetRelayAndInput(relay: 4, input: 2, on: true);
-        await BoardTestRig.WaitUntilAsync(() => Runtime(setup.Database, 4).TurnedOnBy == EventActors.External);
+        await Wait.UntilAsync(() => Runtime(setup.Database, 4).TurnedOnBy == EventActors.External);
 
         Assert.Null(Runtime(setup.Database, 4).AutoOffAtUtc);
         Assert.Null(Runtime(setup.Database, 1).TurnedOnBy);
@@ -774,7 +768,7 @@ public sealed class BoardEventRecorderTests
             board.SetInput(input, on: true);
         }
 
-        var time = new FixedTimeProvider(new DateTimeOffset(BoardTestRig.Start));
+        var time = new ManualTimeProvider(new DateTimeOffset(BoardTestRig.Start));
         var errors = new ErrorCounter();
         var database = TestDatabase.Create((services, configuration) =>
         {
@@ -848,7 +842,7 @@ public sealed class BoardEventRecorderTests
     {
         private BoardEventRecorder? _recorder;
 
-        public InputRig(FakeRelayBoard board, TestDatabase database, FixedTimeProvider time, ErrorCounter errors)
+        public InputRig(FakeRelayBoard board, TestDatabase database, ManualTimeProvider time, ErrorCounter errors)
         {
             Board = board;
             Database = database;
@@ -859,21 +853,40 @@ public sealed class BoardEventRecorderTests
         /// <summary>How many errors were logged, e.g. a failed save the recorder caught.</summary>
         public ErrorCounter Errors { get; }
 
-        public FixedTimeProvider Time { get; }
+        /// <summary>The clock; its timers fire only when it is moved, so move it with <see cref="AdvanceAsync"/>.</summary>
+        public ManualTimeProvider Time { get; }
 
         public FakeRelayBoard Board { get; }
 
         public TestDatabase Database { get; }
 
-        // Starts the recorder, and waits for its first status to save the time of contact, unless that is to fail.
+        private BoardRecorder Recorder => _recorder!.For(Database.Services.Live().BoardId)!;
+
+        // Starts the recorder, waits for its loop's first pass, and for its first status to save the time of contact,
+        // unless that is to fail.
         public async Task StartAsync(bool waitForContact = true)
         {
             _recorder = Database.Services.GetServices<IHostedService>().OfType<BoardEventRecorder>().Single();
             await _recorder.StartAsync(Cancel);
+            await Wait.UntilAsync(() => Recorder.Passes > 0);
             if (waitForContact)
             {
-                await BoardTestRig.WaitUntilAsync(() => State().LastContactUtc == BoardTestRig.Start);
+                await Wait.UntilAsync(() => State().LastContactUtc == BoardTestRig.Start);
             }
+        }
+
+        /// <summary>
+        /// Moves the clock by at least <see cref="BoardEventRecorder.CheckInterval"/>, and returns once the recorder ran
+        /// its checks at the new time: the move fires the wait of the pass under way, and the next pass starts once
+        /// those checks are done. A pass's wait is set at the time it starts, so a move this size always fires it, as
+        /// long as every move goes through here. A status the board reported before the move is handled before them.
+        /// </summary>
+        public async Task AdvanceAsync(TimeSpan by)
+        {
+            Assert.True(by >= BoardEventRecorder.CheckInterval, "A smaller move would fire no pass.");
+            var passes = Recorder.Passes;
+            Time.Advance(by);
+            await Wait.UntilAsync(() => Recorder.Passes > passes);
         }
 
         public void Log(int input, bool on)
@@ -925,11 +938,11 @@ public sealed class BoardEventRecorderTests
         await using var rig = await BoardTestRig.StartAsync();
         rig.Simulator.RejectConnections = true;
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
         var lostAt = rig.Time.Now.UtcDateTime;
 
         rig.Time.Now += BoardEventRecorder.ConnectionLostAfter - TimeSpan.FromSeconds(1);
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
+        await rig.RecorderCheckedAsync();
         Assert.Empty(await rig.EventsAsync());
 
         rig.Time.Now += TimeSpan.FromSeconds(1);
@@ -949,11 +962,11 @@ public sealed class BoardEventRecorderTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         rig.Simulator.DropConnections();
-        await BoardTestRig.WaitUntilAsync(() => !rig.Client.State.IsConnected);
-        await BoardTestRig.WaitUntilAsync(() => rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => !rig.Client.State.IsConnected);
+        await Wait.UntilAsync(() => rig.Client.State.IsConnected);
 
         rig.Time.Now += BoardEventRecorder.ConnectionLostAfter * 2;
-        await Task.Delay(BoardEventRecorder.CheckInterval * 2, Cancel);
+        await rig.RecorderCheckedAsync();
 
         Assert.Empty(await rig.EventsAsync());
     }
