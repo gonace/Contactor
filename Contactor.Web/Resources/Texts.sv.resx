@@ -2138,6 +2138,18 @@
   <data name="OwnRules.Running.Title" xml:space="preserve">
     <value>Pågår på kortet just nu</value>
   </data>
+  <data name="OwnRules.Source.Button" xml:space="preserve">
+    <value>Knapp {0}</value>
+  </data>
+  <data name="OwnRules.Source.ButtonMqtt" xml:space="preserve">
+    <value>Knapp {0}, via MQTT</value>
+  </data>
+  <data name="OwnRules.Source.Switch" xml:space="preserve">
+    <value>Brytare {0}</value>
+  </data>
+  <data name="OwnRules.Source.SwitchMqtt" xml:space="preserve">
+    <value>Brytare {0}, via MQTT</value>
+  </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>Den kan slå på och stänga av ett relä utan Contactor.</value>
   </data>

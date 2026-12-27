@@ -78,6 +78,13 @@ h2 {
     font-weight: 600;
 }
 
+/* Where the rule comes from on the board, e.g. "Button 1". */
+.source {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--muted);
+}
+
 .note {
     font-size: 14px;
     color: var(--danger-ink);

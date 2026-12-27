@@ -19,8 +19,12 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
     /// the app can't tell which its rules switch); the interlock while it is on (an <see cref="OwnRuleKind.Interlock"/>
     /// rule on each relay in a group); each pulse timer that is set (a rule of <paramref name="pulseKind"/> on each
     /// relay that uses it); every button at once while they aren't detached (<see cref="TasmotaInputs.ButtonRules"/>),
-    /// and every switch at once while they aren't (<see cref="TasmotaInputs.SwitchRules"/>): the device detaches only
-    /// all buttons or all switches together, so each is one unit over every relay they switch.
+    /// the button topic while it reaches the device (<see cref="TasmotaInputs.ButtonTopicRules"/>), every switch at once
+    /// while they aren't detached (<see cref="TasmotaInputs.SwitchRules"/>) and the switch topic while it reaches the
+    /// device (<see cref="TasmotaInputs.SwitchTopicRules"/>): the device detaches only all buttons or all switches
+    /// together, and has one button topic and one switch topic, so each is one unit over every relay they switch. With
+    /// the buttons not detached and their topic reaching the device, a button's rule is in both units: "Turn off" sends
+    /// <c>SetOption73 1</c> and <c>ButtonTopic 0</c>.
     /// </summary>
     public IReadOnlyList<TasmotaRuleUnit> Units(int relayCount, OwnRuleKind pulseKind)
     {
@@ -50,18 +54,10 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
                 .Select(g => new TasmotaRuleUnit(TasmotaRuleUnitKind.PulseTime, g.Key, TasmotaApi.PulseTimeOff(g.Key), [.. g.Select(r => new OwnRule(r, pulseKind))])));
         }
 
-        var buttons = Inputs.ButtonRules(relayCount);
-        if (buttons.Count > 0)
-        {
-            units.Add(new TasmotaRuleUnit(TasmotaRuleUnitKind.Buttons, 0, TasmotaApi.ButtonsOff, buttons));
-        }
-
-        var switches = Inputs.SwitchRules(relayCount);
-        if (switches.Count > 0)
-        {
-            units.Add(new TasmotaRuleUnit(TasmotaRuleUnitKind.Switches, 0, TasmotaApi.SwitchesOff, switches));
-        }
-
+        AddInputUnit(units, TasmotaRuleUnitKind.Buttons, TasmotaApi.ButtonsOff, Inputs.ButtonRules(relayCount));
+        AddInputUnit(units, TasmotaRuleUnitKind.ButtonTopic, TasmotaApi.ButtonTopicOff, Inputs.ButtonTopicRules(relayCount));
+        AddInputUnit(units, TasmotaRuleUnitKind.Switches, TasmotaApi.SwitchesOff, Inputs.SwitchRules(relayCount));
+        AddInputUnit(units, TasmotaRuleUnitKind.SwitchTopic, TasmotaApi.SwitchTopicOff, Inputs.SwitchTopicRules(relayCount));
         return units;
     }
 
@@ -92,7 +88,20 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
         }
 
         List<OwnRule> rules = [.. units.SelectMany(u => u.Rules).Distinct().OrderBy(r => r.Relay).ThenBy(r => r.Kind)];
-        return new OwnRules(rules, units.Select(u => u.Rules));
+        var sources = units.SelectMany(u => u.Sources)
+            .OrderBy(s => s.Rule.Relay).ThenBy(s => s.Rule.Kind).ThenBy(s => s.Source.ThroughMqtt).ThenBy(s => s.Source.Kind).ThenBy(s => s.Source.Number)
+            .Select(s => KeyValuePair.Create(s.Rule, s.Source));
+        return new OwnRules(rules, units.Select(u => u.Rules), sources: sources);
+    }
+
+    // One unit for every button or every switch, or for the button or switch topic, with each rule's sources; none when
+    // it makes no rule.
+    private static void AddInputUnit(List<TasmotaRuleUnit> units, TasmotaRuleUnitKind kind, string command, IReadOnlyList<(OwnRule Rule, OwnRuleSource Source)> rules)
+    {
+        if (rules.Count > 0)
+        {
+            units.Add(new TasmotaRuleUnit(kind, 0, command, [.. rules.Select(r => r.Rule).Distinct()], rules));
+        }
     }
 
     /// <summary>
@@ -146,6 +155,12 @@ public enum TasmotaRuleUnitKind
 
     /// <summary>Every switch on its pins, detached together with <c>SetOption114 1</c>.</summary>
     Switches,
+
+    /// <summary>Its button topic, which reaches the device itself, cleared with <c>ButtonTopic 0</c>.</summary>
+    ButtonTopic,
+
+    /// <summary>Its switch topic, which reaches the device itself, cleared with <c>SwitchTopic 0</c>.</summary>
+    SwitchTopic,
 }
 
 /// <summary>
@@ -153,7 +168,15 @@ public enum TasmotaRuleUnitKind
 /// and the one command that turns it off and keeps the rest of it.
 /// </summary>
 /// <param name="Kind">What it is.</param>
-/// <param name="Number">Its number: the timer's, the rule set's or the pulse timer's; 0 for the interlock, the buttons and the switches.</param>
+/// <param name="Number">Its number: the timer's, the rule set's or the pulse timer's; 0 for the interlock, the buttons, the switches and the topics.</param>
 /// <param name="Command">The command that turns it off.</param>
 /// <param name="Rules">The rules it makes, in relay order.</param>
-public sealed record TasmotaRuleUnit(TasmotaRuleUnitKind Kind, int Number, string Command, IReadOnlyList<OwnRule> Rules);
+/// <param name="Sources">Where each of its rules comes from, for the buttons, the switches and their topics; none for the others.</param>
+public sealed record TasmotaRuleUnit(TasmotaRuleUnitKind Kind, int Number, string Command, IReadOnlyList<OwnRule> Rules, IReadOnlyList<(OwnRule Rule, OwnRuleSource Source)> Sources)
+{
+    /// <summary>A unit whose rules say nothing of where they come from.</summary>
+    public TasmotaRuleUnit(TasmotaRuleUnitKind kind, int number, string command, IReadOnlyList<OwnRule> rules)
+        : this(kind, number, command, rules, [])
+    {
+    }
+}

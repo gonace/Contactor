@@ -355,6 +355,35 @@ public sealed class TasmotaJsonTests
         Assert.False(TasmotaApi.CanAskInterlock(new TasmotaPowers(1, 0, Indexed: false)));
     }
 
+    // CmndStatus (Status without a value), CmndFullTopic, CmndGroupTopic (ResponseCmndAll), CmndButtonTopic and
+    // CmndSwitchTopic (ResponseCmndChar), as Tasmota v16.0.0 writes them. Status is cut to its start here; the
+    // simulator's whole answer is read in its own test.
+    [Fact]
+    public void Should_ReadTheTopics_AsTheFirmwareAnswers()
+    {
+        Assert.Equal(
+            ("tasmota_5A1B2C", "0", ""),
+            TasmotaJson.ReadStatusTopics("{\"Status\":{\"Module\":0,\"DeviceName\":\"Tasmota\",\"FriendlyName\":[\"Tasmota\"],\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":\"0\",\"Power\":\"0\",\"SwitchTopic\":\"\",\"SwitchMode\":[0,0,0,0,0,0,0,0]}}"u8));
+        Assert.Equal("%prefix%/%topic%/", TasmotaJson.ReadText("{\"FullTopic\":\"%prefix%/%topic%/\"}"u8, TasmotaApi.FullTopicCommand));
+        Assert.Equal(["tasmotas", "", "", ""], TasmotaJson.ReadGroupTopics("{\"GroupTopic1\":\"tasmotas\",\"GroupTopic2\":\"\",\"GroupTopic3\":\"\",\"GroupTopic4\":\"\"}"u8));
+        Assert.Equal("", TasmotaJson.ReadText("{\"ButtonTopic\":\"\"}"u8, TasmotaApi.ButtonTopicKey));
+        Assert.Equal("", TasmotaJson.ReadText("{\"SwitchTopic\":\"\"}"u8, TasmotaApi.SwitchTopicKey));
+        Assert.Equal(true, TasmotaJson.ReadOption("{\"SetOption3\":\"ON\"}"u8, TasmotaApi.MqttOption));
+
+        // Docs, ButtonTopic and SwitchTopic: "0 = disable use of MQTT button topic"; the reads take no value.
+        Assert.Equal(["ButtonTopic 0", "SwitchTopic 0", "FullTopic", "GroupTopic", "SetOption3"], [TasmotaApi.ButtonTopicOff, TasmotaApi.SwitchTopicOff, TasmotaApi.FullTopicCommand, TasmotaApi.GroupTopicCommand, TasmotaApi.SetOption(TasmotaApi.MqttOption)]);
+
+        // A command the device didn't carry out names none of them; one that names them in another way can't be read.
+        Assert.Null(TasmotaJson.ReadStatusTopics("{\"Command\":\"Error\",\"Input\":\"STATUS\"}"u8));
+        Assert.Null(TasmotaJson.ReadText("{\"Command\":\"Unknown\",\"Input\":\"FULLTOPIC\"}"u8, TasmotaApi.FullTopicCommand));
+        Assert.Null(TasmotaJson.ReadGroupTopics("{\"Command\":\"Error\",\"Input\":\"GROUPTOPIC\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadStatusTopics("{\"Status\":{\"Topic\":\"t\",\"ButtonTopic\":0,\"SwitchTopic\":\"0\"}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadStatusTopics("{\"Status\":{\"Topic\":\"t\",\"ButtonTopic\":\"0\"}}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadText("{\"FullTopic\":[]}"u8, TasmotaApi.FullTopicCommand));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadGroupTopics("{\"GroupTopic1\":\"tasmotas\",\"GroupTopic2\":2}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadText("[]"u8, TasmotaApi.FullTopicCommand));
+    }
+
     [Fact]
     public void Should_ReadWhatTheDeviceSaid_WhenItRefused()
     {

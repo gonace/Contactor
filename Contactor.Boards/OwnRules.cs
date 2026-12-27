@@ -7,7 +7,8 @@ namespace Contactor.Boards;
 /// what lies behind them on the board (<see cref="Units"/>), so the app can tell which rules a turn-off takes with it
 /// (<see cref="GoesWith(IEnumerable{OwnRule})"/>), which of them the app can't turn off (<see cref="CantTurnOff"/>), and
 /// the relays whose rules the board couldn't read (<see cref="Unknown"/>). Immutable; two are equal when they hold the
-/// same rules in the same order, the same units, the same rules the app can't turn off and the same unknown relays.
+/// same rules in the same order, the same units, the same rules the app can't turn off, the same unknown relays and the
+/// same sources.
 /// </summary>
 public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
 {
@@ -18,6 +19,9 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
 
     // The rules the app can't turn off, each once, in the order of _rules.
     private readonly OwnRule[] _cantTurnOff;
+
+    // Where each rule comes from, each source once per rule, in the order given; a rule without one isn't in it.
+    private readonly Dictionary<OwnRule, OwnRuleSource[]> _sources = [];
 
     /// <summary>The board's rules, each on its own: a turn-off takes no other rule with it.</summary>
     public OwnRules(IEnumerable<OwnRule> rules)
@@ -33,9 +37,15 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
     /// be one of <paramref name="rules"/>; an empty unit is left out, and a unit given twice counts once.
     /// <paramref name="cantTurnOff"/> are the rules the app can't turn off (<see cref="CantTurnOff"/>), each one of
     /// <paramref name="rules"/>; none by default. <paramref name="unknown"/> are the relays whose rules the board couldn't
-    /// read (<see cref="Unknown"/>); none by default.
+    /// read (<see cref="Unknown"/>); none by default. <paramref name="sources"/> say where rules come from
+    /// (<see cref="SourcesOf"/>), each rule one of <paramref name="rules"/>; none by default.
     /// </summary>
-    public OwnRules(IEnumerable<OwnRule> rules, IEnumerable<IReadOnlyCollection<OwnRule>>? units, IEnumerable<OwnRule>? cantTurnOff = null, ChannelMask unknown = default)
+    public OwnRules(
+        IEnumerable<OwnRule> rules,
+        IEnumerable<IReadOnlyCollection<OwnRule>>? units,
+        IEnumerable<OwnRule>? cantTurnOff = null,
+        ChannelMask unknown = default,
+        IEnumerable<KeyValuePair<OwnRule, OwnRuleSource>>? sources = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         _rules = [.. rules];
@@ -72,6 +82,20 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
         }
 
         _cantTurnOff = [.. _rules.Distinct().Where(fixedRules.Contains)];
+        foreach (var (rule, source) in sources ?? [])
+        {
+            if (rule is null || source is null || !_rules.Contains(rule))
+            {
+                throw new ArgumentException("A source belongs to one of the board's rules.", nameof(sources));
+            }
+
+            var known = _sources.GetValueOrDefault(rule) ?? [];
+            if (!known.Contains(source))
+            {
+                _sources[rule] = [.. known, source];
+            }
+        }
+
         Relays = ChannelMask.Of(_rules.Select(r => r.Relay));
         Unavailable = ChannelMask.Of(_rules.Where(r => r.Kind == OwnRuleKind.InputLinkage).Select(r => r.Relay));
         Unknown = unknown;
@@ -120,6 +144,15 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
     /// page, which ends by itself. None by default. A screen offers no "Turn off" for them.
     /// </summary>
     public IReadOnlyList<OwnRule> CantTurnOff => _cantTurnOff;
+
+    /// <summary>
+    /// Where <paramref name="rule"/> comes from on the board, e.g. "Button 1" and "Button 2, through MQTT": each once, in
+    /// the order the board gave them. None for a rule the board doesn't say it for, or one it doesn't have.
+    /// </summary>
+    public IReadOnlyList<OwnRuleSource> SourcesOf(OwnRule rule)
+    {
+        return rule is not null && _sources.TryGetValue(rule, out var found) ? found : [];
+    }
 
     /// <summary>Whether a turn-off can remove <paramref name="rule"/>: false for one of <see cref="CantTurnOff"/>.</summary>
     public bool CanTurnOff(OwnRule rule)
@@ -173,7 +206,9 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
             && _units.Length == other._units.Length
             && _units.All(u => Array.Exists(other._units, o => o.AsSpan().SequenceEqual(u)))
             && _cantTurnOff.AsSpan().SequenceEqual(other._cantTurnOff)
-            && Unknown == other.Unknown;
+            && Unknown == other.Unknown
+            && _sources.Count == other._sources.Count
+            && _sources.All(s => other._sources.TryGetValue(s.Key, out var o) && o.AsSpan().SequenceEqual(s.Value));
     }
 
     public override bool Equals(object? obj)
@@ -192,6 +227,7 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
         hash.Add(_units.Length);
         hash.Add(_cantTurnOff.Length);
         hash.Add(Unknown);
+        hash.Add(_sources.Count);
         return hash.ToHashCode();
     }
 
@@ -202,10 +238,16 @@ public sealed class OwnRules : IReadOnlyList<OwnRule>, IEquatable<OwnRules>
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.Kind} {r.Relay}");
         }
 
+        static string Source(OwnRuleSource s)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{s.Kind} {s.Number}{(s.ThroughMqtt ? " MQTT" : "")}");
+        }
+
         var units = _units.Select(u => $"; ({string.Join(", ", u.Select(Name))})");
         var fixedRules = _cantTurnOff.Length == 0 ? "" : $"; can't turn off: {string.Join(", ", _cantTurnOff.Select(Name))}";
         var unknown = Unknown.IsEmpty ? "" : $"; unknown: {Unknown}";
-        return $"[{string.Join(", ", _rules.Select(Name))}{string.Concat(units)}{fixedRules}{unknown}]";
+        var sources = _sources.Count == 0 ? "" : $"; from: {string.Join(", ", _rules.Distinct().Where(_sources.ContainsKey).Select(r => $"{Name(r)} ({string.Join(", ", _sources[r].Select(Source))})"))}";
+        return $"[{string.Join(", ", _rules.Select(Name))}{string.Concat(units)}{fixedRules}{unknown}{sources}]";
     }
 
     public static bool operator ==(OwnRules? left, OwnRules? right)

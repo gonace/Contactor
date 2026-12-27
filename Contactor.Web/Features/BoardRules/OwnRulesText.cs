@@ -160,6 +160,23 @@ public sealed class OwnRulesText
     }
 
     /// <summary>
+    /// Where a rule comes from on the board (<see cref="OwnRules.SourcesOf"/>), the muted line under it: "Button 1",
+    /// "Switch 1, through MQTT", several joined with " · ": "Button 1 · Button 2, through MQTT". Null for none.
+    /// </summary>
+    public string? Sources(IReadOnlyCollection<OwnRuleSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Count == 0)
+        {
+            return null;
+        }
+
+        return string.Join(" · ", sources.Select(s => _texts[
+            $"OwnRules.Source.{s.Kind}{(s.ThroughMqtt ? "Mqtt" : "")}",
+            s.Number.ToString(CultureInfo.CurrentCulture)].Value));
+    }
+
+    /// <summary>
     /// What an unavailable relay's card says (<see cref="BoardState.Unavailable"/>): "The board controls this relay
     /// itself: it follows input 3. Reset it to control it from here." Relay n follows input n.
     /// </summary>

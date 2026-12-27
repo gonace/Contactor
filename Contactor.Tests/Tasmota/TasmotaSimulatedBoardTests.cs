@@ -441,6 +441,49 @@ public sealed class TasmotaSimulatedBoardTests
     }
 
     [Fact]
+    public async Task Should_KeepTheTopics_AsCmndButtonTopicSwitchTopicFullTopicAndGroupTopicDo()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.TwoRelays);
+        device.SetButton(1, onPin: true);
+        device.SetSwitch(2, onPin: true);
+        device.SetSwitchMode(2, 1);
+        device.SetButtonsDetached(true);
+        device.SetSwitchesDetached(true);
+        device.Start();
+
+        // As my_user_config.h has them: MQTT on, FullTopic "%prefix%/%topic%/", GroupTopic1 "tasmotas", ButtonTopic and
+        // SwitchTopic "0"; GroupTopic without an index answers all four (ResponseCmndAll).
+        Assert.Equal("{\"SetOption3\":\"ON\"}", Body(await GetAsync(device.Port, "/cm?cmnd=SetOption3")));
+        Assert.Equal("{\"FullTopic\":\"%prefix%/%topic%/\"}", Body(await GetAsync(device.Port, "/cm?cmnd=FullTopic")));
+        Assert.Equal("{\"GroupTopic1\":\"tasmotas\",\"GroupTopic2\":\"\",\"GroupTopic3\":\"\",\"GroupTopic4\":\"\"}", Body(await GetAsync(device.Port, "/cm?cmnd=GroupTopic")));
+        Assert.Equal("{\"ButtonTopic\":\"0\"}", Body(await GetAsync(device.Port, "/cm?cmnd=ButtonTopic")));
+        Assert.Contains("\"Topic\":\"tasmota_5A1B2C\",\"ButtonTopic\":\"0\",", Body(await GetAsync(device.Port, "/cm?cmnd=Status")), StringComparison.Ordinal);
+        Assert.Empty(device.RunnableRules);
+
+        // ButtonTopic 1 copies the running topic (SC_USER): a detached button's press then comes back through the broker
+        // and turns its relay on. ButtonTopic 0 clears it (SC_CLEAR): "".
+        Assert.Equal("{\"ButtonTopic\":\"tasmota_5A1B2C\"}", Body(await GetAsync(device.Port, "/cm?cmnd=ButtonTopic%201")));
+        Assert.Equal(["Button 1, through MQTT: a press turns relay 1 on"], device.RunnableRules.Select(r => r.Name));
+        await device.RunRuleAsync("mqtt-button-1");
+        await device.RunRuleAsync("mqtt-button-1");
+        Assert.Equal(ChannelMask.Of(1), device.State.Relays);
+        Assert.Equal("{\"ButtonTopic\":\"\"}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.ButtonTopicOff, ""))));
+        Assert.Empty(device.RunnableRules);
+
+        // A switch topic a group topic names: the detached switch follows into its relay by its SwitchMode.
+        Assert.Equal("{\"SwitchTopic\":\"tasmotas\"}", Body(await GetAsync(device.Port, "/cm?cmnd=SwitchTopic%20tasmotas")));
+        await device.RunRuleAsync("mqtt-switch-2");
+        Assert.Equal(ChannelMask.Of([1, 2]), device.State.Relays);
+        Assert.Equal("{\"SwitchTopic\":\"\"}", Body(await GetAsync(device.Port, TasmotaApi.Target(TasmotaApi.SwitchTopicOff, ""))));
+
+        // MQTT off: no topic reaches the device.
+        device.SetSwitchTopic(TasmotaSimulator.Topic);
+        Assert.NotEmpty(device.RunnableRules);
+        Assert.Equal("{\"SetOption3\":\"OFF\"}", Body(await GetAsync(device.Port, "/cm?cmnd=SetOption3%200")));
+        Assert.Empty(device.RunnableRules);
+    }
+
+    [Fact]
     public async Task Should_SurviveMalformedRequests_AndAnswerAfterwards()
     {
         await using var device = new TasmotaSimulator(TasmotaModels.OneRelay);

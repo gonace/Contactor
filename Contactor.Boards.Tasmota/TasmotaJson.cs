@@ -408,6 +408,81 @@ public static class TasmotaJson
     }
 
     /// <summary>
+    /// The topics in a <c>Status</c> answer (<c>CmndStatus</c> without a value):
+    /// <c>{"Status":{…,"Topic":"tasmota_5A1B2C","ButtonTopic":"0",…,"SwitchTopic":"0",…}}</c>, each a string, possibly
+    /// empty. Null when the answer has no <c>Status</c> object, e.g. <c>{"Command":"Error",…}</c>. Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, or a <c>Status</c> without the three
+    /// as strings.
+    /// </summary>
+    public static (string Topic, string ButtonTopic, string SwitchTopic)? ReadStatusTopics(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        if (Single(document.RootElement, TasmotaApi.StatusKey) is not { ValueKind: JsonValueKind.Object } status)
+        {
+            return null;
+        }
+
+        return (Text(status, TasmotaApi.TopicKey), Text(status, TasmotaApi.ButtonTopicKey), Text(status, TasmotaApi.SwitchTopicKey));
+
+        static string Text(JsonElement status, string key)
+        {
+            return Single(status, key) is { ValueKind: JsonValueKind.String } value
+                ? value.GetString() ?? ""
+                : throw new TasmotaProtocolException($"The device's Status has no {key} the app can read.");
+        }
+    }
+
+    /// <summary>
+    /// The text an answer names under <paramref name="key"/> at the top level, e.g. <c>{"FullTopic":"%prefix%/%topic%/"}</c>
+    /// or <c>{"ButtonTopic":""}</c> (<c>ResponseCmndChar</c>). Null when the answer doesn't name it, e.g.
+    /// <c>{"Command":"Error",…}</c>. Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object,
+    /// or a value that isn't a string.
+    /// </summary>
+    public static string? ReadText(ReadOnlySpan<byte> body, string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        using var document = Parse(body);
+        return Single(document.RootElement, key) switch
+        {
+            null => null,
+            { ValueKind: JsonValueKind.String } value => value.GetString() ?? "",
+            _ => throw new TasmotaProtocolException($"The device names its {key} in a way the app can't read."),
+        };
+    }
+
+    /// <summary>
+    /// The group topics in the answer to <c>GroupTopic</c>,
+    /// <c>{"GroupTopic1":"tasmotas","GroupTopic2":"","GroupTopic3":"","GroupTopic4":""}</c> (<c>ResponseCmndAll</c>):
+    /// <c>GroupTopic1</c> to <c>GroupTopic4</c>, one left out being <c>""</c>. Null when the answer has no
+    /// <c>GroupTopic1</c>, e.g. <c>{"Command":"Error",…}</c>. Throws <see cref="TasmotaProtocolException"/> for an answer
+    /// that isn't a JSON object, or a value that isn't a string.
+    /// </summary>
+    public static IReadOnlyList<string>? ReadGroupTopics(ReadOnlySpan<byte> body)
+    {
+        using var document = Parse(body);
+        List<string> topics = [];
+        for (var number = 1; number <= TasmotaApi.MaxGroupTopics; number++)
+        {
+            var key = string.Create(CultureInfo.InvariantCulture, $"{TasmotaApi.GroupTopicCommand}{number}");
+            switch (Single(document.RootElement, key))
+            {
+                case null when number == 1:
+                    return null;
+                case null:
+                    topics.Add("");
+                    break;
+                case { ValueKind: JsonValueKind.String } value:
+                    topics.Add(value.GetString() ?? "");
+                    break;
+                default:
+                    throw new TasmotaProtocolException($"The device names its {key} in a way the app can't read.");
+            }
+        }
+
+        return topics;
+    }
+
+    /// <summary>
     /// The device's name in a <c>Status</c> answer (<c>CmndStatus</c> without a value):
     /// <c>{"Status":{"Module":1,"DeviceName":"Tasmota",…}}</c>, its <c>DeviceName</c> as a string, possibly empty. Throws
     /// <see cref="TasmotaProtocolException"/> for an answer that isn't a <c>Status</c> answer: no <c>Status</c> object, or

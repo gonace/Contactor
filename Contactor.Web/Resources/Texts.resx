@@ -2367,6 +2367,18 @@
     <value>Running on the board right now</value>
     <comment>Heads the relays with a pulse or a timer started on the board's own page, which the app can't turn off.</comment>
   </data>
+  <data name="OwnRules.Source.Button" xml:space="preserve">
+    <value>Button {0}</value>
+  </data>
+  <data name="OwnRules.Source.ButtonMqtt" xml:space="preserve">
+    <value>Button {0}, through MQTT</value>
+  </data>
+  <data name="OwnRules.Source.Switch" xml:space="preserve">
+    <value>Switch {0}</value>
+  </data>
+  <data name="OwnRules.Source.SwitchMqtt" xml:space="preserve">
+    <value>Switch {0}, through MQTT</value>
+  </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>It can turn a relay on and off without Contactor.</value>
     <comment>Under the own rules step's heading, for one rule.</comment>

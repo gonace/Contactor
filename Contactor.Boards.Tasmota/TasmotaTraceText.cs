@@ -48,7 +48,9 @@ public static class TasmotaTraceText
     /// every relay to off after a power cut", "Ask for the timers", "Turn off timer 3", "Ask for rule set 1", "Turn off
     /// rule set 1", "Ask for the interlock", "Turn off the interlock", "Ask for the pulse timers", "Turn off pulse timer
     /// 2", "Ask which pins are buttons and switches", "Ask whether the buttons are detached", "Detach every button", "Ask
-    /// whether the switches are detached", "Detach every switch", "Ask for the switch modes"; "Send …" for any other.
+    /// whether the switches are detached", "Detach every switch", "Ask for the switch modes", "Ask for the device's
+    /// topics", "Ask whether MQTT is on", "Ask for the full topic", "Ask for the group topics", "Clear the button
+    /// topic", "Clear the switch topic"; "Send …" for any other.
     /// </summary>
     public static string Request(string command)
     {
@@ -131,6 +133,16 @@ public static class TasmotaTraceText
                 return "Detach every switch";
             case TasmotaApi.SwitchModesCommand:
                 return "Ask for the switch modes";
+            case TasmotaApi.StatusCommand:
+                return "Ask for the device's topics";
+            case TasmotaApi.FullTopicCommand:
+                return "Ask for the full topic";
+            case TasmotaApi.GroupTopicCommand:
+                return "Ask for the group topics";
+            case TasmotaApi.ButtonTopicOff:
+                return "Clear the button topic";
+            case TasmotaApi.SwitchTopicOff:
+                return "Clear the switch topic";
             default:
                 break;
         }
@@ -143,6 +155,11 @@ public static class TasmotaTraceText
         if (command == TasmotaApi.SetOption(TasmotaApi.SwitchesDetachedOption))
         {
             return "Ask whether the switches are detached";
+        }
+
+        if (command == TasmotaApi.SetOption(TasmotaApi.MqttOption))
+        {
+            return "Ask whether MQTT is on";
         }
 
         if (name.StartsWith("Power", StringComparison.OrdinalIgnoreCase)
@@ -343,6 +360,38 @@ public static class TasmotaTraceText
 
     /// <summary>"Switches detached": the device took <c>SetOption114 1</c>.</summary>
     public const string SwitchesOff = "Switches detached";
+
+    /// <summary>"Button topic cleared": the device took <c>ButtonTopic 0</c>.</summary>
+    public const string ButtonTopicOff = "Button topic cleared";
+
+    /// <summary>"Switch topic cleared": the device took <c>SwitchTopic 0</c>.</summary>
+    public const string SwitchTopicOff = "Switch topic cleared";
+
+    /// <summary>
+    /// The topics as read: "Topics: button topic tasmota_5A1B2C reaches the device, no switch topic", "Topics: button
+    /// topic livingroom doesn't reach the device", "Topics: button topic tasmota_5A1B2C, MQTT off", "Topics: none set".
+    /// A topic isn't a secret; it shows printable and cut short, as an answer does.
+    /// </summary>
+    public static string TopicsRead(TasmotaTopics topics)
+    {
+        ArgumentNullException.ThrowIfNull(topics);
+        List<string> parts = [];
+        foreach (var (name, topic) in new[] { ("button topic", topics.ButtonTopic), ("switch topic", topics.SwitchTopic) })
+        {
+            if (TasmotaTopics.IsSet(topic))
+            {
+                var reach = topics.Mqtt != true ? "" : topics.Reaches(topic) ? " reaches the device" : " doesn't reach the device";
+                parts.Add($"{name} {Shown(topic)}{reach}");
+            }
+        }
+
+        if (parts.Count == 0)
+        {
+            return "Topics: none set";
+        }
+
+        return "Topics: " + string.Join(", ", parts) + (topics.Mqtt == false ? ", MQTT off" : "");
+    }
 
     // A PulseTime setting as time: 1 to 111 in tenths of a second, from 112 in seconds less 100 (docs, PulseTime).
     private static string Seconds(int time)

@@ -184,6 +184,15 @@ public sealed partial class OwnRulesHandler
         return _registry.Find(boardId)?.State.OwnRules?.CantTurnOff.Contains(rule) == true;
     }
 
+    /// <summary>
+    /// Where <paramref name="rule"/> comes from on the board (<see cref="OwnRules.SourcesOf"/>), e.g. a Tasmota device's
+    /// "Button 1": a screen says it under the rule. None while the board's rules aren't known, or it doesn't say.
+    /// </summary>
+    public IReadOnlyList<OwnRuleSource> Sources(int boardId, OwnRule rule)
+    {
+        return _registry.Find(boardId)?.State.OwnRules?.SourcesOf(rule) ?? [];
+    }
+
     /// <summary>The rules of <paramref name="rules"/> the app can turn off now (<see cref="CanTurnOff(int, OwnRule)"/>), in the order given.</summary>
     public IReadOnlyList<OwnRule> TurnsOff(int boardId, IEnumerable<OwnRule> rules)
     {
