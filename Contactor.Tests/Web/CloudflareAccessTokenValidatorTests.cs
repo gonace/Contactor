@@ -34,7 +34,6 @@ public sealed class CloudflareAccessTokenValidatorTests : IDisposable
             NullLogger<CloudflareSettings>.Instance);
         var keys = new CloudflareAccessKeys(
             _services.GetRequiredService<IHttpClientFactory>(),
-            _settings,
             _time,
             NullLogger<CloudflareAccessKeys>.Instance);
         _validator = new CloudflareAccessTokenValidator(keys, _settings, _time, NullLogger<CloudflareAccessTokenValidator>.Instance);
@@ -335,12 +334,12 @@ public sealed class CloudflareAccessTokenValidatorTests : IDisposable
         Assert.Equal(1, held.RequestCount);
     }
 
-    private CloudflareAccessKeys Keys(HttpMessageHandler handler, TimeProvider time, out ServiceProvider provider)
+    private static CloudflareAccessKeys Keys(HttpMessageHandler handler, TimeProvider time, out ServiceProvider provider)
     {
         var services = new ServiceCollection();
         services.AddHttpClient(CloudflareAccessKeys.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
         provider = services.BuildServiceProvider();
-        return new CloudflareAccessKeys(provider.GetRequiredService<IHttpClientFactory>(), _settings, time, NullLogger<CloudflareAccessKeys>.Instance);
+        return new CloudflareAccessKeys(provider.GetRequiredService<IHttpClientFactory>(), time, NullLogger<CloudflareAccessKeys>.Instance);
     }
 
     // Cloudflare's certs endpoint, answering only once the test lets it; with StallBody, its answer never ends.
@@ -440,7 +439,7 @@ public sealed class CloudflareAccessTokenValidatorTests : IDisposable
         services.AddHttpClient(CloudflareAccessKeys.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
         await using var provider = services.BuildServiceProvider();
         using var clock = new HoldingClock(AccessTokens.Now);
-        using var keys = new CloudflareAccessKeys(provider.GetRequiredService<IHttpClientFactory>(), _settings, clock, NullLogger<CloudflareAccessKeys>.Instance);
+        using var keys = new CloudflareAccessKeys(provider.GetRequiredService<IHttpClientFactory>(), clock, NullLogger<CloudflareAccessKeys>.Instance);
         var a = new CloudflareAccessSettings(TeamA, AccessTokens.Audience);
         await keys.GetAsync(a, refresh: false, Cancel);
 

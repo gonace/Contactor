@@ -92,7 +92,7 @@ public sealed class EventText
             return OwnRuleFound(entry, relayName, boardName);
         }
 
-        var byInput = EventActors.TryInput(entry.Actor, out var inputId);
+        var byInput = EventActors.TryInput(entry.Actor, out _);
         var who = isPerson ? personName ?? entry.Actor
             : byInput ? personName ?? _texts["Events.RemovedInput"]
             : IsAboutBoard(entry) ? boardName ?? _texts["Events.Who.Board"]

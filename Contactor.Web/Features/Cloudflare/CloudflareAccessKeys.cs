@@ -25,7 +25,6 @@ public sealed partial class CloudflareAccessKeys : IDisposable
     private const int MaxResponseBytes = 64 * 1024;
 
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly CloudflareSettings _settings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CloudflareAccessKeys> _logger;
     private readonly SemaphoreSlim _fetchGate = new(1, 1);
@@ -36,12 +35,10 @@ public sealed partial class CloudflareAccessKeys : IDisposable
 
     public CloudflareAccessKeys(
         IHttpClientFactory httpClientFactory,
-        CloudflareSettings settings,
         TimeProvider timeProvider,
         ILogger<CloudflareAccessKeys> logger)
     {
         _httpClientFactory = httpClientFactory;
-        _settings = settings;
         _timeProvider = timeProvider;
         _logger = logger;
     }

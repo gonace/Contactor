@@ -86,7 +86,6 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
     private int _challengeCount;
     private int _staleCount;
     private int _throttledCount;
-    private int _requestCount;
 
     /// <summary>A device with this entry's switches and no password.</summary>
     public ShellySimulator(BoardModel model)
@@ -281,9 +280,6 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
 
     /// <summary>429 answers sent.</summary>
     public int ThrottledCount => Volatile.Read(ref _throttledCount);
-
-    /// <summary>Requests answered since start.</summary>
-    public int RequestCount => Volatile.Read(ref _requestCount);
 
     /// <summary>
     /// The methods of the requests received, as they arrived, each with " (signed)" when it had an
@@ -925,7 +921,6 @@ public sealed class ShellySimulator : ISimulatedBoard, ISimulatedBoardRejectConn
             }
 
             var response = Handle(request);
-            Interlocked.Increment(ref _requestCount);
             if (response is null)
             {
                 // Never answered (SilentConfigRelays, SilentScheduleUpdates, SilentListMethods): held until the simulator stops.

@@ -11,8 +11,6 @@ namespace Contactor.Tests.Web;
 /// </summary>
 public sealed class Vm201OwnTimersAppTests
 {
-    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
-
     // Every service of the app runs against a VM201 with its own timers on for relays 3 and 5, on the app's clock: the
     // first connection, keep-alives for 10 minutes and a reconnect leave the timers as they are, and nothing asks the
     // board to change them. The setting an installation from before issue #497 may still have (Vm201__DisableBoardTimers

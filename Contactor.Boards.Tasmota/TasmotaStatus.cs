@@ -49,8 +49,6 @@ public sealed record TasmotaStatus(byte Relays, PowerOnStates? PowerOn = null, O
 /// </param>
 public sealed record TasmotaState(bool IsConnected, TasmotaStatus? Status, DateTimeOffset? LastContactUtc, ConnectionProblem? Problem = null)
 {
-    public static TasmotaState Initial { get; } = new(false, null, null);
-
     public byte Relays => Status?.Relays ?? 0;
 
     /// <summary>Every relay's state after a power cut as last read, kept while disconnected; null before it was read.</summary>

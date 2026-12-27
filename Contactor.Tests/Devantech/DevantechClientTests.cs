@@ -15,8 +15,6 @@ namespace Contactor.Tests.Devantech;
 /// </summary>
 public sealed class DevantechClientTests
 {
-    private const string Apple = "79 61 70 70 6C 65";
-
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     [Fact]

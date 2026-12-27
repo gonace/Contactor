@@ -44,9 +44,6 @@ public sealed class GroupSequencer : BackgroundService, IBoardWatcher
         _boards = new BoardParts<BoardSequencer>(loggerFactory.CreateLogger<GroupSequencer>());
     }
 
-    /// <summary>Every board's sequencer.</summary>
-    public IReadOnlyList<BoardSequencer> Boards => _boards.All;
-
     /// <summary>How many boards' loops run now (see <see cref="BoardParts{T}.RunningLoops"/>).</summary>
     public int RunningLoops => _boards.RunningLoops;
 

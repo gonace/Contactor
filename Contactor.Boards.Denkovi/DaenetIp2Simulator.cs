@@ -53,7 +53,6 @@ public sealed class DaenetIp2Simulator : ISimulatedBoard, ISimulatedBoardNoAnswe
     // as routine.
     private readonly int[] _analog = new int[DaenetIp2Api.AnalogInputs];
     private readonly int?[] _lastAnalogSent = new int?[DaenetIp2Api.AnalogInputs];
-    private int _requestCount;
     private int _unansweredCount;
     private int _dropRequests;
     private bool _noAnalogAnswer;
@@ -168,9 +167,6 @@ public sealed class DaenetIp2Simulator : ISimulatedBoard, ISimulatedBoardNoAnswe
             }
         }
     }
-
-    /// <summary>Requests answered since start, error answers included.</summary>
-    public int RequestCount => Volatile.Read(ref _requestCount);
 
     /// <summary>Datagrams left without an answer: unreadable, a wrong community, dropped, or <see cref="NoAnswer"/>.</summary>
     public int UnansweredCount => Volatile.Read(ref _unansweredCount);
@@ -481,7 +477,6 @@ public sealed class DaenetIp2Simulator : ISimulatedBoard, ISimulatedBoardNoAnswe
             {
                 if (Handle(buffer.AsSpan(0, received.ReceivedBytes), received.RemoteEndPoint) is { } answer)
                 {
-                    Interlocked.Increment(ref _requestCount);
                     if (AnswerDelay > TimeSpan.Zero)
                     {
                         // Off the loop, so one slow answer doesn't hold up the datagrams after it.

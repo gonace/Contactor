@@ -440,9 +440,6 @@ public sealed class RelayChanges
 /// <summary>A relay in a group was to be switched on its own; only its group may do that.</summary>
 public sealed class RelayInGroupException : InvalidOperationException
 {
-    /// <summary>What a page shows.</summary>
-    public const string Text = "This relay is in a group and is switched from the group.";
-
     public RelayInGroupException()
         : base("The relay is in a group; turn it on and off through the group.")
     {

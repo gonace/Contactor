@@ -69,12 +69,6 @@ public sealed class ScheduleText
         };
     }
 
-    /// <summary>"Monday to Friday: the relay turns on at 06:30 and off at 08:00." ("… the next day." over midnight).</summary>
-    public string Summary(ScheduleDays days, TimeOnly on, TimeOnly off, bool group = false)
-    {
-        return Summary(days, ScheduleSide.At(on), ScheduleSide.At(off), group);
-    }
-
     /// <summary>
     /// "Every day: the relay turns on 30 min before sunset and off at 23:00.", with "the next day" when the off is,
     /// by the schedule's shape (<see cref="ScheduleSide.OffIsNextDay"/>).
@@ -94,12 +88,6 @@ public sealed class ScheduleText
             (false, false) => "Schedules.Summary.Relay",
         };
         return _texts[key, LongDays(days), Phrase(on), Phrase(off)];
-    }
-
-    /// <summary>"06:30 – 08:00" for a list row.</summary>
-    public string Times(TimeOnly on, TimeOnly off)
-    {
-        return Times(ScheduleSide.At(on), ScheduleSide.At(off));
     }
 
     /// <summary>"Sunset −30 min – 23:00" for a list row.</summary>

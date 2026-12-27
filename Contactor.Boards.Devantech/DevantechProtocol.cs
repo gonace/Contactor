@@ -5,11 +5,7 @@ namespace Contactor.Boards.Devantech;
 /// <summary>One command the app sends, with the length of its answer, which the board doesn't frame.</summary>
 /// <param name="Bytes">The command as sent, in one write.</param>
 /// <param name="AnswerLength">How many bytes the board answers.</param>
-public sealed record DevantechRequest(byte[] Bytes, int AnswerLength)
-{
-    /// <summary>The command byte.</summary>
-    public byte Command => Bytes[0];
-}
+public sealed record DevantechRequest(byte[] Bytes, int AnswerLength);
 
 /// <summary>
 /// The Devantech boards' binary commands as bytes: what the app and the simulator send and read. Outputs come low byte

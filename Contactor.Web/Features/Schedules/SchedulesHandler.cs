@@ -84,12 +84,6 @@ public sealed class SchedulesHandler
         return schedule is null ? null : ToModel(schedule);
     }
 
-    /// <summary>Checks a schedule before it is saved; null when it is fine, otherwise the message to show.</summary>
-    public string? Validate(ScheduleDays days, TimeOnly onTime, TimeOnly offTime)
-    {
-        return Validate(days, ScheduleSide.At(onTime), ScheduleSide.At(offTime));
-    }
-
     /// <summary>Checks a schedule whose sides may follow the sun; null when it is fine, otherwise the message to show.</summary>
     public string? Validate(ScheduleDays days, ScheduleSide on, ScheduleSide off)
     {
