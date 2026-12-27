@@ -213,6 +213,8 @@ A command (ON or OFF) switches the relays in the mask one at a time:
 
 `AdamBoard.PulseAsync` throws `NotSupportedException`: the modules have no pulse in the app.
 
+The client reports no `ConnectionProblem`: it can't tell why a module refuses a connection.
+
 `AdamBoard`, `AdamConnection` and `AdamTraffic` are the adapters for the app. `Features/Advantech` in `Contactor.Web`
 registers them (`AdamBoards`). `AdamTraceText` puts each frame in plain words. The polls and the answers that change
 nothing are routine.
@@ -271,6 +273,9 @@ The app doesn't read or change these settings. Set them in Advantech's utility o
 for every relay that the app switches, no FSV box checked unless the installation wants that relay on when the network
 is lost (with the WDT on, every unchecked relay then most likely goes off), and P2P and GCL off for those relays. The
 app polls every 2 s, so a host idle time longer than that never starts the WDT while the app runs.
+
+So the app can't tell whether a module has rules of its own that switch its relays: `AdamModels` states
+`OwnRulesAbility.CantTell` for its own rules.
 
 ## To check on a real board
 

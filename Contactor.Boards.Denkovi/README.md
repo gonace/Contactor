@@ -150,7 +150,8 @@ checks the simulator's answers to tables 10.21 and 10.27. The app's own frame to
 
 ### The app's client
 
-`SmartDenClient` keeps one TCP connection and sends one request at a time. Each request waits for its answer.
+`SmartDenClient` keeps one TCP connection and sends one request at a time. Each request waits for its answer. It
+reports no `ConnectionProblem`: it can't tell why a board refuses a connection.
 
 - Each request and each connection attempt has `SmartDenClient.RequestTimeout` (5 s) on `TimeProvider`.
 - The client reads the header first, and then only the length that the request expects: at most 260 bytes.
@@ -465,7 +466,8 @@ the model is `PasswordOnly`, with no user name. The read-only community is never
 
 ### The app's client
 
-`DaenetIp2Client` has one UDP socket and sends one request at a time. Each request waits for its answer.
+`DaenetIp2Client` has one UDP socket and sends one request at a time. Each request waits for its answer. It reports
+no `ConnectionProblem`: it can't tell why a board refuses a connection.
 
 - Each request has its own request id (from 1 up, then from 1 again after 2147483647).
 - It waits `DaenetIp2Client.RequestTimeout` (1 s) on `TimeProvider`. Without an answer it sends the same request once
