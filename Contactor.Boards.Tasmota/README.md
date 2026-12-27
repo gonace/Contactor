@@ -289,6 +289,9 @@ The client reads an answer as follows:
   says so.
 - 401 is a password needed (the app has none) or refused (the app has one). 404 is a device that has no `/cm`, so
   isn't Tasmota. Any other status, or an answer longer than 8,192 bytes, can't be read.
+- When the device refuses the connection, the client says why (a `ConnectionProblem`): `LoginNeeded` for a 401 when
+  the app has no password, `LoginRefused` for a 401 when it has one, and `WrongModel` for a 404 or for a device with
+  another number of relays (with that number and the model that has it).
 
 ### Password
 

@@ -196,7 +196,7 @@ as it is (§1.5: "The linked mode output is controlled only by input and does no
 The 8-relay board without (B) or (C), the 16CH and the 30CH have no relay modes, so the app knows they have no own rules
 (`OwnRulesAbility.None` in `WaveshareModels`). The (B) and (C) state `ReadsAndTurnsOff`.
 
-These modes are the board's own rules (issue #497, `docs/ARCHITECTURE.md`, "The board's own rules"). The app never
+The relay modes of the (B) and (C) are the board's own rules (issue #497, `docs/ARCHITECTURE.md`, "The board's own rules"). The app never
 changes them on its own:
 
 1. The client reads the 8 mode registers with one function 03 at the first reading on each new connection, and then
