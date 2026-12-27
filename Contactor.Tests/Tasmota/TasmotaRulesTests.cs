@@ -120,11 +120,16 @@ public sealed class TasmotaRulesTests
         // A topic that doesn't reach the device makes no rule: the buttons and switches stay detached.
         var elsewhere = detached with { Topics = reaches with { ButtonTopic = "livingroom", SwitchTopic = "0" } };
         Assert.Equal(OwnRules.Empty, new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], elsewhere).ToOwnRules(3, TasmotaApi.PowerOnSaved));
+
+        // A group topic with a % that the app can't expand doesn't make another device's topic count.
+        var grouped = detached with { Topics = reaches with { ButtonTopic = "kitchen_light", SwitchTopic = "0", GroupTopics = ["tasmotas", "grp_%06X", "", ""] } };
+        Assert.Equal(OwnRules.Empty, new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], grouped).ToOwnRules(3, TasmotaApi.PowerOnSaved));
     }
 
     // A topic reaches the device only while MQTT is on and the topic is set (SendKey), and then only when the device
     // listens on it (MqttConnected): its own topic, a group topic or its fallback topic while FullTopic holds %topic%,
-    // any topic while it doesn't. A topic or group topic the firmware expands counts, as the app can't expand it.
+    // any topic while it doesn't. A button or switch topic the firmware expands counts, as the app can't expand it; a
+    // group topic with a % doesn't make every topic count.
     [Theory]
     [InlineData("tasmota_5A1B2C", true, "%prefix%/%topic%/", "tasmotas", true)]
     [InlineData("tasmotas", true, "%prefix%/%topic%/", "tasmotas", true)]
@@ -132,7 +137,8 @@ public sealed class TasmotaRulesTests
     [InlineData("livingroom", true, "%prefix%/%topic%/", "tasmotas", false)]
     [InlineData("Tasmota_5A1B2C", true, "%prefix%/%topic%/", "tasmotas", false)]
     [InlineData("livingroom", true, "tasmota/%prefix%/", "tasmotas", true)]
-    [InlineData("livingroom", true, "%prefix%/%topic%/", "group_%06X", true)]
+    [InlineData("livingroom", true, "%prefix%/%topic%/", "group_%06X", false)]
+    [InlineData("group_%06X", true, "%prefix%/%topic%/", "group_%06X", true)]
     [InlineData("hall_%06X", true, "%prefix%/%topic%/", "", true)]
     [InlineData("tasmota_5A1B2C", false, "%prefix%/%topic%/", "tasmotas", false)]
     [InlineData("0", true, "tasmota/%prefix%/", "tasmotas", false)]
