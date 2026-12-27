@@ -115,6 +115,18 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     private string _buttonTopic = "0";
     private string _switchTopic = "0";
 
+    // Under _lock: the shutter driver (SetOption80, off by default, SHUTTER_SUPPORT), each shutter's start relay
+    // (Settings->shutter_startrelay, 0 for none) and each button's shutter (Settings->shutter_button: 0 for none, else
+    // the shutter's number) with its mi flag. Buttons 1 to 4 and shutters 1 to 4, as on an ESP8266 (MAX_SHUTTER_KEYS,
+    // MAX_SHUTTERS).
+    private bool _shuttersOn;
+    private readonly int[] _shutterRelays = new int[MaxShutters];
+    private readonly int[] _shutterOfButton = new int[MaxInputs];
+    private readonly bool[] _shutterButtonEveryShutter = new bool[MaxInputs];
+
+    /// <summary>The most shutters the simulated device has, as an ESP8266 (<c>MAX_SHUTTERS</c>).</summary>
+    public const int MaxShutters = 4;
+
     /// <summary>The device's running topic, <c>Status</c>'s <c>Topic</c>: <c>tasmota_%06X</c> with the MAC's last digits.</summary>
     public const string Topic = "tasmota_5A1B2C";
 
@@ -363,6 +375,40 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
         }
     }
 
+    /// <summary><c>SetOption80</c>: the shutter driver runs. Off by default.</summary>
+    public bool ShuttersOn
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _shuttersOn;
+            }
+        }
+    }
+
+    /// <summary>A shutter's start relay, 0 for none (<c>ShutterRelay&lt;x&gt;</c>).</summary>
+    public int ShutterRelay(int shutter)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(shutter, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(shutter, MaxShutters);
+        lock (_lock)
+        {
+            return _shutterRelays[shutter - 1];
+        }
+    }
+
+    /// <summary>The shutter a button belongs to, 0 for none.</summary>
+    public int ShutterOfButton(int button)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(button, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(button, MaxInputs);
+        lock (_lock)
+        {
+            return _shutterOfButton[button - 1];
+        }
+    }
+
     /// <summary><c>SetOption73</c>: every button detached from the relays. Off by default.</summary>
     public bool ButtonsDetached
     {
@@ -418,9 +464,17 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
                 List<SimulatedRule> pulses = [.. Enumerable.Range(1, count)
                     .Where(r => _pulseTimes[(r - 1) % MaxPulseTimers] > 0 && ((_relays & (1 << (r - 1))) != 0) != pulseOn)
                     .Select(r => new SimulatedRule(PulseRuleId(r), string.Create(CultureInfo.InvariantCulture, $"PulseTime {r}: relay {r} {(pulseOn ? "on" : "off")}"), [new SimulatedRuleSwitch(r, pulseOn)]))];
+                // A shutter's button moves its shutter (FUNC_BUTTON_PRESSED), detached or not: the press opens it, its
+                // start relay on. Its own relay it doesn't switch.
+                var shutterButtons = ShutterButtonsLocked();
+                pulses.AddRange(shutterButtons.Where(b => (_buttons & (1u << (b.Button - 1))) != 0).Select(b =>
+                {
+                    var relay = _shutterRelays[b.Shutter - 1];
+                    return new SimulatedRule(ShutterRuleId(b.Button), string.Create(CultureInfo.InvariantCulture, $"Button {b.Button}, shutter {b.Shutter}: a press opens it, relay {relay} on"), [new SimulatedRuleSwitch(relay, true)]);
+                }));
                 if (!_buttonsDetached)
                 {
-                    pulses.AddRange(Numbers(_buttons).Select(b =>
+                    pulses.AddRange(Numbers(_buttons).Where(b => !shutterButtons.Any(s => s.Button == b)).Select(b =>
                     {
                         var relay = TasmotaApi.InputRelay(b, count);
                         var on = (_relays & (1 << (relay - 1))) == 0;
@@ -677,6 +731,42 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     public void SetSwitchesDetached(bool detached)
     {
         ChangeSettings(() => _switchesDetached = detached);
+    }
+
+    /// <summary>Sets <c>SetOption80</c> "at the device": the shutter driver on or off.</summary>
+    public void SetShuttersOn(bool on)
+    {
+        ChangeSettings(() => _shuttersOn = on);
+    }
+
+    /// <summary>
+    /// Sets a shutter's start relay "at the device", as <c>ShutterRelay&lt;x&gt; &lt;relay&gt;</c> in its console: 0 for
+    /// none, otherwise a relay with another after it.
+    /// </summary>
+    public void SetShutterRelay(int shutter, int relay)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(shutter, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(shutter, MaxShutters);
+        ArgumentOutOfRangeException.ThrowIfNegative(relay);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(relay, _model.Capabilities.RelayCount);
+        ChangeSettings(() => _shutterRelays[shutter - 1] = relay);
+    }
+
+    /// <summary>
+    /// Makes a button one of a shutter's buttons "at the device", as <c>ShutterButton&lt;x&gt; &lt;button&gt; up</c> in
+    /// its console, or none (<paramref name="shutter"/> 0); <paramref name="everyShutter"/> sets its <c>mi</c> flag.
+    /// </summary>
+    public void SetShutterButton(int button, int shutter, bool everyShutter = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(button, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(button, MaxInputs);
+        ArgumentOutOfRangeException.ThrowIfNegative(shutter);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(shutter, MaxShutters);
+        ChangeSettings(() =>
+        {
+            _shutterOfButton[button - 1] = shutter;
+            _shutterButtonEveryShutter[button - 1] = shutter > 0 && everyShutter;
+        });
     }
 
     /// <summary>Sets <c>SetOption3</c> "at the device": MQTT on or off (a real device restarts; the simulator doesn't).</summary>
@@ -1139,6 +1229,13 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
             case "FULLTOPIC" or "GROUPTOPIC":
                 // Setting them, and a group topic by its index, aren't simulated.
                 return (CommandAnswer("Error", input), "Command error", true);
+            case "SHUTTERRELAY" when ShuttersOn && !hasIndex && data.Length == 0:
+                return ShutterRelayAnswer();
+            case "SHUTTERBUTTON" when ShuttersOn && hasIndex && index >= 1 && index <= MaxShutters && data.Length == 0:
+                return ShutterButtonAnswer(index);
+            case "SHUTTERRELAY" or "SHUTTERBUTTON" when ShuttersOn:
+                // Setting them, and a shutter the device doesn't have, aren't simulated.
+                return (CommandAnswer("Error", input), "Command error", true);
             case "SWITCHMODE" when index >= 0 && index <= MaxSwitches:
                 return SwitchModeAnswer(index, payload);
             case "SWITCHMODE":
@@ -1413,6 +1510,57 @@ public sealed class TasmotaSimulator : ISimulatedBoard, ISimulatedBoardRejectCon
     // CmndGpio as Gpio 255 answers it, whatever its value: every pin but the flash pins, each with its function's name
     // and number, {"GPIO0":{"Button1":32},"GPIO1":{"None":0},…}; relay x is Relay<x> (224 + x - 1), button x Button<x>
     // (32 + x - 1), switch x Switch<x> (160 + x - 1), as AGPIO and kSensorNames give them. Setting a pin isn't simulated.
+    // CmndShutterRelay without an index or value: every shutter's start relay up to the first 0 (shutters_present), as
+    // numbers: {"ShutterRelay1":3}, {} with none.
+    private (string Answer, string Text, bool IsError) ShutterRelayAnswer()
+    {
+        var json = new StringBuilder("{");
+        lock (_lock)
+        {
+            foreach (var (relay, i) in _shutterRelays.TakeWhile(r => r > 0).Select((r, i) => (r, i)))
+            {
+                json.Append(i > 0 ? "," : "").Append(CultureInfo.InvariantCulture, $"\"{TasmotaApi.ShutterRelayCommand}{i + 1}\":{relay}");
+            }
+        }
+
+        return (json.Append('}').ToString(), "Shutters' relays", false);
+    }
+
+    // CmndShutterButton without a value: "-" for none, otherwise each button of the shutter as
+    // "<button> <p1> <p2> <p3> <ph> <m1> <m2> <m3> <mh> <mi>", joined with "|". Each button here has the docs' "up 1"
+    // (100 50 74 100, then mh 1), with mi as set.
+    private (string Answer, string Text, bool IsError) ShutterButtonAnswer(int shutter)
+    {
+        List<string> entries;
+        lock (_lock)
+        {
+            entries = [.. ShutterButtonsLocked().Where(b => b.Shutter == shutter).Select(b => string.Create(CultureInfo.InvariantCulture, $"{b.Button} 100 50 74 100 - - - 1 {(b.EveryShutter ? "1" : "-")}"))];
+        }
+
+        var text = entries.Count == 0 ? "-" : string.Join('|', entries);
+        return (string.Create(CultureInfo.InvariantCulture, $"{{\"{TasmotaApi.ShutterButton(shutter)}\":\"{text}\"}}"), "Shutter's buttons", false);
+    }
+
+    // Under _lock: each button that belongs to a shutter the device has (one with a start relay, up to the first without),
+    // while the shutter driver runs. None otherwise.
+    private List<(int Button, int Shutter, bool EveryShutter)> ShutterButtonsLocked()
+    {
+        if (!_shuttersOn)
+        {
+            return [];
+        }
+
+        var present = _shutterRelays.TakeWhile(r => r > 0).Count();
+        return [.. Enumerable.Range(1, MaxInputs)
+            .Where(b => _shutterOfButton[b - 1] >= 1 && _shutterOfButton[b - 1] <= present)
+            .Select(b => (b, _shutterOfButton[b - 1], _shutterButtonEveryShutter[b - 1]))];
+    }
+
+    private static string ShutterRuleId(int button)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"shutter-button-{button}");
+    }
+
     private (string Answer, string Text, bool IsError) GpioAnswer()
     {
         List<TasmotaInput> inputs = [];

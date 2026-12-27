@@ -483,6 +483,40 @@ public sealed class TasmotaSimulatedBoardTests
         Assert.Empty(device.RunnableRules);
     }
 
+    // The shutter driver (issue #674): "Unknown" while SetOption80 is 0, as CommandHandler answers a command no driver
+    // decodes; then ShutterRelay names each shutter's start relay up to the first 0, and ShutterButton<x> its buttons as
+    // CmndShutterButton writes them. A shutter's button moves it, detached or not, and never toggles its own relay.
+    [Fact]
+    public async Task Should_AnswerTheShutters_AsCmndShutterRelayAndCmndShutterButtonDo()
+    {
+        await using var device = new TasmotaSimulator(TasmotaModels.FourRelays);
+        device.SetButton(1, onPin: true);
+        device.SetButton(2, onPin: true);
+        device.SetShutterRelay(1, 3);
+        device.SetShutterButton(1, 1, everyShutter: true);
+        device.Start();
+
+        Assert.Equal("{\"Command\":\"Unknown\",\"Input\":\"SHUTTERRELAY\"}", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterRelay")));
+        Assert.Equal(["Button 1: a press toggles relay 1", "Button 2: a press toggles relay 2"], device.RunnableRules.Select(r => r.Name));
+
+        device.SetShuttersOn(true);
+        Assert.Equal("{\"ShutterRelay1\":3}", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterRelay")));
+        Assert.Equal("{\"ShutterButton1\":\"1 100 50 74 100 - - - 1 1\"}", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterButton1")));
+        Assert.Equal("{\"ShutterButton2\":\"-\"}", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterButton2")));
+        Assert.Equal(["Button 1, shutter 1: a press opens it, relay 3 on", "Button 2: a press toggles relay 2"], device.RunnableRules.Select(r => r.Name));
+        await device.RunRuleAsync("shutter-button-1");
+        Assert.Equal(ChannelMask.Of(3), device.State.Relays);
+
+        // Setting them isn't simulated: nothing changes.
+        Assert.Contains("\"Command\":\"Error\"", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterButton1%200")), StringComparison.Ordinal);
+        Assert.Equal(1, device.ShutterOfButton(1));
+
+        // No shutter: {}.
+        device.SetShutterRelay(1, 0);
+        Assert.Equal("{}", Body(await GetAsync(device.Port, "/cm?cmnd=ShutterRelay")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => device.SetShutterRelay(1, 4));
+    }
+
     [Fact]
     public async Task Should_SurviveMalformedRequests_AndAnswerAfterwards()
     {

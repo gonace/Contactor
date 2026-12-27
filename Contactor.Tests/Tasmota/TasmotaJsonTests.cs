@@ -384,6 +384,43 @@ public sealed class TasmotaJsonTests
         Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadText("[]"u8, TasmotaApi.FullTopicCommand));
     }
 
+    // CmndShutterRelay (no index, no value) and CmndShutterButton (no value), as Tasmota v16.0.0 writes them
+    // (xdrv_27_shutter.ino, xdrv_27_esp32_shutter.ino). The button answer is derived from the source, not quoted
+    // anywhere: on the README's check list.
+    [Fact]
+    public void Should_ReadTheShutters_AsTheFirmwareAnswers()
+    {
+        Assert.Equal([1, 3], TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":1,\"ShutterRelay2\":3}"u8));
+        Assert.Empty(TasmotaJson.ReadShutterRelays("{}"u8));
+        Assert.Empty(TasmotaJson.ReadShutterRelays("{\"Command\":\"Unknown\",\"Input\":\"SHUTTERRELAY\"}"u8));
+
+        // The driver counts shutters up to the first start relay 0 (shutters_present).
+        Assert.Equal([3], TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":3,\"ShutterRelay2\":0,\"ShutterRelay3\":1}"u8));
+
+        // The docs' "ShutterButton<x> <button> up 1": 100 50 74 100, then mh and mi set.
+        Assert.Equal([new TasmotaShutterButton(1, AllShutters: true)], TasmotaJson.ReadShutterButtons("{\"ShutterButton1\":\"1 100 50 74 100 - - - 1 1\"}"u8, 1));
+        Assert.Empty(TasmotaJson.ReadShutterButtons("{\"ShutterButton2\":\"-\"}"u8, 2)!);
+        Assert.Equal(
+            [new TasmotaShutterButton(1, false), new TasmotaShutterButton(32, false)],
+            TasmotaJson.ReadShutterButtons("{\"ShutterButton1\":\"1 0 t - 100 - - - - -|32 ++10 -10 50/20 - 1 - - - -\"}"u8, 1));
+        Assert.Null(TasmotaJson.ReadShutterButtons("{\"Command\":\"Error\",\"Input\":\"SHUTTERBUTTON1\"}"u8, 1));
+
+        // Docs: ShutterRelay and ShutterButton<x> without a value only show; the app never sends one.
+        Assert.Equal(["ShutterRelay", "ShutterButton1", "ShutterButton16"], [TasmotaApi.ShutterRelayCommand, TasmotaApi.ShutterButton(1), TasmotaApi.ShutterButton(TasmotaApi.MaxShutters)]);
+
+        // Anything else can't be read: the rules are then unknown.
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("{\"Command\":\"Error\",\"Input\":\"SHUTTERRELAY\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":\"1\"}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("{\"ShutterRelay1\":33}"u8));
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterRelays("[]"u8));
+        foreach (var text in new[] { "", "1 100 50 74", "33 100 50 74 100 - - - 1 1", "0 100 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 2", "1 x 50 74 100 - - - 1 1", "1 100 50 74 100 - - - 1 1|", "1 100 50 74 100 - - - 1 1 -" })
+        {
+            Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterButtons(System.Text.Encoding.UTF8.GetBytes($"{{\"ShutterButton1\":\"{text}\"}}"), 1));
+        }
+
+        Assert.Throws<TasmotaProtocolException>(() => TasmotaJson.ReadShutterButtons(System.Text.Encoding.UTF8.GetBytes($"{{\"ShutterButton1\":\"{string.Join('|', Enumerable.Repeat("1 - - - - - - - - -", 33))}\"}}"), 1));
+    }
+
     [Fact]
     public void Should_ReadWhatTheDeviceSaid_WhenItRefused()
     {

@@ -1126,6 +1126,9 @@
     <value>{0} has a rule of its own for relay {1}</value>
     <comment>{0} is "The board" or its name, {1} the relay's number.</comment>
   </data>
+  <data name="Events.OwnRules.Found.Shutter" xml:space="preserve">
+    <value>A shutter's buttons on {0} switch relay {1}</value>
+  </data>
   <data name="Events.OwnRules.Found.Timer" xml:space="preserve">
     <value>{0} has its own timer for relay {1}</value>
     <comment>{0} is "The board" or its name, {1} the relay's number.</comment>
@@ -1148,6 +1151,9 @@
   <data name="Events.OwnRules.FoundNew.Rule" xml:space="preserve">
     <value>{0} own rule for relay {1} was turned on</value>
     <comment>{0} is "The board's" or the board's name in the genitive (Events.OwnRules.Named).</comment>
+  </data>
+  <data name="Events.OwnRules.FoundNew.Shutter" xml:space="preserve">
+    <value>A shutter's buttons on {0} now switch relay {1}</value>
   </data>
   <data name="Events.OwnRules.FoundNew.Timer" xml:space="preserve">
     <value>{0} own timer for relay {1} was turned on</value>
@@ -2232,6 +2238,9 @@
     <value>The board's own rules</value>
     <comment>The card on the board's page, for rules other than timers.</comment>
   </data>
+  <data name="OwnRules.Card.Title.Shutter" xml:space="preserve">
+    <value>The board's input rules</value>
+  </data>
   <data name="OwnRules.Card.Title.Timer" xml:space="preserve">
     <value>The board's own timers</value>
     <comment>The card on the board's page.</comment>
@@ -2267,6 +2276,9 @@
   <data name="OwnRules.CardLine.Rule" xml:space="preserve">
     <value>The board's own rule can switch it</value>
     <comment>On a relay's card on Relays.</comment>
+  </data>
+  <data name="OwnRules.CardLine.Shutter" xml:space="preserve">
+    <value>The shutter's buttons on the device can switch it</value>
   </data>
   <data name="OwnRules.CardLine.Timer" xml:space="preserve">
     <value>The relay is also run by a timer on the board</value>
@@ -2373,11 +2385,29 @@
   <data name="OwnRules.Source.ButtonMqtt" xml:space="preserve">
     <value>Button {0}, through MQTT</value>
   </data>
+  <data name="OwnRules.Source.Shutter" xml:space="preserve">
+    <value>Shutter {0}</value>
+  </data>
   <data name="OwnRules.Source.Switch" xml:space="preserve">
     <value>Switch {0}</value>
   </data>
   <data name="OwnRules.Source.SwitchMqtt" xml:space="preserve">
     <value>Switch {0}, through MQTT</value>
+  </data>
+  <data name="OwnRules.Stays.Shutter" xml:space="preserve">
+    <value>Shutter {0}</value>
+  </data>
+  <data name="OwnRules.Stays.ShutterRelays" xml:space="preserve">
+    <value>Shutter {0} · {1}</value>
+  </data>
+  <data name="OwnRules.Stays.StepLine" xml:space="preserve">
+    <value>It stays as it is when you turn the others off.</value>
+  </data>
+  <data name="OwnRules.Stays.Title" xml:space="preserve">
+    <value>Contactor can't turn this off</value>
+  </data>
+  <data name="OwnRules.Stays.Why" xml:space="preserve">
+    <value>The device's buttons for this shutter switch these relays. Contactor can't turn that off: it can only be changed in the device's own console (Tasmota).</value>
   </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>It can turn a relay on and off without Contactor.</value>

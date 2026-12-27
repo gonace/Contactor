@@ -14,7 +14,8 @@ namespace Contactor.Web.Features.BoardRules;
 /// (<see cref="OwnRuleKind.Restart"/>, issue #515), the interlock (<see cref="OwnRuleKind.Interlock"/>) and the auto-off
 /// (<see cref="OwnRuleKind.AutoOff"/>, issue #653) have words of their own only on a relay's card and as the board's
 /// card's heading ("Restart", "Interlock", "AutoOff"); everywhere else they have the words for any rule ("Rule"), as a
-/// board's rule set (<see cref="OwnRuleKind.Rule"/>) has everywhere.
+/// board's rule set (<see cref="OwnRuleKind.Rule"/>) has everywhere. A shutter's buttons (<see cref="OwnRuleKind.Shutter"/>,
+/// issue #674) are an input rule, with words of their own on a relay's card and as the card's heading ("Shutter").
 /// </summary>
 public sealed class OwnRulesText
 {
@@ -177,6 +178,30 @@ public sealed class OwnRulesText
     }
 
     /// <summary>
+    /// The label of a box of rules the app can't turn off that stay (issue #674), in capitals as a relay's label is:
+    /// "SHUTTER 1 · RELAYS 3 AND 4", or "SHUTTER 1" without the relays (<paramref name="withRelays"/> false, the step,
+    /// which names them below); "RELAYS 3 AND 4" for rules from no shutter (<paramref name="shutter"/> null).
+    /// </summary>
+    public string StaysLabel(int? shutter, IEnumerable<int> relays, bool withRelays)
+    {
+        ArgumentNullException.ThrowIfNull(relays);
+        var text = shutter switch
+        {
+            null => Relays(relays),
+            { } number when withRelays => _texts["OwnRules.Stays.ShutterRelays", number.ToString(CultureInfo.CurrentCulture), Relays(relays)].Value,
+            { } number => _texts["OwnRules.Stays.Shutter", number.ToString(CultureInfo.CurrentCulture)].Value,
+        };
+        return text.ToUpper(CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>The relays of such a box by their names: "Blind – up and Blind – down", "Relay 3 and Relay 4".</summary>
+    public string StaysNames(IReadOnlyList<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        return _boards.And(names);
+    }
+
+    /// <summary>
     /// What an unavailable relay's card says (<see cref="BoardState.Unavailable"/>): "The board controls this relay
     /// itself: it follows input 3. Reset it to control it from here." Relay n follows input n.
     /// </summary>
@@ -222,8 +247,9 @@ public sealed class OwnRulesText
     }
 
     // The key's kind: "Timer", "Linkage", "Toggle", "Edge" or "AutoOn" when every rule is of that kind ("Timer" when
-    // none is known), "Input" for a mix of input kinds, otherwise "Rule". Restart pulses, interlocks or auto-offs alone
-    // are "Restart", "Interlock" or "AutoOff" where that text has words of its own (ownWords), and "Rule" elsewhere.
+    // none is known), "Input" for a mix of input kinds or a shutter's buttons (issue #674), otherwise "Rule". Restart pulses, interlocks or auto-offs alone
+    // are "Restart", "Interlock" or "AutoOff" where that text has words of its own (ownWords), and "Rule" elsewhere; a
+    // shutter's buttons alone "Shutter" there.
     private static string Kind(IEnumerable<OwnRuleKind> kinds, bool ownWords = false)
     {
         List<OwnRuleKind> distinct = [.. kinds.Distinct()];
@@ -237,7 +263,8 @@ public sealed class OwnRulesText
             [OwnRuleKind.Restart] => ownWords ? "Restart" : "Rule",
             [OwnRuleKind.Interlock] => ownWords ? "Interlock" : "Rule",
             [OwnRuleKind.AutoOff] => ownWords ? "AutoOff" : "Rule",
-            _ when distinct.All(k => k is OwnRuleKind.InputLinkage or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge) => "Input",
+            [OwnRuleKind.Shutter] => ownWords ? "Shutter" : "Input",
+            _ when distinct.All(k => k is OwnRuleKind.InputLinkage or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge or OwnRuleKind.Shutter) => "Input",
             _ => "Rule",
         };
     }

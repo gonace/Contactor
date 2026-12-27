@@ -9,7 +9,7 @@ namespace Contactor.Simulator;
 /// each rule set on or off (one turned on with no rules gets an example that turns relay 1 on at 06:00), the interlock
 /// on or off (only with two relays or more), each relay's pulse timer set to 60 s or none, buttons and switches 1 to 4
 /// on their pins, each switch's SwitchMode, every button or every switch detached (SetOption73, SetOption114), and a
-/// firmware without timers or without rules. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
+/// firmware without timers or without rules, and a shutter on the last two relays with button 1. Each change is a line "at the board" in the traffic. Nothing changes while the power is cut.
 /// </summary>
 public sealed class TasmotaControls
 {
@@ -233,6 +233,31 @@ public sealed class TasmotaControls
 
         _board.SetSwitchMode(number, mode);
         _log(string.Create(CultureInfo.InvariantCulture, $"SwitchMode{number} {mode} here"));
+    }
+
+    /// <summary>
+    /// Whether the device has the page's example shutter: the shutter driver on (SetOption80 1), shutter 1 on the last two
+    /// relays, with button 1. Only with two relays or more.
+    /// </summary>
+    public bool HasShutter => _board.ShuttersOn && _board.ShutterRelay(1) > 0 && _board.ShutterOfButton(1) == 1;
+
+    /// <summary>The example shutter's start relay: the last but one.</summary>
+    public int ShutterStart => _board.Model.Capabilities.RelayCount - 1;
+
+    /// <summary>Gives the device the example shutter, or takes it away (the driver off, no shutter, button 1 its own).</summary>
+    public void SetShutter(bool on)
+    {
+        if (_board.IsPoweredOff || ShutterStart < 1 || HasShutter == on)
+        {
+            return;
+        }
+
+        _board.SetShuttersOn(on);
+        _board.SetShutterRelay(1, on ? ShutterStart : 0);
+        _board.SetShutterButton(1, on ? 1 : 0);
+        _log(on
+            ? string.Create(CultureInfo.InvariantCulture, $"SetOption80 1, ShutterRelay1 {ShutterStart} and ShutterButton1 1 up here: button 1 moves shutter 1")
+            : "SetOption80 0, ShutterRelay1 0 and ShutterButton1 0 here: no shutter");
     }
 
     public void SetButtonsDetached(bool detached)

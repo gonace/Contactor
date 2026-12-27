@@ -10,8 +10,9 @@ known.
 
 Issue #653 brings it in two parts. Part A: the relays, the password and the state after a power cut. Part B: the
 device's own rules: the app reads the device's timers, rule sets, `Interlock` and `PulseTime`, and turns each off on a
-person's press. Issue #667 adds the buttons and switches on its pins. Buttons and switches a driver adds without a pin,
-and Berry scripts, it can't see, so it says the device may have rules it can't see.
+person's press. Issue #667 adds the buttons and switches on its pins. Issue #674 adds the buttons' and switches' MQTT
+topics, and a shutter's buttons, which the app reads but can't turn off. Buttons and switches a driver adds without a
+pin, and Berry scripts, it can't see, so it says the device may have rules it can't see.
 
 ## Sources
 
@@ -35,6 +36,14 @@ Tasmota's own documentation, the page *Commands* (https://tasmota.github.io/docs
 | Commands List → *MQTT* | `ButtonTopic`, `SwitchTopic`: `0` "disable use of MQTT button topic" (switch topic) *(default)*, `1` the device's own `%topic%`, `<value>` another topic. `FullTopic`: "Set MQTT full topic", by default `%prefix%/%topic%/`. `GroupTopic<x>`: "Set MQTT group topic", 1 to 4. `SetOption3`: "Enable MQTT", 1 by default (read 2026-12-27) |
 | Commands List → *SetOptions* | `SetOption73` "Detach buttons from relays and send multi-press and hold MQTT messages instead", `SetOption114` "Detach switches from relays and send MQTT messages instead": `0` *(default)*, `1` enable. `SetOption1` "restrict to single to penta press and hold actions", `SetOption11` "Swap button single and double press", `SetOption13` "only single press action for immediate response" |
 | Commands List → *SetOptions* | `SetOption0` "Save power state and use after restart", 1 by default. `SetOption26` "Use indexes even when only one relay is present": `0` "messages use POWER (default)", `1` "messages use POWER1". `SetOption128` "Allow HTTP API access without Web referer check", 0 by default |
+
+The page *Blinds, Shutters and Roller Shades* (https://tasmota.github.io/docs/Blinds-and-Shutters/, its source
+`docs/Blinds-and-Shutters.md`, same repository, read 2026-12-27):
+
+| Section | What the app takes |
+|---|---|
+| *Button Control* | `ShutterButton<x> <button> <p1> <p2> <p3> <ph> <m1> <m2> <m3> <mh> <mi>`: a button of shutter x, a position for a single, double and triple press and a hold, MQTT flags for each, and `<mi>` "1 = send MQTT command to all shutters". `ShutterButton<x> <button> up 1` is `100 50 74 100 0 0 0 1 1` |
+| *Commands* | `SetOption80` "Blinds and shutters support". `ShutterRelay<x>`: "the relay that controls the shutter's "up" movement … the relay for the "down" movement is the next one". "At least for Shutter mode 1 an interlock is mandatory" |
 
 The page *Rules* (https://tasmota.github.io/docs/Rules/, its source `docs/Rules.md`, same repository and date): "After
 defining a rule set, you have to enable it (turn it on) using `Rule<x> 1`. Similarly you can disable the rule set using
@@ -103,6 +112,11 @@ from the tag `v16.0.0` of https://github.com/arendst/Tasmota (files under `tasmo
 | `support_command.ino`, `CmndSetoptionBase` (read 2026-12-27) | `SetOption3` answers `{"SetOption3":"ON"}` as `SetOption73` does; setting it restarts the device, so the app only reads it |
 | `support_tasmota.ino`, `GpioInit`; `support_button_v4.ino`, `ButtonInit`; `support_switch_v4.ino`, `SwitchInit` | Buttons and switches come from the pins, and also from drivers (`FUNC_ADD_BUTTON`, `FUNC_ADD_SWITCH`: an I/O expander, a Shelly Pro, Berry) and from some modules (the Sonoff Dual and CH4's button), which aren't on a pin |
 | `include/tasmota.h` | `SwitchModeOptions`, the names of the modes 0 to 16, and `MAX_SWITCHES_SET` 32 |
+| `tasmota_xdrv_driver/xdrv_27_shutter.ino` (ESP8266) and `xdrv_27_esp32_shutter.ino` (ESP32), `Xdrv27` (read 2026-12-27) | The whole shutter driver runs only with `SetOption80` 1; otherwise no driver decodes a `Shutter…` command, and `CommandHandler` answers `{"Command":"Unknown","Input":"…"}`, as a firmware without `USE_SHUTTER` does |
+| The same files, `CmndShutterRelay` | `ShutterRelay` without an index or a value answers every shutter's start relay as a number, `{"ShutterRelay1":1,"ShutterRelay2":3}`, and `{}` with no shutter. The driver counts its shutters from 1 up to the first with start relay 0 (`shutters_present`). Each shutter owns its start relay and the next (`RelayShutterMask \|= 3 << (start - 1)`). `ShutterRelay<x> 0` removes the shutter, and "there must be a reboot" |
+| The same files, `CmndShutterButton`; `support_command.ino`, `ResponseCmndIdxChar` | `ShutterButton<x>` without a value answers `{"ShutterButton<x>":"<text>"}`: `-` for none, otherwise each button as `<button> <p1> <p2> <p3> <ph> <m1> <m2> <m3> <mh> <mi>`, joined with `\|`. A position is a number, `t` (toggle) or `-`; on an ESP32 also `++n` or `-n`, with `/<tilt>` after it. Each MQTT flag is `1` or `-`. x is 1 to `MAX_SHUTTERS` 4 on an ESP8266, 1 to `MAX_SHUTTERS_ESP32` 16 on an ESP32. Buttons 1 to `MAX_SHUTTER_KEYS` 4 on an ESP8266, 1 to 32 on an ESP32. `ShutterButton<x> 0` clears shutter x's buttons on an ESP8266, but on an ESP32 also changes button 1 (`ShutterSettings.shutter_button[0]`) |
+| The same files, `FUNC_BUTTON_PRESSED`, `ShutterButtonHandler` | A shutter's button press goes to the driver before `SetOption73` is looked at: it moves the shutter, switching its two relays, and doesn't toggle the button's own relay. The ESP32's driver sets `SetOption73` 1 at the first such press, for every button. With `<mi>` 1 the press is sent to every shutter through the group topic, so one button can move every shutter of the device |
+| The same files, `ShutterRelayChanged`, `ShutterPowerOff`, `ShutterInit` | A shutter's relay switched by `Power<x>` starts a move, and the driver turns both relays off by itself when the travel time ends. In `ShutterMode` 1 the relays must be in an `Interlock` group: without one, the driver disables every shutter at the next start ("Relays are not in INTERLOCK … Shutter DISABLE") |
 | `support_command.ino`, `CmndStatus` | `Status` without a value (index 1, payload -99; `CommandHandler` gives `Status1` the same) answers only `{"Status":{"Module":<n>,"DeviceName":"<name>","FriendlyName":[…],"Topic":…,"ButtonTopic":…,"Power":"<binary>","PowerLock":"<binary>","PowerOnState":<n>,"LedState":<n>,"LedMask":"<hex>","SaveData":<n>,"SaveState":<n>,"SwitchTopic":…,"SwitchMode":[32 numbers],"ButtonRetain":…,"SwitchRetain":…,"SensorRetain":…,"PowerRetain":…,"InfoRetain":…,"StateRetain":…,"StatusRetain":…}}`. `FriendlyName` has one name per device (`devices_present`, at most `MAX_FRIENDLYNAMES` 8), and `Power` counts lights too, so the relays are counted from `State`, as the client does; only `DeviceName` (to find a device) and `Topic`, `ButtonTopic` and `SwitchTopic` (its own rules) are taken from it. `Topic` is the running topic (`TasmotaGlobal.mqtt_topic`, already expanded), the other two the stored texts |
 | `tasmota_support/settings.ino`, `SettingsDefaultSet`; `my_user_config.h` | `DeviceName` empty at first, so `FriendlyName1`, `FRIENDLY_NAME` `Tasmota` |
 | `lib/default/Ext-printf/src/ext_printf.cpp`, `ToBinary` (`%*_b`) | `Power` and `PowerLock` in `Status`: the bits as `0` and `1`, highest first, at least one digit per device |
@@ -124,7 +138,7 @@ number than the entry's is refused, with the number it has.
 | Changes | Polled, every 2 s (`Tasmota:PollSeconds`) |
 | Pulse | None. `PulseTime` is a setting kept on the device, one of its own rules |
 | After a power cut | One `PowerOnState` for every relay: off, as before or on |
-| Own rules | Its 16 timers, 3 rule sets, `Interlock`, `PulseTime`, and the buttons and switches on its pins: read, and turned off on a person's press. Buttons and switches a driver adds without a pin, and Berry scripts, it can't see |
+| Own rules | Its 16 timers, 3 rule sets, `Interlock`, `PulseTime`, the buttons and switches on its pins and their MQTT topics: read, and turned off on a person's press. A shutter's buttons: read, never changed. Buttons and switches a driver adds without a pin, and Berry scripts, it can't see |
 | Login | A password only, at most 32 characters; none by default |
 | Port | 80 |
 
@@ -155,6 +169,8 @@ space is `%20`). With a password, `user=admin&password=<password>&` comes before
 | Read the full topic | `FullTopic` (with MQTT on only) | `{"FullTopic":"%prefix%/%topic%/"}` |
 | Read the group topics | `GroupTopic` (with MQTT on only) | `{"GroupTopic1":"tasmotas","GroupTopic2":"",…}` |
 | Read the switch modes | `SwitchMode0` (with switches not detached, or a switch topic that reaches the device, only) | `{"SwitchMode":[0,0,…]}` |
+| Read the shutters' relays | `ShutterRelay` (with buttons only) | `{"ShutterRelay1":3}`, `{}`, or `{"Command":"Unknown",…}` while the shutter driver doesn't run |
+| Read a shutter's buttons | `ShutterButton<x>` (for each shutter there is) | `{"ShutterButton1":"1 100 50 74 100 - - - 1 1"}` or `{"ShutterButton1":"-"}` |
 | Detach every button | `SetOption73 1` | `{"SetOption73":"ON"}` |
 | Detach every switch | `SetOption114 1` | `{"SetOption114":"ON"}` |
 | Clear the button topic | `ButtonTopic 0` | `{"ButtonTopic":""}` |
@@ -196,6 +212,11 @@ The client reads an answer as follows:
   `FullTopic`: a string. `GroupTopic`: `GroupTopic1` to `GroupTopic4` as strings, one left out being empty.
   `SetOption3`: `"ON"` or `"OFF"`. `ButtonTopic 0` and `SwitchTopic 0` are taken when the answer names the topic as
   `""` or `"0"`.
+- `ShutterRelay`: `ShutterRelay1` onward as whole numbers from 0 to 32, up to the first left out or 0, at most 16.
+  `{"Command":"Unknown",…}` is no shutter; `Command` `Error`, or anything else, can't be read.
+- `ShutterButton<x>`: a string, `-` or at most 32 entries joined with `|`, each 10 fields: a button from 1 to 32, four
+  positions as the firmware writes them, and five flags `1` or `-`. Anything else can't be read, also a list the ESP32's
+  120-character buffer cut short.
 - `SwitchMode0`: 1 to 64 whole numbers from 0 to 255. A switch on a pin with no mode in the list, or a mode above 16,
   can't be read.
 - The buttons, while `SetOption73` is 0: one unit, with an `InputToggle` rule (a press switches the relay, as a
@@ -229,6 +250,13 @@ The client reads an answer as follows:
   | 16 | `PUSH_IGNORE_INV` | the same, inverted | none |
 
   `InputEdge` is as a Shelly's `flip` and `follow` inputs, `InputToggle` as its `momentary` and `activate`.
+- A shutter's buttons (issue #674), for each shutter with a button on a pin: a `Shutter` rule on the shutter's two
+  relays (those within the relay count), and on every shutter's relays when a button has `<mi>` 1, each naming the
+  shutter: "Shutter 1". The app can't turn them off: no command does only that (`ShutterButton<x> 0` changes another
+  shutter's button on an ESP32, `SetOption80 0` stops every shutter and the driver that turns a moving shutter's relays
+  off, `ShutterRelay<x> 0` removes the shutter). So these rules are in no unit, and stay (`OwnRules.Stays`): the screens
+  show them in a box of their own, "Contactor can't turn this off", and a person may keep them. Such a button isn't in
+  the buttons' unit, as the driver takes its press. It is in the button topic's unit: the topic still sends its press.
 - The button topic, while it reaches the device itself (issue #674): one unit, cleared with `ButtonTopic 0`. A press
   then switches the relay through the broker (`SendKey`). With `SetOption73` 1, every press sends `POWER<x> ON` for
   the button's own relay (relay 1 when there is none with its number): an `InputToggle` rule there, as a Shelly's
@@ -245,9 +273,13 @@ The client reads an answer as follows:
   see whether the broker is connected: MQTT on counts as "can switch". Each button and switch rule names where it comes
   from: "Button 1", "Switch 2, through MQTT".
 - Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
-  Dual's button, Berry), and Berry scripts. A shutter's buttons (`ShutterButton`), which the shutter driver handles
-  whatever `SetOption73` says: "Turn off" then doesn't stop them, and on an ESP32 the driver sets `SetOption73` 1 itself,
-  so they show no rule. An automation on the MQTT broker, or another device, that switches a relay.
+  Dual's button, Berry), and Berry scripts. An automation on the MQTT broker, or another device, that switches a relay.
+  The shutter driver's own turn-off of its relays at the end of the travel time: an "on" from the app on a shutter's
+  relay starts a move and doesn't last, an auto-off the app doesn't show.
+
+> **Warning:** on a device with a shutter in `ShutterMode` 1, "Turn off" on the interlock (`Interlock 0`) leaves the
+> shutter running until the next start. Then the shutter driver disables every shutter ("Relays are not in INTERLOCK").
+> Keep the interlock on such a device.
 - `PowerOnState`: 0 is off, 1 on, 3 as before. 2 (toggle), 4 (on, with no control) and 5 (off, then on after
   `PulseTime`) are settings the app doesn't offer: every relay's state after a power cut shows as unknown, and the
   person can still choose off, as before or on. Choosing it on one relay's page sets it for every relay, and the page
@@ -279,7 +311,7 @@ switches a relay or changes a setting.
 
 - Connect: `State`, the relay count checked, then `PowerOnState` and the own rules: `Timers`, `Rule1` to `Rule3`,
   `Interlock`, `PulseTime`, `Gpio 255`, and only as needed `SetOption73`, `SetOption114`, `Status`, `SetOption3`,
-  `FullTopic`, `GroupTopic` and `SwitchMode0`. Connected only once the first poll after that answered.
+  `FullTopic`, `GroupTopic`, `SwitchMode0`, `ShutterRelay` and `ShutterButton<x>`. Connected only once the first poll after that answered.
 - Each poll: `State`. `PowerOnState` and the own rules again at most once a minute (`SettingsInterval`): nothing tells the
   app they changed. One that can't be read never fails the connect or the poll: the state after a power cut, or the
   own rules, are unknown until the next read. A change of the rules alone comes as `OwnRulesChanged`.
@@ -291,7 +323,9 @@ switches a relay or changes a setting.
   clear the timer, and never `Rule<x> "`, which would clear the rules. Turning off a rule set, the interlock, the
   buttons or the switches takes its rule on every relay: the device detaches only every button or every switch at
   once, so `GoesWith` names the others before the press. Never `Gpio`, `SwitchMode`, another `SetOption` with a
-  value, `ButtonTopic 1` or `2`, `Topic`, `FullTopic` or `GroupTopic` with a value. The rule is taken once everything behind it is off; when some is and some isn't, it is
+  value, `ButtonTopic 1` or `2`, `Topic`, `FullTopic` or `GroupTopic` with a value, and nothing to a shutter:
+  never `ShutterButton<x>` or `ShutterRelay<x>` with a value, and never `SetOption80`. A turn-off of a `Shutter` rule
+  is refused before anything is sent. The rule is taken once everything behind it is off; when some is and some isn't, it is
   partly off. No answer, a refused password, a moved address or a lost device stops the rest: what the device confirmed
   before that is returned, and the client reads it again at once (issue #644). When it confirmed nothing, the command
   throws. When the own rules can't be read again, nothing is sent. Nothing is sent to the own rules at a connect,
@@ -352,6 +386,12 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   `GroupTopic` only read. `SetMqtt`, `SetButtonTopic`, `SetSwitchTopic`, `SetFullTopic` and `SetGroupTopic` set them "at
   the device". While a detached button's or switch's topic reaches the device, its press comes back as if through a
   connected broker: a rule to "Run now".
+- Shutters 1 to 4, as on an ESP8266, the driver off at start: `SetShuttersOn` sets `SetOption80`, `SetShutterRelay` a
+  shutter's start relay and `SetShutterButton` a button's shutter (with `<mi>` or not). `ShutterRelay` and
+  `ShutterButton<x>` answer as `CmndShutterRelay` and `CmndShutterButton` do, each button as the docs' `up 1`
+  (`1 100 50 74 100 - - - 1 1`); `Unknown` while the driver is off. Setting them isn't simulated. A shutter's button,
+  detached or not, opens its shutter (its start relay on) under "Run now", and never toggles its own relay. The
+  shutter's travel and its own turn-off aren't simulated.
 - `Power0` (every relay), `PowerLock`, `Rule0`, running rules, a button's multi-press and hold, a broker (no message
   goes anywhere), a topic's press to another device, blinking and `Backlog` aren't simulated.
 - The simulator's page offers port 8190, because port 80 needs rights a developer doesn't have. It has controls for
@@ -359,7 +399,7 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   not, one to add (a relay on, off or toggled every day at a time), a firmware without timers, and "Run now". Also the
   rule sets (each on or off, an example rule in it), a firmware without rules, `Interlock` on or off (with two relays
   or more), each relay's `PulseTime` set to 60 s (160) or 0, buttons and switches 1 to 4 on their pins, each switch's
-  `SwitchMode`, and `SetOption73` and `SetOption114`.
+  `SwitchMode`, `SetOption73` and `SetOption114`, and a shutter on the last two relays moved by button 1.
 
 ## To check on a real device
 
@@ -393,7 +433,8 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   device's console, also after a restart; what a firmware without rules answers to `Rule1`.
 - That a rule that turns on another rule set, after the app turned that set off, shows in the app within a minute.
 - That `Interlock` answers `Groups` with every relay when no group was set, and that the app then shows every relay
-  with an interlock rule; that `Interlock 0` on a device with shutters doesn't upset them.
+  with an interlock rule; that `Interlock 0` on a device with a shutter in `ShutterMode` 1 disables the shutters at the
+  next start, as the source says, and what the device shows then.
 - That a device with a light counts one relay less for `Interlock`, and that its `State` names `Dimmer` or `Channel`.
 - That `PulseTime` answers 32 numbers in `Set`, that `PulseTime<x> 0` stops only that relay's pulse, and what a relay
   does at the end of a pulse with `PowerOnState` 5.
@@ -404,8 +445,15 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   relay 1; what each `SwitchMode` does to the relay.
 - That `SetOption73 1` and `SetOption114 1` stop every button and every switch on a pin, apart from those below, from switching a relay, and show in the
   device's console, also after a restart; that a button with `SetOption73` 1 and a `ButtonTopic`, and a switch with
-  `SetOption114` 1 and a `SwitchTopic`, still switch their relay through MQTT; what a shutter's buttons do with
-  `SetOption73` 1, on an ESP8266 and on an ESP32.
+  `SetOption114` 1 and a `SwitchTopic`, still switch their relay through MQTT; that a shutter's buttons move it with
+  `SetOption73` 0 and 1 and never toggle their own relay, on an ESP8266 and on an ESP32.
+- That `ShutterRelay` answers `{"ShutterRelay1":3}` with numbers (the source's comment shows strings), `{}` with
+  `SetOption80` 1 and no shutter, and `Command` `Unknown` with `SetOption80` 0, also on an ESP32.
+- That `ShutterButton<x>` answers `{"ShutterButton1":"1 100 50 74 100 - - - 1 1"}` for the docs' `up 1` (derived from
+  the source, not quoted anywhere), `-` for a shutter without buttons, and what an ESP32 answers for a list longer than
+  its 120-character buffer.
+- That a shutter's button with `<mi>` 1 moves the device's other shutters too, and that a shutter's relays switched by
+  the app turn off by themselves at the end of the travel time.
 - That a button or switch put on a pin, a `SwitchMode` changed, or `SetOption73` or `SetOption114` set at the device
   shows in the app within a minute.
 - That `Status` answers `Topic` as the running topic, and `ButtonTopic` and `SwitchTopic` as the stored text; that

@@ -202,6 +202,24 @@ public sealed class OwnRulesTests
         Assert.Throws<ArgumentException>(() => new OwnRules([T1], null, [null!]));
     }
 
+    // A rule that stays (issue #674, a shutter's buttons) is one the app can't turn off too; a change in which rules
+    // stay alone is a change.
+    [Fact]
+    public void Should_KnowTheRulesThatStay()
+    {
+        var rules = new OwnRules([T1, T2, T3], null, [T3], stays: [T2, T2]);
+
+        Assert.Equal([T2], rules.Stays);
+        Assert.Equal([T2, T3], rules.CantTurnOff);
+        Assert.False(rules.CanTurnOff(T2));
+        Assert.Equal(rules, new OwnRules([T1, T2, T3], null, [T3], stays: [T2]));
+        Assert.NotEqual(rules, new OwnRules([T1, T2, T3], null, [T2, T3]));
+        Assert.Equal("[Timer 1, Timer 2, Timer 3; can't turn off: Timer 2, Timer 3; stays: Timer 2]", rules.ToString());
+        Assert.Empty(OwnRules.Empty.Stays);
+        Assert.Throws<ArgumentException>(() => new OwnRules([T1], null, stays: [T2]));
+        Assert.Throws<ArgumentException>(() => new OwnRules([T1], null, stays: [null!]));
+    }
+
     [Fact]
     public void Should_RefuseAUnit_WithARuleTheBoardDoesntHave()
     {

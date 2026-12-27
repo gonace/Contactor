@@ -34,7 +34,7 @@
         {
             <p class="hint">@Texts["OwnRules.Card.Hint"]</p>
         }
-        @if (_rows.Where(r => !Running(r)).ToList() is { Count: > 0 } listed)
+        @if (_rows.Where(r => !Running(r) && !Stays(r)).ToList() is { Count: > 0 } listed)
         {
             <ul class="rules">
                 @foreach (var row in listed)
@@ -101,6 +101,8 @@
         }
         @* A rule that runs on the board right now, in a group of its own: no "Turn off", "Keep" once it has ended. *@
         <OwnRulesRunning BoardId="BoardId" Channels="@([.. _rows.Where(Running).Select(r => r.Channel).Distinct()])" Names="_names" />
+        @* A rule the app can't turn off that stays, e.g. a shutter's buttons (issue #674): its own box, with a "Keep". *@
+        <OwnRulesStays BoardId="BoardId" Rules="@([.. _rows.Where(Stays).Select(Rule)])" Kept="@(_rows.Where(r => Stays(r) && r.KeptUtc is not null).Select(Rule).ToHashSet())" Names="_names" Disabled="@(_busy || !connected)" OnKeep="KeepAllAsync" />
         @if (couldntRead)
         {
             @* In place of "may also have": the app doesn't know even the rules it can read. *@
@@ -194,6 +196,17 @@
         return row.KeptUtc is null && Handler.RunsOnBoard(BoardId, new OwnRule(row.Channel, row.Kind));
     }
 
+    // Whether the row goes in the group of rules the app can't turn off that stay (OwnRulesHandler.Stays), kept or not.
+    private bool Stays(OwnRuleRow row)
+    {
+        return Handler.Stays(BoardId, Rule(row));
+    }
+
+    private static OwnRule Rule(OwnRuleRow row)
+    {
+        return new OwnRule(row.Channel, row.Kind);
+    }
+
     // "Also turns off the board's timer for Heat.": what turning off the row's rule takes with it, or null.
     private string? Also(OwnRuleRow row)
     {
@@ -252,6 +265,23 @@
     private Task KeepAsync(OwnRuleRow row)
     {
         return RunAsync(email => Handler.KeepAsync(BoardId, row.Channel, row.Kind, email, CancellationToken.None));
+    }
+
+    // "Keep" on a box of rules that stay: each kept, the first refusal shown.
+    private Task KeepAllAsync(IReadOnlyList<OwnRule> rules)
+    {
+        return RunAsync(async email =>
+        {
+            foreach (var rule in rules)
+            {
+                if (await Handler.KeepAsync(BoardId, rule.Relay, rule.Kind, email, CancellationToken.None) is { } message)
+                {
+                    return message;
+                }
+            }
+
+            return null;
+        });
     }
 
     // A press: what went wrong shows on the card; the rows change by the service (Changed).

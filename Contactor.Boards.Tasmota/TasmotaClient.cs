@@ -307,7 +307,7 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
 
             if (rule.Kind is not (OwnRuleKind.Timer or OwnRuleKind.Rule or OwnRuleKind.Interlock or OwnRuleKind.AutoOff or OwnRuleKind.AutoOn or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge))
             {
-                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Tasmota device's own rules the app reads are its timers, rule sets, interlock, pulse timers, buttons and switches.");
+                throw new ArgumentOutOfRangeException(nameof(rules), rule.Kind, "A Tasmota device's own rules the app turns off are its timers, rule sets, interlock, pulse timers, buttons and switches, never a shutter's buttons.");
             }
 
             if (rule.Relay > _model.Capabilities.RelayCount)
@@ -616,7 +616,8 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
 
     // Under the poller's lock: the buttons and switches on the pins (Gpio 255); with buttons, whether they are detached
     // (SetOption73); with switches, whether they are (SetOption114); with either, the topics (GetTopicsAsync); and with
-    // switches, while they aren't detached or their topic reaches the device, their modes (SwitchMode0).
+    // switches, while they aren't detached or their topic reaches the device, their modes (SwitchMode0); and with buttons,
+    // the shutters (GetShuttersAsync).
     // Only what is needed is asked. A switch whose mode the firmware doesn't have (above 16) or that the answer leaves
     // out is an answer the app can't read: the rules are unknown, as the Shelly's with an in_mode the docs don't name.
     private async Task<TasmotaInputs> GetInputsAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
@@ -659,7 +660,30 @@ public sealed class TasmotaClient : IPolledBoard<TasmotaStatus>, IDisposable, IA
             }
         }
 
-        return new TasmotaInputs(buttons, buttonsDetached, switches, switchesDetached, modes, topics);
+        var shutters = buttons.Count > 0 ? await GetShuttersAsync(target, routine, cancellationToken).ConfigureAwait(false) : TasmotaShutters.None;
+        return new TasmotaInputs(buttons, buttonsDetached, switches, switchesDetached, modes, topics) { Shutters = shutters };
+    }
+
+    // Under the poller's lock, only with buttons on the pins: the shutters' start relays (ShutterRelay), and for each
+    // shutter its buttons (ShutterButton<x>). None while the shutter driver doesn't run ("Unknown"). Only read: the app
+    // never sends either with a value. Throws as CallAsync does, and TasmotaProtocolException for an answer it can't read.
+    private async Task<TasmotaShutters> GetShuttersAsync(BoardEndpoint target, bool routine, CancellationToken cancellationToken)
+    {
+        var relayBody = await CallAsync(TasmotaApi.ShutterRelayCommand, routine, target, cancellationToken).ConfigureAwait(false);
+        var starts = TasmotaJson.ReadShutterRelays(relayBody);
+        List<TasmotaShutter> shutters = [];
+        for (var index = 0; index < starts.Count; index++)
+        {
+            var number = index + 1;
+            var command = TasmotaApi.ShutterButton(number);
+            var body = await CallAsync(command, routine, target, cancellationToken).ConfigureAwait(false);
+            var buttons = TasmotaJson.ReadShutterButtons(body, number) ?? throw NotNamed(command, body);
+            shutters.Add(new TasmotaShutter(number, starts[index], buttons));
+        }
+
+        var read = new TasmotaShutters(shutters);
+        Trace(BoardTraceDirection.Received, TasmotaTraceText.ShuttersRead(read), isRoutine: routine);
+        return read;
     }
 
     // Under the poller's lock: the device's topics (Status); only while a button topic is set and there are buttons, or a

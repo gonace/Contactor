@@ -177,6 +177,8 @@ public sealed class EventText
             (OwnRuleKind.InputEdge, true) => ("Events.OwnRules.FoundNew.Edge", theBoard),
             (OwnRuleKind.Timer, false) => ("Events.OwnRules.Found.Timer", boardName ?? _texts["Events.Who.Board"]),
             (OwnRuleKind.Timer, true) => ("Events.OwnRules.FoundNew.Timer", BoardsOwn(boardName)),
+            (OwnRuleKind.Shutter, false) => ("Events.OwnRules.Found.Shutter", theBoard),
+            (OwnRuleKind.Shutter, true) => ("Events.OwnRules.FoundNew.Shutter", theBoard),
             (OwnRuleKind.AutoOn, false) => ("Events.OwnRules.Found.AutoOn", boardName ?? _texts["Events.Who.Board"]),
             (OwnRuleKind.AutoOn, true) => ("Events.OwnRules.FoundNew.AutoOn", boardName ?? _texts["Events.Who.Board"]),
             (_, false) => ("Events.OwnRules.Found.Rule", boardName ?? _texts["Events.Who.Board"]),
@@ -266,7 +268,7 @@ public sealed class EventText
         return distinct switch
         {
             [OwnRuleKind.Timer] => several ? "Events.OwnRules.Kind.Timers" : "Events.OwnRules.Kind.Timer",
-            _ when distinct.Count > 0 && distinct.All(k => k is OwnRuleKind.InputLinkage or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge)
+            _ when distinct.Count > 0 && distinct.All(k => k is OwnRuleKind.InputLinkage or OwnRuleKind.InputToggle or OwnRuleKind.InputEdge or OwnRuleKind.Shutter)
                 => several ? "Events.OwnRules.Kind.InputRules" : "Events.OwnRules.Kind.InputRule",
             _ => several ? "Events.OwnRules.Kind.Rules" : "Events.OwnRules.Kind.Rule",
         };

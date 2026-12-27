@@ -47,10 +47,25 @@ public sealed record TasmotaInputs(IReadOnlyList<int> Buttons, bool ButtonsDetac
     public TasmotaTopics Topics { get; init => field = value ?? throw new ArgumentNullException(nameof(Topics)); } = Topics ?? throw new ArgumentNullException(nameof(Topics));
 
     /// <summary>
+    /// The device's shutters and their buttons (<see cref="TasmotaShutters"/>), read only with buttons on the pins;
+    /// <see cref="TasmotaShutters.None"/> by default.
+    /// </summary>
+    public TasmotaShutters Shutters { get; init => field = value ?? throw new ArgumentNullException(nameof(Shutters)); } = TasmotaShutters.None;
+
+    /// <summary>
+    /// The <see cref="OwnRuleKind.Shutter"/> rules a shutter's buttons on the pins make on a device with
+    /// <paramref name="relayCount"/> relays (<see cref="TasmotaShutters.Rules"/>).
+    /// </summary>
+    public IReadOnlyList<(OwnRule Rule, OwnRuleSource Source)> ShutterRules(int relayCount)
+    {
+        return Shutters.Rules(relayCount, [.. Buttons]);
+    }
+
+    /// <summary>
     /// The <see cref="OwnRuleKind.InputToggle"/> rules the buttons make by themselves on a device with
     /// <paramref name="relayCount"/> relays: one on each relay a button can switch (<see cref="TasmotaApi.ButtonRelays"/>),
     /// while they aren't detached, each with the buttons that make it. A press switches the relay, as a Shelly's
-    /// <c>momentary</c> input does.
+    /// <c>momentary</c> input does. Not a shutter's button, which moves its shutter instead (<see cref="ShutterRules"/>).
     /// </summary>
     public IReadOnlyList<(OwnRule Rule, OwnRuleSource Source)> ButtonRules(int relayCount)
     {
@@ -59,7 +74,9 @@ public sealed record TasmotaInputs(IReadOnlyList<int> Buttons, bool ButtonsDetac
             return [];
         }
 
-        return Sorted(Buttons.SelectMany(b => TasmotaApi.ButtonRelays(b, relayCount).Channels
+        // A shutter's button moves its shutter instead (FUNC_BUTTON_PRESSED): ShutterRules.
+        var shutterButtons = Shutters.Buttons;
+        return Sorted(Buttons.Where(b => !shutterButtons.Contains(b)).SelectMany(b => TasmotaApi.ButtonRelays(b, relayCount).Channels
             .Where(r => r <= relayCount)
             .Select(r => (new OwnRule(r, OwnRuleKind.InputToggle), new OwnRuleSource(OwnRuleSourceKind.Button, b, ThroughMqtt: false)))));
     }
@@ -125,7 +142,8 @@ public sealed record TasmotaInputs(IReadOnlyList<int> Buttons, bool ButtonsDetac
             && Switches.SequenceEqual(other.Switches)
             && SwitchesDetached == other.SwitchesDetached
             && SwitchModes.SequenceEqual(other.SwitchModes)
-            && Topics.Equals(other.Topics);
+            && Topics.Equals(other.Topics)
+            && Shutters.Equals(other.Shutters);
     }
 
     public override int GetHashCode()

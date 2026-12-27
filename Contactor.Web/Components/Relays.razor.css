@@ -113,6 +113,11 @@ h1 {
     font-size: 14px;
 }
 
+/* "Contactor can't turn this off" in the warning (issue #674). */
+.offline ::deep .stays {
+    margin: 10px 0 4px;
+}
+
 .relays {
     flex: 1;
     padding: 4px 16px 16px;

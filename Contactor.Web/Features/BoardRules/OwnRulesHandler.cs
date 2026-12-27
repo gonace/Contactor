@@ -156,7 +156,8 @@ public sealed partial class OwnRulesHandler
     /// </summary>
     public bool CanTurnOff(int boardId, OwnRule rule)
     {
-        return _registry.Find(boardId) is { } board
+        return !Stays(boardId, rule)
+            && _registry.Find(boardId) is { } board
             && board.Capabilities.OwnRulesOrCantTell.TurnsOff
             && board.State.OwnRules?.CanTurnOff(rule) != false
             && board.State.OwnRules?.Unknown.Contains(rule.Relay) != true;
@@ -174,14 +175,27 @@ public sealed partial class OwnRulesHandler
     }
 
     /// <summary>
+    /// Whether <paramref name="rule"/> is one the app can't turn off that stays as it is (issue #674): a shutter's buttons
+    /// (<see cref="OwnRuleKind.Shutter"/>, also while the board's rules aren't known), or one the board's state names
+    /// among <see cref="OwnRules.Stays"/>. The screens show it in a group of its own, "Contactor can't turn this off",
+    /// with no "Turn off" and a "Keep" that works; "Turn them off" leaves it as it is, not kept.
+    /// </summary>
+    public bool Stays(int boardId, OwnRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return rule.Kind == OwnRuleKind.Shutter || _registry.Find(boardId)?.State.OwnRules?.Stays.Contains(rule) == true;
+    }
+
+    /// <summary>
     /// Whether <paramref name="rule"/> runs on the board right now and ends by itself: the board's state names it among
-    /// the rules the app can't turn off (<see cref="OwnRules.CantTurnOff"/>), e.g. a pulse or a timer started on the
-    /// VM208's own page. The screens show it in a group of its own, "Running on the board right now", with no "Turn off"
-    /// and a "Keep" that can't be pressed; <see cref="KeepAsync"/> refuses it until it has ended (issue #552).
+    /// the rules the app can't turn off (<see cref="OwnRules.CantTurnOff"/>) and not among those that stay
+    /// (<see cref="Stays"/>), e.g. a pulse or a timer started on the VM208's own page. The screens show it in a group of
+    /// its own, "Running on the board right now", with no "Turn off" and a "Keep" that can't be pressed;
+    /// <see cref="KeepAsync"/> refuses it until it has ended (issue #552).
     /// </summary>
     public bool RunsOnBoard(int boardId, OwnRule rule)
     {
-        return _registry.Find(boardId)?.State.OwnRules?.CantTurnOff.Contains(rule) == true;
+        return _registry.Find(boardId)?.State.OwnRules?.CantTurnOff.Contains(rule) == true && !Stays(boardId, rule);
     }
 
     /// <summary>

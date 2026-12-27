@@ -274,6 +274,38 @@ public static class TasmotaApi
     /// <summary>"<c>0</c> = disable use of MQTT switch topic" (docs, <c>SwitchTopic</c>), as <see cref="ButtonTopicOff"/>.</summary>
     public const string SwitchTopicOff = "SwitchTopic 0";
 
+    /// <summary>
+    /// The relays the shutters use (docs, <c>ShutterRelay&lt;x&gt;</c>): without an index or a value it answers every
+    /// shutter's start relay, <c>{"ShutterRelay1":1,"ShutterRelay2":3}</c>, <c>{}</c> with none (<c>CmndShutterRelay</c>,
+    /// <c>xdrv_27_shutter.ino</c>, <c>xdrv_27_esp32_shutter.ino</c>). <c>{"Command":"Unknown",…}</c> while the shutter
+    /// driver doesn't run (<c>SetOption80</c> 0, or a firmware without <c>USE_SHUTTER</c>). Only read.
+    /// </summary>
+    public const string ShutterRelayCommand = "ShutterRelay";
+
+    /// <summary>
+    /// The most shutters a device has: <c>MAX_SHUTTERS_ESP32</c> 16 (<c>xdrv_27_esp32_shutter.ino</c>); an ESP8266 has
+    /// <c>MAX_SHUTTERS</c> 4 (<c>tasmota.h</c>).
+    /// </summary>
+    public const int MaxShutters = 16;
+
+    /// <summary>
+    /// The most buttons a shutter's answer may list: 32, the ESP32's (<c>MAX_SHUTTERS_ESP32</c> * 2 button settings for
+    /// buttons 1 to 32); an ESP8266 has 4 (<c>MAX_SHUTTER_KEYS</c>).
+    /// </summary>
+    public const int MaxShutterButtons = 32;
+
+    /// <summary>
+    /// A shutter's buttons (docs, <c>ShutterButton&lt;x&gt;</c>): without a value it answers
+    /// <c>{"ShutterButton&lt;x&gt;":"&lt;text&gt;"}</c> (<c>CmndShutterButton</c>, <c>ResponseCmndIdxChar</c>), <c>-</c> for
+    /// none. Only read: the app never sends it with a value (see the README).
+    /// </summary>
+    public static string ShutterButton(int shutter)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(shutter, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(shutter, MaxShutters);
+        return string.Create(CultureInfo.InvariantCulture, $"ShutterButton{shutter}");
+    }
+
     /// <summary>The <c>SetOption</c> command's name, which its answer's key starts with (<c>D_CMND_SETOPTION</c>).</summary>
     public const string SetOptionCommand = "SetOption";
 
@@ -298,9 +330,9 @@ public static class TasmotaApi
     /// <summary>
     /// What the app can know and do about the device's own rules: it reads its timers, its rule sets, its
     /// <c>Interlock</c>, its <c>PulseTime</c> and its buttons and switches on GPIO pins, also through a button or switch
-    /// topic that reaches the device itself, and turns each off on a person's press. Buttons and switches a driver adds
-    /// without a pin, a shutter's buttons (its driver handles them whatever <c>SetOption73</c> says), an automation on the
-    /// MQTT broker, and any Berry script, it can't see.
+    /// topic that reaches the device itself, and turns each off on a person's press. It reads a shutter's buttons
+    /// (<c>ShutterButton</c>) too, but can't turn them off. Buttons and switches a driver adds without a pin, an
+    /// automation on the MQTT broker, and any Berry script, it can't see.
     /// </summary>
     public static OwnRulesAbility OwnRules { get; } = new(Reads: true, TurnsOff: true, MayHaveUnseen: true);
 
