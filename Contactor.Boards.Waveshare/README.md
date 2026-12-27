@@ -95,7 +95,8 @@ Frames from the wiki, unit 1:
 
 ## The app's client
 
-`WaveshareClient` keeps one TCP connection and sends one request at a time. Each request waits for its answer.
+`WaveshareClient` keeps one TCP connection and sends one request at a time. Each request waits for its answer. It
+reports no `ConnectionProblem`: it can't tell why a board refuses a connection.
 
 - Each request and each connection attempt has 5 s on `TimeProvider`.
 - The client reads only the length that the request expects, at most 256 bytes.
@@ -192,7 +193,10 @@ Relay n's mode is tied to input n ("corresponding input channel", §5.3.7). In m
 without the app; in mode 1 the board also ignores the app's commands for it: it echoes function 05 and the relay stays
 as it is (§1.5: "The linked mode output is controlled only by input and does not respond to commands", and the FAQ).
 
-These modes are the board's own rules (issue #497, `docs/ARCHITECTURE.md`, "The board's own rules"). The app never
+The 8-relay board without (B) or (C), the 16CH and the 30CH have no relay modes, so the app knows they have no own rules
+(`OwnRulesAbility.None` in `WaveshareModels`). The (B) and (C) state `ReadsAndTurnsOff`.
+
+The relay modes of the (B) and (C) are the board's own rules (issue #497, `docs/ARCHITECTURE.md`, "The board's own rules"). The app never
 changes them on its own:
 
 1. The client reads the 8 mode registers with one function 03 at the first reading on each new connection, and then

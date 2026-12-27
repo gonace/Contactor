@@ -286,6 +286,9 @@ inputs only. Such a change comes as `DevantechClient.AnalogChanged` and `Devante
 `StateChanged`, so the safety services are not woken by a value that moves a little on every poll. A change with a
 relay or an input comes as `StateChanged`, with the new analog values in it.
 
+The app can't tell whether the board has rules of its own that switch its relays: `DevantechModels` states
+`OwnRulesAbility.CantTell` for its own rules.
+
 `DevantechBoard`, `DevantechConnection` and `DevantechTraffic` are the adapters for the app. `Features/Devantech` in
 `Contactor.Web` registers them. `DevantechTraceText` puts each command in plain words. The polls and the answers that
 change nothing are routine.
