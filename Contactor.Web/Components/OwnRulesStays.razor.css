@@ -1,4 +1,4 @@
-/* "Contactor can't turn this off" (issue #674): as "Running on the board right now" (OwnRulesRunning), a small mono
+/* "Contactor can't turn this off" as "Running on the board right now" (OwnRulesRunning), a small mono
    heading, then each shutter in a dashed box, with a "Keep" that works. */
 .running {
     display: flex;

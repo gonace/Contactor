@@ -113,7 +113,7 @@ h1 {
     font-size: 14px;
 }
 
-/* "Contactor can't turn this off" in the warning (issue #674). */
+/* "Contactor can't turn this off" in the warning. */
 .offline ::deep .stays {
     margin: 10px 0 4px;
 }
