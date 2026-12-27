@@ -986,8 +986,8 @@ public sealed class SetupTests
         Assert.False(asking.IsCompleted);
         time.Advance(WaitTimeout);
 
-        Assert.False(await asking);
-        Assert.False(await BoardContact.AskAsync(gone, WaitTimeout, time, Cancel));
+        Assert.False(await Wait.ForAsync(asking));
+        Assert.False(await Wait.ForAsync(BoardContact.AskAsync(gone, WaitTimeout, time, Cancel)));
     }
 
     [Fact]
@@ -1051,7 +1051,7 @@ public sealed class SetupTests
         Assert.False(wait.IsCompleted);
         time.Advance(WaitTimeout);
 
-        Assert.Equal(BoardContactResult.NoAnswer, await wait);
+        Assert.Equal(BoardContactResult.NoAnswer, await Wait.ForAsync(wait));
     }
 
     // A board that refuses the connection says why at once: the wait ends then, not after its 10 s.
@@ -1095,7 +1095,7 @@ public sealed class SetupTests
         Assert.False(wait.IsCompleted);
         time.Advance(WaitTimeout);
 
-        Assert.Equal(BoardContactResult.NoAnswer, await wait);
+        Assert.Equal(BoardContactResult.NoAnswer, await Wait.ForAsync(wait));
     }
 
     // Issue #522: "Check again" asks the connection to try once more only while it waits after a refusal, never during
@@ -1399,7 +1399,7 @@ public sealed class SetupTests
         Assert.False(setUp.IsCompleted);
 
         await device.CutPowerAsync();
-        await setUp;
+        await Wait.ForAsync(setUp);
         await page.ClickAsync(PageRenderer.With("class", "back"));
         Assert.Contains("About you", await page.TextAsync(), StringComparison.Ordinal);
         Assert.Empty(page.Errors);

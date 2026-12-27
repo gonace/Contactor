@@ -45,4 +45,10 @@ internal static class Wait
     {
         return task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
     }
+
+    /// <summary>As <see cref="ForAsync{T}(Task{T})"/>, for a task with no result.</summary>
+    public static Task ForAsync(Task task)
+    {
+        return task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
+    }
 }
