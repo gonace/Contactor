@@ -6,18 +6,8 @@ namespace Contactor.Boards.Denkovi;
 /// </summary>
 public sealed class SmartDenProtocolException : Exception
 {
-    public SmartDenProtocolException()
-        : base("The board's answer wasn't a Modbus answer to the request.")
-    {
-    }
-
     public SmartDenProtocolException(string message)
         : base(message)
-    {
-    }
-
-    public SmartDenProtocolException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 
@@ -36,21 +26,6 @@ public sealed class SmartDenProtocolException : Exception
 /// <summary>The board answered with a Modbus exception (function | 0x80): it refused the request.</summary>
 public sealed class SmartDenRefusedException : Exception
 {
-    public SmartDenRefusedException()
-        : base("The board refused the request.")
-    {
-    }
-
-    public SmartDenRefusedException(string message)
-        : base(message)
-    {
-    }
-
-    public SmartDenRefusedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="code">The Modbus exception code.</param>
     /// <param name="frame">The whole exception answer.</param>
     public SmartDenRefusedException(byte code, byte[] frame)

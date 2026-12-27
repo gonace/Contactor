@@ -6,18 +6,8 @@ namespace Contactor.Boards.Waveshare;
 /// </summary>
 public sealed class WaveshareProtocolException : Exception
 {
-    public WaveshareProtocolException()
-        : base("The board's answer wasn't a Modbus answer to the request.")
-    {
-    }
-
     public WaveshareProtocolException(string message)
         : base(message)
-    {
-    }
-
-    public WaveshareProtocolException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 
@@ -36,21 +26,6 @@ public sealed class WaveshareProtocolException : Exception
 /// <summary>The board answered with a Modbus exception (function | 0x80): it refused the request.</summary>
 public sealed class WaveshareRefusedException : Exception
 {
-    public WaveshareRefusedException()
-        : base("The board refused the request.")
-    {
-    }
-
-    public WaveshareRefusedException(string message)
-        : base(message)
-    {
-    }
-
-    public WaveshareRefusedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="code">The Modbus exception code.</param>
     /// <param name="frame">The whole exception answer.</param>
     public WaveshareRefusedException(byte code, byte[] frame)

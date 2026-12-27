@@ -6,18 +6,8 @@ namespace Contactor.Boards.Advantech;
 /// </summary>
 public sealed class AdamProtocolException : Exception
 {
-    public AdamProtocolException()
-        : base("The module's answer wasn't a Modbus answer to the request.")
-    {
-    }
-
     public AdamProtocolException(string message)
         : base(message)
-    {
-    }
-
-    public AdamProtocolException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 
@@ -36,21 +26,6 @@ public sealed class AdamProtocolException : Exception
 /// <summary>The module answered with a Modbus exception (function | 0x80): it refused the request.</summary>
 public sealed class AdamRefusedException : Exception
 {
-    public AdamRefusedException()
-        : base("The module refused the request.")
-    {
-    }
-
-    public AdamRefusedException(string message)
-        : base(message)
-    {
-    }
-
-    public AdamRefusedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="code">The Modbus exception code.</param>
     /// <param name="frame">The whole exception answer.</param>
     public AdamRefusedException(byte code, byte[] frame)

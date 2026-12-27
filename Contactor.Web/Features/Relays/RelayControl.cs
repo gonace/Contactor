@@ -447,16 +447,6 @@ public sealed class RelayInGroupException : InvalidOperationException
         : base("The relay is in a group; turn it on and off through the group.")
     {
     }
-
-    public RelayInGroupException(string message)
-        : base(message)
-    {
-    }
-
-    public RelayInGroupException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
 }
 
 /// <summary>
@@ -469,16 +459,6 @@ public sealed class RelayUnavailableException : InvalidOperationException
         : base("The board controls this relay itself and ignores commands for it; reset it to control it from the app.")
     {
     }
-
-    public RelayUnavailableException(string message)
-        : base(message)
-    {
-    }
-
-    public RelayUnavailableException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
 }
 
 /// <summary>
@@ -489,16 +469,6 @@ public sealed class RelayPulsingException : InvalidOperationException
 {
     public RelayPulsingException()
         : base("The relay is pulsing; switch it once the pulse has ended.")
-    {
-    }
-
-    public RelayPulsingException(string message)
-        : base(message)
-    {
-    }
-
-    public RelayPulsingException(string message, Exception innerException)
-        : base(message, innerException)
     {
     }
 }

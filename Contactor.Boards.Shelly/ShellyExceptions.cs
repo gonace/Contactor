@@ -6,11 +6,6 @@ namespace Contactor.Boards.Shelly;
 /// </summary>
 public sealed class ShellyProtocolException : Exception
 {
-    public ShellyProtocolException()
-        : base("The device's answer wasn't what a Shelly sends.")
-    {
-    }
-
     public ShellyProtocolException(string message)
         : base(message)
     {
@@ -25,21 +20,6 @@ public sealed class ShellyProtocolException : Exception
 /// <summary>The device asks for a password and the app has none, or it refused the password.</summary>
 public sealed class ShellyAccessDeniedException : Exception, IConnectionProblemSource
 {
-    public ShellyAccessDeniedException()
-        : base("The Shelly refused the password.")
-    {
-    }
-
-    public ShellyAccessDeniedException(string message)
-        : base(message)
-    {
-    }
-
-    public ShellyAccessDeniedException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="message">What is wrong, in English, without the password.</param>
     /// <param name="problem">Which of the two it is, for the screens.</param>
     public ShellyAccessDeniedException(string message, ConnectionProblem problem)
@@ -77,21 +57,6 @@ public enum ShellyMismatch
 /// <summary>The device at the address isn't one the app can use as the chosen entry: the app switches nothing on it.</summary>
 public sealed class ShellyWrongDeviceException : Exception, IConnectionProblemSource
 {
-    public ShellyWrongDeviceException()
-        : base("The device at this address isn't a Shelly the app can use.")
-    {
-    }
-
-    public ShellyWrongDeviceException(string message)
-        : base(message)
-    {
-    }
-
-    public ShellyWrongDeviceException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="message">What is wrong, in plain English.</param>
     /// <param name="mismatch">Which of the checks it failed.</param>
     /// <param name="problem">
@@ -123,16 +88,6 @@ public sealed class ShellyThrottledException : Exception, IConnectionProblemSour
     {
     }
 
-    public ShellyThrottledException(string message)
-        : base(message)
-    {
-    }
-
-    public ShellyThrottledException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="problem">For the screens: asked to wait; null for none.</param>
     public ShellyThrottledException(ConnectionProblem? problem)
         : this()
@@ -150,21 +105,6 @@ public sealed class ShellyThrottledException : Exception, IConnectionProblemSour
 /// <summary>The device answered a request with an error frame, e.g. -109 "Overtemp condition present".</summary>
 public sealed class ShellyRpcException : Exception
 {
-    public ShellyRpcException()
-        : base("The Shelly refused the request.")
-    {
-    }
-
-    public ShellyRpcException(string message)
-        : base(message)
-    {
-    }
-
-    public ShellyRpcException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
     /// <param name="error">The device's error, its own message included.</param>
     public ShellyRpcException(ShellyRpcError error)
         : base(error?.ToString())
