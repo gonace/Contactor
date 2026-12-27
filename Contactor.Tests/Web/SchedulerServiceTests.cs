@@ -20,9 +20,8 @@ public sealed class SchedulerServiceTests
     {
         await using var rig = await BoardTestRig.StartAsync();
         var id = await AddScheduleAsync(rig, relayId: 2, 14, 5, 14, 10);
-        await rig.Scheduler.TickAsync(Cancel);
-
         var since = rig.ReceivedCount;
+        await rig.Scheduler.TickAsync(Cancel);
         await TickAtAsync(rig, 14, 4);
         await rig.SentCommandsArrivedAsync();
         Assert.False(rig.Received(Vm201Command.On, 2, since));
