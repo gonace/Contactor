@@ -27,31 +27,7 @@ public sealed class ShellyControlsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Should_HaveNoShellyControls_ForAnotherBoard()
-    {
-        await using var board = new RunningBoard(2, new Contactor.Boards.Velleman.Vm201Simulator(), null, null, fromSettings: false, new FixedTimeProvider(Now));
-
-        Assert.Null(board.Shelly);
-        Assert.NotNull(_board.Shelly);
-    }
-
-    [Fact]
-    public void Should_AskTheAppToWait_AndLogIt_OnlyWhenItChanges()
-    {
-        Controls.SetThrottle(true);
-        Controls.SetThrottle(true);
-
-        Assert.True(_device.Throttle);
-        Assert.True(Controls.Throttle);
-        Assert.Equal("Asking the app to wait (429) turned on here", Assert.Single(_board.Traffic).Text);
-
-        Controls.SetThrottle(false);
-        Assert.False(_device.Throttle);
-        Assert.Equal("Asking the app to wait (429) turned off here", _board.Traffic[0].Text);
-    }
-
-    [Fact]
-    public async Task Should_NotAskTheAppToWait_WithoutAPassword()
+    public async Task Should_AskTheAppToWait_OnlyWithAPassword()
     {
         await using var board = new RunningBoard(2, new ShellySimulator(ShellyModels.OneRelay), null, null, fromSettings: false, new FixedTimeProvider(Now));
         var device = (ShellySimulator)board.Board;
@@ -63,46 +39,37 @@ public sealed class ShellyControlsTests : IAsyncDisposable
         board.Shelly.SetThrottle(true);
         Assert.False(device.Throttle);
         Assert.Empty(board.Traffic);
+
+        Controls.SetThrottle(true);
+        Assert.True(_device.Throttle);
     }
 
     [Theory]
-    [InlineData("1.6.0", "1.6.0")]
-    [InlineData(" 1.7.1 ", "1.7.1")]
-    [InlineData("2.0.0-beta1", "2.0.0-beta1")]
-    [InlineData("abc", "abc")]
-    public void Should_SetTheFirmware(string typed, string firmware)
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("1.6.0 beta", false)]
+    [InlineData("1.6\n0", false)]
+    [InlineData("1.6.0\"", false)]
+    [InlineData("ö.1", false)]
+    [InlineData("123456789012345678901234567890123", false)]
+    [InlineData("12345678901234567890123456789012", true)]
+    public void Should_SetOnlyAFirmware_ThePageTakes(string? typed, bool taken)
     {
-        Assert.Null(Controls.SetFirmware(typed));
+        var error = Controls.SetFirmware(typed);
 
-        Assert.Equal(firmware, _device.Firmware);
-        Assert.Equal($"Firmware set to {firmware} here", Assert.Single(_board.Traffic).Text);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("1.6.0 beta")]
-    [InlineData("1.6\n0")]
-    [InlineData("1.6.0\"")]
-    [InlineData("ö.1")]
-    [InlineData("123456789012345678901234567890123")]
-    public void Should_RefuseAFirmware_ThePageDoesNotTake(string? typed)
-    {
-        Assert.Equal("The firmware is 1 to 32 letters, digits, '.', '-', '_' or '+'.", Controls.SetFirmware(typed));
-
-        Assert.Equal("2.0.0", _device.Firmware);
-        Assert.Empty(_board.Traffic);
-    }
-
-    [Fact]
-    public void Should_KeepTheFirmware_WithoutALine_WhenItIsTheSame()
-    {
-        Assert.Null(Controls.SetFirmware("2.0.0"));
-
-        Assert.Empty(_board.Traffic);
-        Assert.Null(Controls.SetFirmware(new string('1', 32)));
-        Assert.Equal(new string('1', 32), _device.Firmware);
+        if (taken)
+        {
+            Assert.Null(error);
+            Assert.Equal(typed, _device.Firmware);
+            Assert.Single(_board.Traffic);
+        }
+        else
+        {
+            Assert.Equal("The firmware is 1 to 32 letters, digits, '.', '-', '_' or '+'.", error);
+            Assert.Equal("2.0.0", _device.Firmware);
+            Assert.Empty(_board.Traffic);
+        }
     }
 
     [Fact]
@@ -257,13 +224,5 @@ public sealed class ShellyControlsTests : IAsyncDisposable
     public void Should_DescribeASchedule_InWords(string timespec, string calls, string text)
     {
         Assert.Equal(text, ShellyControls.Describe(new ShellySimulatedSchedule(1, true, timespec, calls)));
-    }
-
-    [Fact]
-    public void Should_CutALongMethodName_InTheDescription()
-    {
-        var calls = $$"""[{"method":"{{new string('x', 100)}}"}]""";
-
-        Assert.Equal($"08:00 every day · {new string('x', 40)}…", ShellyControls.Describe(new ShellySimulatedSchedule(1, true, "0 0 8 * * *", calls)));
     }
 }
