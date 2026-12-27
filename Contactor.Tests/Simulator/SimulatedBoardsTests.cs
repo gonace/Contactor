@@ -10,6 +10,10 @@ using Contactor.Boards.Velleman;
 using Contactor.Boards.Waveshare;
 using Contactor.Simulator;
 using Contactor.Tests.Web;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -589,6 +593,46 @@ public sealed class SimulatedBoardsTests : IAsyncDisposable
         }
 
         Assert.Equal(25, _boards.Boards.Count);
+    }
+
+    // Simulator:MaxBoards reaches the boards the page adds: the demo's bound per visitor (Issue #60).
+    [Fact]
+    public async Task Should_TakeTheBoardLimit_FromTheSettings()
+    {
+        await using var app = new WebApplicationFactory<Contactor.Simulator.Program>().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureLogging(logging => logging.ClearProviders());
+            builder.UseSetting("Simulator:Boards:0:Type", "vm201");
+            builder.UseSetting("Simulator:Boards:0:Port", FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.UseSetting("Simulator:MaxBoards", "2");
+        });
+        using var http = app.CreateClient();
+        var boards = app.Services.GetRequiredService<SimulatedBoards>();
+
+        Assert.Null(boards.Add("vm201", FreePort(), "", ""));
+        Assert.Equal("You can have at most 2 boards.", boards.Add("vm201", FreePort(), "", ""));
+    }
+
+    // Started through Main itself, with the simulator's name for its static files. Through WebApplicationFactory, Main
+    // starts the host on its own thread: when that start fails and disposes the host before the factory starts it too,
+    // the factory throws ObjectDisposedException instead. The board in the settings is of no known model, so a check
+    // that let the limit through fails at once instead of running.
+    [Fact]
+    public void Should_RefuseToStart_OnABoardLimitBelowOne()
+    {
+        string[] args =
+        [
+            "--applicationName=Contactor.Simulator",
+            "--urls=http://127.0.0.1:0",
+            "--Logging:LogLevel:Default=None",
+            "--Simulator:MaxBoards=0",
+            "--Simulator:Boards:0:Type=none",
+            "--Simulator:Boards:0:Port=1",
+        ];
+
+        var error = Assert.Throws<OptionsValidationException>(() => Contactor.Simulator.Program.Main(args));
+
+        Assert.Contains("Simulator:MaxBoards", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
