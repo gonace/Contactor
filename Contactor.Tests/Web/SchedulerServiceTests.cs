@@ -22,7 +22,10 @@ public sealed class SchedulerServiceTests
         var id = await AddScheduleAsync(rig, relayId: 2, 14, 5, 14, 10);
         await rig.Scheduler.TickAsync(Cancel);
 
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 14, 4);
+        await rig.SentCommandsArrivedAsync();
+        Assert.False(rig.Received(Vm201Command.On, 2, since));
         Assert.False(rig.Client.State.IsOn(2));
 
         await TickAtAsync(rig, 14, 5);
@@ -111,9 +114,12 @@ public sealed class SchedulerServiceTests
 
         await rig.Control.TurnOffAsync(1, Jane, Cancel);
         await Wait.UntilAsync(() => !rig.Client.State.IsOn(1));
+        var since = rig.ReceivedCount;
         await TickAtAsync(rig, 14, 6);
         await TickAtAsync(rig, 14, 7);
+        await rig.SentCommandsArrivedAsync();
 
+        Assert.False(rig.Received(Vm201Command.On, 1, since));
         Assert.False(rig.Client.State.IsOn(1));
     }
 
