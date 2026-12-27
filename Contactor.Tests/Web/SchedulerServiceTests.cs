@@ -255,7 +255,6 @@ public sealed class SchedulerServiceTests
         await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         await TickAtAsync(rig, 14, 10);
         await Wait.UntilAsync(() => !rig.Client.State.IsOn(2));
-        await rig.Client.RequestStatusAsync(Cancel);
         await rig.StatusesRecordedAsync();
 
         Assert.DoesNotContain(await rig.EventsAsync(), e => e.Actor == EventActors.External && e.Action != EventActions.InputChanged);
