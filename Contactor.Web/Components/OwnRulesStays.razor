@@ -1,0 +1,112 @@
+@using Contactor.Boards
+@using Contactor.Web.Features.BoardRules
+@inject OwnRulesHandler Handler
+@inject OwnRulesText Words
+
+@* The board's own rules the app can't turn off that stay as they are (issue #674), e.g. a Tasmota device's shutter
+   buttons, which only its own console changes: a group of their own, "Contactor can't turn this off", one dashed box
+   per shutter naming its relays, with a lock, why, and a "Keep" that works (where the page gives one, OnKeep). Kept,
+   the box says so instead. In the step while a board is added, a line that "Turn them off" leaves it as it is, and no
+   "Keep" (the step's "Keep them" keeps it with the others). Shared by the board's card, the warning on Relays and that
+   step. Nothing without such a rule. *@
+@if (Rules.Count > 0)
+{
+    <section class="running stays" aria-label="@Texts["OwnRules.Stays.Title"]">
+        <p class="title">@Texts["OwnRules.Stays.Title"]</p>
+        @foreach (var (shutter, rules) in Boxes())
+        {
+            var relays = rules.Select(r => r.Relay).Distinct().Order().ToList();
+            var kept = Kept is { } keptRules && rules.All(keptRules.Contains);
+            <div class="run" @key="shutter">
+                <div class="what">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                    <div class="text">
+                        <span class="label">@Words.StaysLabel(shutter, relays, withRelays: !InStep)</span>
+                        <span class="name">@Words.StaysNames([.. relays.Select(Name)])</span>
+                        @if (kept)
+                        {
+                            <span class="kept-note">@Texts["OwnRules.Kept"]</span>
+                        }
+                        <span class="why">@Texts["OwnRules.Stays.Why"]</span>
+                        @if (InStep)
+                        {
+                            <span class="step-line">@Texts["OwnRules.Stays.StepLine"]</span>
+                        }
+                    </div>
+                </div>
+                @if (!kept && OnKeep.HasDelegate)
+                {
+                    <button type="button" class="keep" disabled="@Disabled" @onclick="() => OnKeep.InvokeAsync([.. rules.Where(r => Kept?.Contains(r) != true)])">@Texts["OwnRules.Keep"]</button>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>The board the rules are on.</summary>
+    [Parameter]
+    [EditorRequired]
+    public int BoardId { get; set; }
+
+    /// <summary>The rules to show, each one that stays (<see cref="OwnRulesHandler.Stays"/>).</summary>
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<OwnRule> Rules { get; set; } = [];
+
+    /// <summary>Those of <see cref="Rules"/> a person kept; a box whose rules are all kept says so and has no "Keep".</summary>
+    [Parameter]
+    public IReadOnlySet<OwnRule>? Kept { get; set; }
+
+    /// <summary>The relays' names by channel; a relay without one shows as "Relay 3".</summary>
+    [Parameter]
+    public IReadOnlyDictionary<int, string>? Names { get; set; }
+
+    /// <summary>In the step while a board is added: the label without the relays, and the line about "Turn them off".</summary>
+    [Parameter]
+    public bool InStep { get; set; }
+
+    /// <summary>"Keep" on a box, with its rules not kept yet; no "Keep" without it.</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<OwnRule>> OnKeep { get; set; }
+
+    /// <summary>Whether "Keep" waits, e.g. while another press is under way or the board doesn't answer.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    // One box per shutter the rules come from (OwnRuleSource.Shutter), in shutter order, each with its rules in relay
+    // order; a rule from two shutters (a button that moves every shutter) is in both. Rules from no shutter (the board
+    // doesn't say, e.g. while its rules aren't known) share a last box without one.
+    private IEnumerable<(int? Shutter, IReadOnlyList<OwnRule> Rules)> Boxes()
+    {
+        var boxes = new SortedDictionary<int, List<OwnRule>>();
+        foreach (var rule in Rules.OrderBy(r => r.Relay).ThenBy(r => r.Kind))
+        {
+            var shutters = Handler.Sources(BoardId, rule).Where(s => s.Kind == OwnRuleSourceKind.Shutter).Select(s => s.Number).Distinct().ToList();
+            foreach (var shutter in shutters.Count == 0 ? [0] : shutters)
+            {
+                if (!boxes.TryGetValue(shutter, out var list))
+                {
+                    boxes[shutter] = list = [];
+                }
+
+                list.Add(rule);
+            }
+        }
+
+        foreach (var (shutter, rules) in boxes.Where(b => b.Key > 0))
+        {
+            yield return (shutter, rules);
+        }
+
+        if (boxes.TryGetValue(0, out var none))
+        {
+            yield return (null, none);
+        }
+    }
+
+    private string Name(int channel)
+    {
+        return Names?.GetValueOrDefault(channel) is { Length: > 0 } name ? name : Texts["Relays.DefaultName", channel];
+    }
+}

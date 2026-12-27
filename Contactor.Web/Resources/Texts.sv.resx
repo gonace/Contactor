@@ -1028,6 +1028,9 @@
   <data name="Events.OwnRules.Found.Rule" xml:space="preserve">
     <value>{0} har en egen regel för relä {1}</value>
   </data>
+  <data name="Events.OwnRules.Found.Shutter" xml:space="preserve">
+    <value>En jalusis knappar på {0} slår om relä {1}</value>
+  </data>
   <data name="Events.OwnRules.Found.Timer" xml:space="preserve">
     <value>{0} har en egen timer för relä {1}</value>
   </data>
@@ -1045,6 +1048,9 @@
   </data>
   <data name="Events.OwnRules.FoundNew.Rule" xml:space="preserve">
     <value>{0} egna regel för relä {1} slogs på</value>
+  </data>
+  <data name="Events.OwnRules.FoundNew.Shutter" xml:space="preserve">
+    <value>En jalusis knappar på {0} slår nu om relä {1}</value>
   </data>
   <data name="Events.OwnRules.FoundNew.Timer" xml:space="preserve">
     <value>{0} egna timer för relä {1} slogs på</value>
@@ -2027,6 +2033,9 @@
   <data name="OwnRules.Card.Title.Rule" xml:space="preserve">
     <value>Kortets egna regler</value>
   </data>
+  <data name="OwnRules.Card.Title.Shutter" xml:space="preserve">
+    <value>Kortets ingångsregler</value>
+  </data>
   <data name="OwnRules.Card.Title.Timer" xml:space="preserve">
     <value>Kortets egna timers</value>
   </data>
@@ -2056,6 +2065,9 @@
   </data>
   <data name="OwnRules.CardLine.Rule" xml:space="preserve">
     <value>Kortets egen regel kan slå om det</value>
+  </data>
+  <data name="OwnRules.CardLine.Shutter" xml:space="preserve">
+    <value>Jalusins knappar på enheten kan slå om det</value>
   </data>
   <data name="OwnRules.CardLine.Timer" xml:space="preserve">
     <value>Reläet styrs också av en timer på kortet</value>
@@ -2144,11 +2156,29 @@
   <data name="OwnRules.Source.ButtonMqtt" xml:space="preserve">
     <value>Knapp {0}, via MQTT</value>
   </data>
+  <data name="OwnRules.Source.Shutter" xml:space="preserve">
+    <value>Jalusi {0}</value>
+  </data>
   <data name="OwnRules.Source.Switch" xml:space="preserve">
     <value>Brytare {0}</value>
   </data>
   <data name="OwnRules.Source.SwitchMqtt" xml:space="preserve">
     <value>Brytare {0}, via MQTT</value>
+  </data>
+  <data name="OwnRules.Stays.Shutter" xml:space="preserve">
+    <value>Jalusi {0}</value>
+  </data>
+  <data name="OwnRules.Stays.ShutterRelays" xml:space="preserve">
+    <value>Jalusi {0} · {1}</value>
+  </data>
+  <data name="OwnRules.Stays.StepLine" xml:space="preserve">
+    <value>Det blir kvar som det är när du stänger av de andra.</value>
+  </data>
+  <data name="OwnRules.Stays.Title" xml:space="preserve">
+    <value>Contactor kan inte stänga av det här</value>
+  </data>
+  <data name="OwnRules.Stays.Why" xml:space="preserve">
+    <value>Enhetens knappar för den här jalusin slår om de här reläerna. Contactor kan inte stänga av det: det går bara att ändra i enhetens egen konsol (Tasmota).</value>
   </data>
   <data name="OwnRules.Step.Intro_One" xml:space="preserve">
     <value>Den kan slå på och stänga av ett relä utan Contactor.</value>

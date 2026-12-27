@@ -66,7 +66,9 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
     /// <paramref name="powerOnState"/>: every rule of <see cref="Units"/>, each once, by relay and then kind, with the
     /// units behind them. A pulse timer turns its relays off some time after they go on, or with <c>PowerOnState</c> 5
     /// on some time after they go off (<c>ExecuteCommandPower</c>, <c>SRC_PULSETIMER</c>): an
-    /// <see cref="OwnRuleKind.AutoOff"/> or <see cref="OwnRuleKind.AutoOn"/> rule. Null when a pulse timer is set and
+    /// <see cref="OwnRuleKind.AutoOff"/> or <see cref="OwnRuleKind.AutoOn"/> rule. A shutter's buttons make a
+    /// <see cref="OwnRuleKind.Shutter"/> rule in no unit, among the rules the app can't turn off that stay
+    /// (<see cref="OwnRules.Stays"/>). Null when a pulse timer is set and
     /// <c>PowerOnState</c> is unknown: which of the two it is can't be told.
     /// </summary>
     public OwnRules? ToOwnRules(int relayCount, int? powerOnState)
@@ -82,16 +84,18 @@ public sealed record TasmotaRules(TasmotaTimers Timers, IReadOnlyList<TasmotaRul
         }
 
         var units = Units(relayCount, pulseKind);
-        if (units.Count == 0)
+        var shutters = Inputs.ShutterRules(relayCount);
+        if (units.Count == 0 && shutters.Count == 0)
         {
             return Contactor.Boards.OwnRules.Empty;
         }
 
-        List<OwnRule> rules = [.. units.SelectMany(u => u.Rules).Distinct().OrderBy(r => r.Relay).ThenBy(r => r.Kind)];
-        var sources = units.SelectMany(u => u.Sources)
+        // A shutter's buttons are in no unit: no command turns them off (the README), so they stay.
+        List<OwnRule> rules = [.. units.SelectMany(u => u.Rules).Concat(shutters.Select(s => s.Rule)).Distinct().OrderBy(r => r.Relay).ThenBy(r => r.Kind)];
+        var sources = units.SelectMany(u => u.Sources).Concat(shutters)
             .OrderBy(s => s.Rule.Relay).ThenBy(s => s.Rule.Kind).ThenBy(s => s.Source.ThroughMqtt).ThenBy(s => s.Source.Kind).ThenBy(s => s.Source.Number)
             .Select(s => KeyValuePair.Create(s.Rule, s.Source));
-        return new OwnRules(rules, units.Select(u => u.Rules), sources: sources);
+        return new OwnRules(rules, units.Select(u => u.Rules), sources: sources, stays: shutters.Select(s => s.Rule));
     }
 
     // One unit for every button or every switch, or for the button or switch topic, with each rule's sources; none when

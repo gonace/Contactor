@@ -402,6 +402,34 @@ public sealed class PersistenceTests
     }
 
     [Fact]
+    public async Task Should_RemoveShutterRules_WhenMigratedBackBeforeTheKind()
+    {
+        await using var database = TestDatabase.Create();
+        await database.Services.InitializeDatabaseAsync(relayCount: 8, Cancel);
+        await using (var db = await database.Factory.CreateDbContextAsync(Cancel))
+        {
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 1, Kind = OwnRuleKinds.Shutter, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 2, Kind = OwnRuleKinds.Shutter, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 3, Kind = OwnRuleKinds.AutoOff, FoundUtc = Earlier });
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 4, Kind = OwnRuleKinds.InputToggle, FoundUtc = Earlier });
+            await db.SaveChangesAsync(Cancel);
+            await db.GetService<IMigrator>().MigrateAsync("20261212143653_AddOwnRuleKindsRuleInterlockAutoOff", cancellationToken: Cancel);
+        }
+
+        await using (var db = await database.Factory.CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal([3, 4], await db.Database.SqlQueryRaw<int>("SELECT \"Channel\" AS \"Value\" FROM \"BoardOwnRule\" ORDER BY \"Channel\"").ToListAsync(Cancel));
+            await db.Database.MigrateAsync(Cancel);
+            db.BoardOwnRules.Add(new BoardOwnRule { BoardId = 1, Channel = 1, Kind = OwnRuleKinds.Shutter, FoundUtc = Earlier });
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        await using var check = await database.Factory.CreateDbContextAsync(Cancel);
+        var rows = await check.BoardOwnRules.AsNoTracking().OrderBy(r => r.Channel).ToListAsync(Cancel);
+        Assert.Equal([(1, OwnRuleKinds.Shutter), (3, OwnRuleKinds.AutoOff), (4, OwnRuleKinds.InputToggle)], rows.Select(r => (r.Channel, r.Kind)));
+    }
+
+    [Fact]
     public void Should_SaveEveryKindOfOwnRule_AndReadItBack()
     {
         Assert.Equal(Enum.GetValues<Contactor.Boards.OwnRuleKind>().Length, OwnRuleKinds.All.Count);

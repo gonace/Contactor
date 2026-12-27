@@ -63,6 +63,14 @@ public sealed class TasmotaTraceTextTests
         Assert.Equal("Clear the button topic", TasmotaTraceText.Request(TasmotaApi.ButtonTopicOff));
         Assert.Equal("Clear the switch topic", TasmotaTraceText.Request(TasmotaApi.SwitchTopicOff));
         Assert.Equal("Send SetOption73 0", TasmotaTraceText.Request("SetOption73 0"));
+        Assert.Equal("Ask for the shutters' relays", TasmotaTraceText.Request(TasmotaApi.ShutterRelayCommand));
+        Assert.Equal("Ask for shutter 16's buttons", TasmotaTraceText.Request(TasmotaApi.ShutterButton(16)));
+        Assert.Equal("Send ShutterButton1 0", TasmotaTraceText.Request("ShutterButton1 0"));
+        Assert.Equal("Send ShutterButton17", TasmotaTraceText.Request("ShutterButton17"));
+        Assert.Equal("Shutters: none", TasmotaTraceText.ShuttersRead(TasmotaShutters.None));
+        Assert.Equal(
+            "Shutters: 1 on relays 1 and 2 with buttons 1 and 2 (every shutter), 2 on relays 3 and 4 without buttons",
+            TasmotaTraceText.ShuttersRead(new TasmotaShutters([new TasmotaShutter(1, 1, [new TasmotaShutterButton(1, false), new TasmotaShutterButton(2, true)]), new TasmotaShutter(2, 3, [])])));
         Assert.Equal("Buttons and switches: button 1 and 2, switch 3", TasmotaTraceText.InputsRead([new(TasmotaInputKind.Button, 1), new(TasmotaInputKind.Button, 2), new(TasmotaInputKind.Switch, 3)]));
         Assert.Equal("Buttons and switches: none on the pins", TasmotaTraceText.InputsRead([]));
         Assert.Equal("Switch modes: switch 1 SwitchMode 15, switch 3 not named", TasmotaTraceText.SwitchModesRead([15, 0], [1, 3]));

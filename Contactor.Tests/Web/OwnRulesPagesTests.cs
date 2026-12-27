@@ -428,6 +428,58 @@ public sealed partial class OwnRulesPagesTests
         Assert.Empty(page.Errors);
     }
 
+    // A shutter's buttons (issue #674): a rule the app can't turn off that stays. One box per shutter naming its relays,
+    // in the warning on Relays and on the board's card, with no "Turn off" and a "Keep" that works; "Turn them off"
+    // never sends it. Kept, the card says so and the warning goes.
+    [Fact]
+    public async Task Should_ShowAShuttersButtons_AsARuleThatStays_WithAKeepThatWorks()
+    {
+        var board = Board();
+        await using var app = App(board);
+        await NameAsync(app, 3, "Blind – up");
+        await NameAsync(app, 4, "Blind – down");
+        var shutter3 = new OwnRule(3, OwnRuleKind.Shutter);
+        var shutter4 = new OwnRule(4, OwnRuleKind.Shutter);
+        var source = new OwnRuleSource(OwnRuleSourceKind.Shutter, 1, ThroughMqtt: false);
+        var rules = new OwnRules([shutter3, shutter4, Timer5], null, sources: [KeyValuePair.Create(shutter3, source), KeyValuePair.Create(shutter4, source)], stays: [shutter3, shutter4]);
+        await RulesAsync(app, board, rules);
+        var handler = app.Services.GetRequiredService<OwnRulesHandler>();
+        Assert.Equal((false, true, false), (handler.CanTurnOff(BoardId, shutter3), handler.Stays(BoardId, shutter3), handler.RunsOnBoard(BoardId, shutter3)));
+        Assert.Equal([Timer5], handler.TurnsOff(BoardId, rules));
+
+        var html = await PageAsync(app, "/");
+        var box = Box(html);
+        Assert.Contains("They can switch relays 3, 4 and 5 on and off without Contactor.", box, StringComparison.Ordinal);
+        Assert.Contains("Contactor can't turn this off", box, StringComparison.Ordinal);
+        Assert.Contains("SHUTTER 1 · RELAYS 3 AND 4", box, StringComparison.Ordinal);
+        Assert.Contains("Blind – up and Blind – down", box, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(box, ">Keep</button>"));
+        Assert.Empty(DisabledKeep().Matches(box));
+        Assert.DoesNotContain("Running on the board right now", box, StringComparison.Ordinal);
+        Assert.Contains("The shutter's buttons on the device can switch it", CardText(html, "relay/3"), StringComparison.Ordinal);
+        Assert.Contains("The shutter's buttons on the device can switch it", CardText(html, "relay/4"), StringComparison.Ordinal);
+
+        using (var relays = await PageRenderer.StartAsync<Relays>(app.Services, John, "John"))
+        {
+            // Relay 5's "Turn off the timer": the shutter's rules are never sent and stay.
+            await relays.ClickAsync(PageRenderer.WithText("Turn off the timer"));
+            Assert.Equal([shutter3, shutter4], board.State.OwnRules!.ToList());
+            Assert.Contains("\"relays\":[5]", (await EventsAsync(app)).Single().Details, StringComparison.Ordinal);
+
+            // "Keep": both of the shutter's rules are kept, each logged, and the warning goes.
+            await relays.ClickAsync(PageRenderer.WithText("Keep"));
+            await Wait.UntilAsync(() => Service(app).Rows(BoardId).All(r => r.KeptUtc is not null));
+            Assert.Equal(2, (await EventsAsync(app)).Count(e => e.Action == EventActions.BoardOwnRuleKept));
+            await Wait.UntilAsync(() => !relays.TextAsync().GetAwaiter().GetResult().Contains("Contactor can't turn this off", StringComparison.Ordinal));
+            Assert.Empty(relays.Errors);
+        }
+
+        var card = RulesCard(await PageAsync(app, $"/board/{BoardId}"));
+        Assert.Contains("SHUTTER 1 · RELAYS 3 AND 4", card, StringComparison.Ordinal);
+        Assert.Contains("Kept on purpose", card, StringComparison.Ordinal);
+        Assert.DoesNotContain("</button>", card, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Should_KeepAndTurnOff_FromTheBoardsPage()
     {

@@ -559,6 +559,9 @@
                 <span>@OwnRulesText.CanSwitch(rules)</span>
                 @* A rule that runs on the board right now, in a group of its own (issue #552). *@
                 <OwnRulesRunning BoardId="board.BoardId" Channels="@([.. rules.Where(r => OwnRules.RunsOnBoard(board.BoardId, r)).Select(r => r.Relay).Distinct()])" Names="RelayNames(board.BoardId)" />
+                @* A rule the app can't turn off that stays, e.g. a shutter's buttons (issue #674): with a "Keep", so the
+                   warning can go without leaving the page. "Turn them all off" leaves it as it is. *@
+                <OwnRulesStays BoardId="board.BoardId" Rules="@([.. rules.Where(r => OwnRules.Stays(board.BoardId, r))])" Names="RelayNames(board.BoardId)" Disabled="@(_busy || !board.State.IsConnected)" OnKeep="@(kept => KeepRulesAsync(board.BoardId, kept))" />
                 @* Only the rules the app can turn off: not a timer the board runs now and ends by itself. Each relay's card has
                    its own button (issue #616); this one turns them all off (TurnOffAllText). *@
                 @if (_shownTurnsOff.GetValueOrDefault(board.BoardId) is { Count: > 0 } turnsOff && TurnOffAllText(board.BoardId, turnsOff) is { } turnOffAll)
@@ -1337,6 +1340,40 @@
             // An exception that leaves the handler would end the page's live connection.
             Log.LogError(ex, "Turning off the own rules of relay board {BoardId} failed", boardId);
             _rulesError = (boardId, channel, Texts["Common.SomethingWrongTryAgain"]);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // "Keep" on rules the app can't turn off that stay (issue #674): each kept as on the board's page, at once; the
+    // warning goes once the rows say so. What went wrong shows in the warning.
+    private async Task KeepRulesAsync(int boardId, IReadOnlyList<OwnRule> rules)
+    {
+        if (_user is null || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _rulesError = null;
+        try
+        {
+            foreach (var rule in rules)
+            {
+                if (await OwnRules.KeepAsync(boardId, rule.Relay, rule.Kind, _user.Email, CancellationToken.None) is { } message)
+                {
+                    _rulesError = (boardId, null, message);
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // An exception that leaves the handler would end the page's live connection.
+            Log.LogError(ex, "Keeping the own rules of relay board {BoardId} failed", boardId);
+            _rulesError = (boardId, null, Texts["Common.SomethingWrongTryAgain"]);
         }
         finally
         {

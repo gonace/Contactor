@@ -524,7 +524,7 @@ public sealed class TasmotaClientTests
 
         // Button 3 toggles relay 3, and relay 1 at a double press with SetOption11 (no relay 4); switch 1 follows into
         // relay 1, switch 2 toggles relay 2 at a press; switch 4 (relay 1) in SwitchMode 15 switches nothing.
-        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, TasmotaApi.SwitchModesCommand];
+        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, TasmotaApi.SwitchModesCommand, TasmotaApi.ShutterRelayCommand];
         Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, .. inputsRead.Skip(1), TasmotaApi.State], simulator.Received);
         Assert.Equal(
             [new OwnRule(1, OwnRuleKind.InputToggle), new OwnRule(1, OwnRuleKind.InputEdge), new OwnRule(2, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle)],
@@ -549,7 +549,7 @@ public sealed class TasmotaClientTests
         Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], switches.AlsoOff);
         Assert.True(simulator.SwitchesDetached);
         Assert.Equal(OwnRules.Empty, run.Client.State.OwnRules);
-        Assert.Equal([TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand], simulator.Received.TakeLast(4));
+        Assert.Equal([TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, TasmotaApi.ShutterRelayCommand], simulator.Received.TakeLast(5));
 
         // Put back at the device: seen at the first poll a minute or more after the last read, never with every poll.
         simulator.SetButtonsDetached(false);
@@ -581,7 +581,7 @@ public sealed class TasmotaClientTests
         await Wait.UntilAsync(() => run.Client.State.IsConnected);
 
         // The button topic is the group topic: button 2 turns relay 2 on. The switch topic is another device's: none.
-        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, "SetOption3", TasmotaApi.FullTopicCommand, TasmotaApi.GroupTopicCommand];
+        string[] inputsRead = [TasmotaApi.GpioCommand, "SetOption73", "SetOption114", TasmotaApi.StatusCommand, "SetOption3", TasmotaApi.FullTopicCommand, TasmotaApi.GroupTopicCommand, TasmotaApi.ShutterRelayCommand];
         Assert.Equal([TasmotaApi.State, TasmotaApi.PowerOnStateCommand, .. RulesRead, .. inputsRead.Skip(1), TasmotaApi.State], simulator.Received);
         Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], run.Client.State.OwnRules!.ToList());
         Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Button, 2, ThroughMqtt: true)], run.Client.State.OwnRules!.SourcesOf(new OwnRule(2, OwnRuleKind.InputToggle)));
@@ -592,7 +592,7 @@ public sealed class TasmotaClientTests
         var before = simulator.Received.Count;
         var buttons = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.InputToggle)], Cancel);
         Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], buttons.Taken);
-        Assert.Equal([.. RulesRead, .. inputsRead.Skip(1), TasmotaApi.SwitchModesCommand, TasmotaApi.ButtonTopicOff, TasmotaApi.State], simulator.Received.Skip(before).Take(RulesRead.Length + inputsRead.Length + 2));
+        Assert.Equal([.. RulesRead, .. inputsRead.Skip(1).SkipLast(1), TasmotaApi.SwitchModesCommand, TasmotaApi.ShutterRelayCommand, TasmotaApi.ButtonTopicOff, TasmotaApi.State], simulator.Received.Skip(before).Take(RulesRead.Length + inputsRead.Length + 2));
         Assert.Equal("", simulator.Topics.ButtonTopic);
         Assert.Contains(run.Traces, t => t.Text == "Button topic cleared" && t.Direction == BoardTraceDirection.Received);
         Assert.Equal([new OwnRule(1, OwnRuleKind.InputEdge)], run.Client.State.OwnRules!.ToList());
@@ -619,6 +619,59 @@ public sealed class TasmotaClientTests
         Assert.Equal(
             [TasmotaApi.ButtonTopicOff, TasmotaApi.SwitchTopicOff, TasmotaApi.ButtonsOff, TasmotaApi.ButtonTopicOff],
             simulator.Received.Where(r => r.Contains("Topic ", StringComparison.Ordinal) || (r.StartsWith("SetOption", StringComparison.Ordinal) && r.Contains(' ', StringComparison.Ordinal))));
+    }
+
+    // A shutter's buttons (issue #674) are read with the buttons: ShutterRelay, then ShutterButton<x> for each shutter
+    // there is, only while the shutter driver runs. They make Shutter rules that stay: a turn-off of them is refused
+    // before anything is sent, a turn-off of the other buttons sends only SetOption73 1, and no command ever changes a
+    // shutter (ShutterButton<x> 0, ShutterRelay<x> 0, SetOption80 0).
+    [Fact]
+    public async Task Should_ReadAShuttersButtons_AndNeverSendAnythingToThem()
+    {
+        await using var simulator = Start(TasmotaModels.FourRelays);
+        simulator.SetButton(1, onPin: true);
+        simulator.SetButton(2, onPin: true);
+        simulator.SetShutterRelay(1, 3);
+        simulator.SetShutterButton(1, 1);
+        await using var run = ClientRun.Start(simulator, TasmotaModels.FourRelays, pollSeconds: 30);
+        await Wait.UntilAsync(() => run.Client.State.IsConnected);
+
+        // The driver off: "Unknown", and no ShutterButton is asked. Button 1 toggles relay 1 then.
+        Assert.Contains(TasmotaApi.ShutterRelayCommand, simulator.Received);
+        Assert.DoesNotContain(simulator.Received, r => r.StartsWith("ShutterButton", StringComparison.Ordinal));
+        Assert.Contains(run.Traces, t => t.Text == "Shutters: none");
+        Assert.Contains(new OwnRule(1, OwnRuleKind.InputToggle), run.Client.State.OwnRules!);
+
+        simulator.SetShuttersOn(true);
+        await run.PollAsync();
+        await run.PollAsync();
+        var own = run.Client.State.OwnRules!;
+        Shutter3And4(own);
+        Assert.DoesNotContain(new OwnRule(1, OwnRuleKind.InputToggle), own);
+        Assert.Contains("ShutterButton1", simulator.Received);
+        Assert.Contains(run.Traces, t => t.Text == "Shutters: 1 on relays 3 and 4 with button 1");
+        Assert.Contains(run.Traces, t => t.Text == "Ask for shutter 1's buttons");
+
+        var before = simulator.Received.Count;
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.Client.TurnOffOwnRulesAsync([new OwnRule(3, OwnRuleKind.Shutter)], Cancel));
+        Assert.Equal(before, simulator.Received.Count);
+
+        var buttons = await run.Client.TurnOffOwnRulesAsync([new OwnRule(2, OwnRuleKind.InputToggle)], Cancel);
+        Assert.Equal([new OwnRule(2, OwnRuleKind.InputToggle)], buttons.Taken);
+        Assert.True(simulator.ButtonsDetached);
+        Shutter3And4(run.Client.State.OwnRules!);
+        Assert.Equal(1, simulator.ShutterOfButton(1));
+        Assert.Equal(3, simulator.ShutterRelay(1));
+        Assert.True(simulator.ShuttersOn);
+        Assert.DoesNotContain(simulator.Received, r => r.StartsWith("Shutter", StringComparison.Ordinal) && r.Contains(' ', StringComparison.Ordinal));
+        Assert.DoesNotContain(simulator.Received, r => r.StartsWith("SetOption80", StringComparison.Ordinal));
+
+        static void Shutter3And4(OwnRules rules)
+        {
+            OwnRule[] shutter = [new(3, OwnRuleKind.Shutter), new(4, OwnRuleKind.Shutter)];
+            Assert.Equal(shutter, rules.Stays);
+            Assert.All(shutter, r => Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Shutter, 1, ThroughMqtt: false)], rules.SourcesOf(r)));
+        }
     }
 
     // MQTT off (SetOption3 0): no topic reaches the device, and FullTopic and GroupTopic aren't asked. No topic set: not

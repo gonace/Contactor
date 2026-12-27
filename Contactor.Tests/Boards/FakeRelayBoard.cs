@@ -436,7 +436,15 @@ internal sealed class FakeRelayBoard : IRelayBoard
             HashSet<OwnRule> gone = [.. taken, .. result.AlsoOff];
             List<OwnRule> left = [.. had.Where(r => !gone.Contains(r))];
             var units = had.Units.Where(u => !u.Any(taken.Contains)).Select(IReadOnlyCollection<OwnRule> (u) => [.. u.Where(left.Contains)]);
-            state = _state = Stamp(_state with { OwnRules = new OwnRules(left, units, had.CantTurnOff.Where(left.Contains)) });
+            state = _state = Stamp(_state with
+            {
+                OwnRules = new OwnRules(
+                    left,
+                    units,
+                    had.CantTurnOff.Where(left.Contains),
+                    sources: left.SelectMany(r => had.SourcesOf(r).Select(s => KeyValuePair.Create(r, s))),
+                    stays: had.Stays.Where(left.Contains)),
+            });
         }
 
         OwnRulesChanged?.Invoke(this, state);

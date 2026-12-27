@@ -19,10 +19,10 @@
     <h1 tabindex="-1" @ref="_heading">@Words.StepTitle(_rules)</h1>
     <p>@Words.StepIntro(_rules.Count)</p>
 </div>
-@if (_rules.Any(r => !_running.Contains(r.Relay)))
+@if (_rules.Any(Listed))
 {
     <ul class="rules">
-        @foreach (var rule in _rules.Where(r => !_running.Contains(r.Relay)))
+        @foreach (var rule in _rules.Where(Listed))
         {
             <li @key="rule">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
@@ -42,6 +42,9 @@
 }
 @* A rule that runs on the board right now, in a group of its own (issue #552): neither turned off nor kept here. *@
 <OwnRulesRunning BoardId="Board.BoardId" Channels="_running" />
+@* A rule the app can't turn off that stays, e.g. a shutter's buttons (issue #674): "Turn them off" leaves it as it is,
+   not kept, so Relays warns about it; "Keep them" keeps it with the others. *@
+<OwnRulesStays BoardId="Board.BoardId" Rules="_stays" InStep="true" />
 @* An input that switches a relay may be a switch on the wall (issue #622): keeping it is advice too. *@
 <p class="hint">@Words.Recommend(_rules.Count)@(Words.KeepInputs(_rules) is { } keepInputs ? " " + keepInputs : "")</p>
 @if (Words.AlsoTurnsOff(_also, null) is { } also)
@@ -71,6 +74,9 @@
 
     // The relays of _rules whose rule runs on the board right now (OwnRulesHandler.RunsOnBoard), in relay order.
     private IReadOnlyList<int> _running = [];
+
+    // The rules of _rules the app can't turn off that stay (OwnRulesHandler.Stays), in relay order.
+    private IReadOnlyList<OwnRule> _stays = [];
 
     // The other rules turning _turnsOff off takes with it (OwnRulesHandler.AlsoTurnsOff): none on a board that can't.
     private IReadOnlyList<OwnRule> _also = [];
@@ -189,6 +195,7 @@
         _rules = rules;
         _turnsOff = Handler.TurnsOff(Board.BoardId, rules);
         _running = Running(rules);
+        _stays = Stays(rules);
         _also = Also(_turnsOff);
         _sources = Sources(rules);
     }
@@ -211,6 +218,17 @@
     private IReadOnlyList<int> Running(IReadOnlyList<OwnRule> rules)
     {
         return [.. rules.Where(r => Handler.RunsOnBoard(Board.BoardId, r)).Select(r => r.Relay).Distinct().Order()];
+    }
+
+    private IReadOnlyList<OwnRule> Stays(IReadOnlyList<OwnRule> rules)
+    {
+        return [.. rules.Where(r => Handler.Stays(Board.BoardId, r))];
+    }
+
+    // A rule in the list: not one that runs on the board now or stays, each in a group of its own.
+    private bool Listed(OwnRule rule)
+    {
+        return !_running.Contains(rule.Relay) && !_stays.Contains(rule);
     }
 
     private IReadOnlyList<OwnRule> Also(IReadOnlyList<OwnRule> rules)
@@ -263,7 +281,7 @@
 
                 var now = Handler.ToAsk(_watched);
                 var turnsOff = Handler.TurnsOff(_watched, now);
-                if (!now.SequenceEqual(_rules) || !turnsOff.SequenceEqual(_turnsOff) || !Running(now).SequenceEqual(_running) || !Also(turnsOff).SequenceEqual(_also) || !SameSources(Sources(now)))
+                if (!now.SequenceEqual(_rules) || !turnsOff.SequenceEqual(_turnsOff) || !Running(now).SequenceEqual(_running) || !Stays(now).SequenceEqual(_stays) || !Also(turnsOff).SequenceEqual(_also) || !SameSources(Sources(now)))
                 {
                     Show(now);
                     StateHasChanged();

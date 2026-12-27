@@ -45,4 +45,11 @@ public enum OwnRuleKind
     /// <c>PulseTime</c>: an "on" from the app or a person doesn't last.
     /// </summary>
     AutoOff,
+
+    /// <summary>
+    /// A shutter's buttons on the board move it, switching its relays, e.g. a Tasmota device's <c>ShutterButton</c>
+    /// (issue #674). The app can't turn it off: the board names it among <see cref="OwnRules.Stays"/>, and a person may
+    /// keep it.
+    /// </summary>
+    Shutter,
 }

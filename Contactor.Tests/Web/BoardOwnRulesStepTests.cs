@@ -100,6 +100,45 @@ public sealed class BoardOwnRulesStepTests
         Assert.Empty(Errors(page));
     }
 
+    // A shutter's buttons (issue #674) can't be turned off and stay: the step shows them in their own box, by shutter,
+    // and says "Turn them off" leaves them as they are. "Turn it off" sends only relay 5's timer and goes on; the
+    // shutter's rules are neither sent nor kept, so Relays warns about them.
+    [Fact]
+    public async Task Should_LeaveAShuttersButtonsNotKept_WhenTheOthersAreTurnedOff()
+    {
+        var board = new FakeRelayBoard(ownRules: OwnRulesAbility.ReadsAndTurnsOff);
+        await using var app = App();
+        using var page = await PageRenderer.StartAsync<BoardNew>(app.Services, John, "John");
+        var live = await ToWhereAsync(app, page, board);
+        var shutter3 = new OwnRule(3, OwnRuleKind.Shutter);
+        var shutter4 = new OwnRule(4, OwnRuleKind.Shutter);
+        var source = new OwnRuleSource(OwnRuleSourceKind.Shutter, 1, ThroughMqtt: false);
+        var rules = new OwnRules([shutter3, shutter4, Timer5], null, sources: [KeyValuePair.Create(shutter3, source), KeyValuePair.Create(shutter4, source)], stays: [shutter3, shutter4]);
+        board.SetOwnRules(rules);
+        await page.ClickAsync(Button("Next"));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Contactor can't turn this off", text, StringComparison.Ordinal);
+        Assert.Contains("SHUTTER 1", text, StringComparison.Ordinal);
+        Assert.Contains("Relay 3 and Relay 4", text, StringComparison.Ordinal);
+        Assert.Contains("It stays as it is when you turn the others off.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Running on the board right now", text, StringComparison.Ordinal);
+        Assert.True(await page.HasAsync(Button("Keep them")));
+
+        await page.ClickAsync(Button("Turn it off"));
+
+        Assert.Contains("Name your relays", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Equal(1, board.OwnRulesTurnOffs);
+        Assert.Equal([shutter3, shutter4], board.State.OwnRules!.ToList());
+        var logged = Assert.Single(await EventsAsync(app, live.BoardId, EventActions.BoardOwnRulesTurnedOff));
+        Assert.Contains("\"relays\":[5]", logged.Details, StringComparison.Ordinal);
+        Assert.Empty(await EventsAsync(app, live.BoardId, EventActions.BoardOwnRuleKept));
+        var handler = app.Services.GetRequiredService<OwnRulesHandler>();
+        await Wait.UntilAsync(() => handler.Warnings(live.BoardId).Count == 2);
+        Assert.Equal([shutter3, shutter4], handler.Warnings(live.BoardId));
+        Assert.Empty(Errors(page));
+    }
+
     // The board takes the command, but its state keeps the timers: after 5 s on the app's clock the step says so and
     // stays, and "Turn them off" can be pressed again. A second press while one is under way sends nothing more.
     [Fact]

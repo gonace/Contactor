@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Contactor.Boards.Tasmota;
 
@@ -22,7 +23,7 @@ public readonly record struct TasmotaPowers(int Count, ulong On, bool Indexed, b
 /// may hold a key twice, e.g. <c>State</c> with <c>SetOption59</c>: a key twice with the same value is taken once, and
 /// twice with two values is an answer the app can't read. Only the top level is read.
 /// </summary>
-public static class TasmotaJson
+public static partial class TasmotaJson
 {
     // A State answer is flat but for "Wifi"; nothing the app reads is deeper.
     private static readonly JsonDocumentOptions Options = new() { MaxDepth = 8 };
@@ -481,6 +482,108 @@ public static class TasmotaJson
 
         return topics;
     }
+
+    /// <summary>
+    /// The shutters' start relays in the answer to <c>ShutterRelay</c>, <c>{"ShutterRelay1":1,"ShutterRelay2":3}</c>
+    /// (<c>CmndShutterRelay</c>), by shutter number from 1: up to the first left out or 0, as the driver counts its
+    /// shutters, at most <see cref="TasmotaApi.MaxShutters"/>. Empty for <c>{}</c> and for
+    /// <c>{"Command":"Unknown",…}</c>, a device whose shutter driver doesn't run. Throws
+    /// <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, or a start relay that isn't a whole
+    /// number from 0 to 32, or <c>{"Command":"Error",…}</c>.
+    /// </summary>
+    public static IReadOnlyList<int> ReadShutterRelays(ReadOnlySpan<byte> body)
+    {
+        switch (ReadRefusal(body))
+        {
+            case "Unknown":
+                return [];
+            case "Error":
+                throw new TasmotaProtocolException("The device didn't answer which relays its shutters use.");
+        }
+
+        using var document = Parse(body);
+        List<int> relays = [];
+        for (var number = 1; number <= TasmotaApi.MaxShutters; number++)
+        {
+            var key = string.Create(CultureInfo.InvariantCulture, $"{TasmotaApi.ShutterRelayCommand}{number}");
+            if (Single(document.RootElement, key) is not { } value)
+            {
+                break;
+            }
+
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var relay) || relay < 0 || relay > 32)
+            {
+                throw new TasmotaProtocolException($"The device names its {key} in a way the app can't read.");
+            }
+
+            if (relay == 0)
+            {
+                break;
+            }
+
+            relays.Add(relay);
+        }
+
+        return relays;
+    }
+
+    /// <summary>
+    /// A shutter's buttons in the answer to <c>ShutterButton&lt;x&gt;</c>, <c>{"ShutterButton1":"1 100 50 74 100 - - - 1 1"}</c>
+    /// (<c>CmndShutterButton</c>): <c>-</c> for none, otherwise one entry per button joined with <c>|</c>, each
+    /// <c>&lt;button&gt; &lt;p1&gt; &lt;p2&gt; &lt;p3&gt; &lt;ph&gt; &lt;m1&gt; &lt;m2&gt; &lt;m3&gt; &lt;mh&gt; &lt;mi&gt;</c>:
+    /// the button 1 to 32, four positions (read but not used) and five MQTT flags, <c>1</c> or <c>-</c>; <c>mi</c>, the
+    /// last, says a press moves every shutter. Null when the answer doesn't name it, e.g. <c>{"Command":"Error",…}</c>.
+    /// Throws <see cref="TasmotaProtocolException"/> for an answer that isn't a JSON object, or a text the app can't read.
+    /// </summary>
+    public static IReadOnlyList<TasmotaShutterButton>? ReadShutterButtons(ReadOnlySpan<byte> body, int shutter)
+    {
+        var key = TasmotaApi.ShutterButton(shutter);
+        using var document = Parse(body);
+        if (Single(document.RootElement, key) is not { } value)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } text)
+        {
+            throw new TasmotaProtocolException($"The device names its {key} in a way the app can't read.");
+        }
+
+        if (text == "-")
+        {
+            return [];
+        }
+
+        var entries = text.Split('|');
+        if (entries.Length > TasmotaApi.MaxShutterButtons)
+        {
+            throw new TasmotaProtocolException($"The device names more buttons in its {key} than a shutter can have.");
+        }
+
+        List<TasmotaShutterButton> buttons = [];
+        foreach (var entry in entries)
+        {
+            var fields = entry.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length != 10
+                || !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var button)
+                || button < 1 || button > TasmotaApi.MaxShutterButtons
+                || !fields.Skip(1).Take(4).All(ShutterPosition().IsMatch)
+                || fields.Skip(5).Any(f => f is not ("1" or "-")))
+            {
+                throw new TasmotaProtocolException($"The device names a button in its {key} in a way the app can't read.");
+            }
+
+            buttons.Add(new TasmotaShutterButton(button, AllShutters: fields[9] == "1"));
+        }
+
+        return buttons;
+    }
+
+    // A shutter button's position as CmndShutterButton writes it: a number, "t" (toggle) or "-" (none); on an ESP32 also
+    // a step, "++n" or "--n" (" -%d" with a negative step), and a tilt after "/": "t" (toggle), "++n", "--n" or a number,
+    // possibly negative (xdrv_27_esp32_shutter.ino).
+    [GeneratedRegex(@"\A(?:-|t|[0-9]{1,3}|\+\+[0-9]{1,3}|--[0-9]{1,3})(?:/(?:t|\+\+[0-9]{1,3}|--[0-9]{1,3}|-?[0-9]{1,3}))?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ShutterPosition();
 
     /// <summary>
     /// The device's name in a <c>Status</c> answer (<c>CmndStatus</c> without a value):

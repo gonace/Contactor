@@ -662,6 +662,13 @@
                                                 <input type="checkbox" checked="@tasmota.SwitchesDetached" disabled="@poweredOff" @onchange="e => tasmota.SetSwitchesDetached(e.Value is true)" />
                                                 Switches detached (SetOption114 1): no switch switches a relay
                                             </label>
+                                            @if (tasmota.ShutterStart >= 1)
+                                            {
+                                                <label class="check">
+                                                    <input type="checkbox" checked="@tasmota.HasShutter" disabled="@poweredOff" @onchange="e => tasmota.SetShutter(e.Value is true)" />
+                                                    Shutter 1 on relays @tasmota.ShutterStart and @(tasmota.ShutterStart + 1), moved by button 1 (SetOption80 1): the app can't turn it off
+                                                </label>
+                                            }
                                         </div>
                                         <h4 class="label" id="timers-refused-head">WHEN THE APP READS OR TURNS THEM OFF</h4>
                                         <div class="schedule-list" role="group" aria-labelledby="timers-refused-head">
@@ -674,7 +681,7 @@
                                                 No rules (a firmware built without USE_RULES)
                                             </label>
                                         </div>
-                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, a rule set with Rule&lt;x&gt; 0, the interlock with Interlock 0 and a pulse timer with PulseTime&lt;x&gt; 0, each keeping the rest of it. A pulse timer ends with Run now; with PowerOnState 5 it turns its relay on instead. The rule sets' rules don't run. A button's press and a switch's press or change are under Run now; the app detaches every button with SetOption73 1 and every switch with SetOption114 1. Multi-presses and holds aren't simulated. ButtonTopic, SwitchTopic and SetOption3 are set with the device's own commands, e.g. ButtonTopic 1; a detached button's or switch's press through its topic is then under Run now.</span>
+                                        <span class="hint">A timer added here runs every day and repeats. The app turns a timer off with Timer&lt;x&gt; {"Enable":0}, a rule set with Rule&lt;x&gt; 0, the interlock with Interlock 0 and a pulse timer with PulseTime&lt;x&gt; 0, each keeping the rest of it. A pulse timer ends with Run now; with PowerOnState 5 it turns its relay on instead. The rule sets' rules don't run. A button's press and a switch's press or change are under Run now; the app detaches every button with SetOption73 1 and every switch with SetOption114 1. Multi-presses and holds aren't simulated. ButtonTopic, SwitchTopic and SetOption3 are set with the device's own commands, e.g. ButtonTopic 1; a detached button's or switch's press through its topic is then under Run now. A shutter's button opens its shutter instead of toggling its relay, also under Run now; the app reads ShutterRelay and ShutterButton&lt;x&gt; and never changes them.</span>
                                     }
                                     @if (current.Switches.RestartRelays is { } restartRelays)
                                     {

@@ -143,8 +143,18 @@ public static class TasmotaTraceText
                 return "Clear the button topic";
             case TasmotaApi.SwitchTopicOff:
                 return "Clear the switch topic";
+            case TasmotaApi.ShutterRelayCommand:
+                return "Ask for the shutters' relays";
             default:
                 break;
+        }
+
+        if (name.StartsWith("ShutterButton", StringComparison.OrdinalIgnoreCase)
+            && value.Length == 0
+            && int.TryParse(name.AsSpan("ShutterButton".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var shutter)
+            && shutter >= 1 && shutter <= TasmotaApi.MaxShutters)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"Ask for shutter {shutter}'s buttons");
         }
 
         if (command == TasmotaApi.SetOption(TasmotaApi.ButtonsDetachedOption))
@@ -391,6 +401,32 @@ public static class TasmotaTraceText
         }
 
         return "Topics: " + string.Join(", ", parts) + (topics.Mqtt == false ? ", MQTT off" : "");
+    }
+
+    /// <summary>
+    /// The shutters as read: "Shutters: none", "Shutters: 1 on relays 3 and 4 with button 1 (every shutter)", "Shutters:
+    /// 1 on relays 1 and 2 with buttons 1 and 2, 2 on relays 3 and 4 without buttons".
+    /// </summary>
+    public static string ShuttersRead(TasmotaShutters shutters)
+    {
+        ArgumentNullException.ThrowIfNull(shutters);
+        if (shutters.Shutters.Count == 0)
+        {
+            return "Shutters: none";
+        }
+
+        return "Shutters: " + string.Join(", ", shutters.Shutters.Select(s =>
+        {
+            var relays = string.Create(CultureInfo.InvariantCulture, $"{s.Number} on relays {s.StartRelay} and {s.StartRelay + 1}");
+            if (s.Buttons.Count == 0)
+            {
+                return relays + " without buttons";
+            }
+
+            var numbers = s.Buttons.Select(b => b.Button.ToString(CultureInfo.InvariantCulture) + (b.AllShutters ? " (every shutter)" : "")).ToList();
+            var list = numbers.Count == 1 ? numbers[0] : string.Join(", ", numbers.Take(numbers.Count - 1)) + " and " + numbers[^1];
+            return $"{relays} with {(numbers.Count == 1 ? "button" : "buttons")} {list}";
+        }));
     }
 
     // A PulseTime setting as time: 1 to 111 in tenths of a second, from 112 in seconds less 100 (docs, PulseTime).

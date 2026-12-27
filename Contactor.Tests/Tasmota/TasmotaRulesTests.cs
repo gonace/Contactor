@@ -126,6 +126,45 @@ public sealed class TasmotaRulesTests
         Assert.Equal(OwnRules.Empty, new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], grouped).ToOwnRules(3, TasmotaApi.PowerOnSaved));
     }
 
+    // A shutter's buttons on the pins (issue #674) make a Shutter rule on its two relays, those within the relay count,
+    // with the shutter as the source: in no unit, among the rules the app can't turn off that stay. A button with mi set
+    // moves every shutter. A shutter's button doesn't toggle its own relay, so the buttons' unit leaves it out.
+    [Fact]
+    public void Should_MakeAShuttersButtons_ARuleThatStays()
+    {
+        var shutters = new TasmotaShutters([
+            new TasmotaShutter(1, 3, [new TasmotaShutterButton(1, AllShutters: false)]),
+            new TasmotaShutter(2, 1, [new TasmotaShutterButton(4, AllShutters: false)]),
+        ]);
+        var inputs = new TasmotaInputs([1, 2], false, [], false, []) { Shutters = shutters };
+        var rules = new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0, 0], inputs);
+
+        var own = rules.ToOwnRules(relayCount: 4, powerOnState: TasmotaApi.PowerOnSaved)!;
+
+        // Button 4 isn't on a pin: shutter 2 makes no rule. Button 2 toggles relay 2 (and relay 3 at a double press).
+        OwnRule[] expected = [new(3, OwnRuleKind.Shutter), new(4, OwnRuleKind.Shutter)];
+        Assert.Equal(
+            [new OwnRule(2, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.InputToggle), new OwnRule(3, OwnRuleKind.Shutter), new OwnRule(4, OwnRuleKind.Shutter)],
+            own.ToList());
+        Assert.Equal(expected, own.Stays);
+        Assert.Equal(expected, own.CantTurnOff);
+        Assert.All(expected, e => Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Shutter, 1, false)], own.SourcesOf(e)));
+        Assert.Equal([TasmotaApi.ButtonsOff], rules.Units(4, OwnRuleKind.AutoOff).Select(u => u.Command));
+        Assert.DoesNotContain(rules.Units(4, OwnRuleKind.AutoOff).SelectMany(u => u.Rules), r => r.Kind == OwnRuleKind.Shutter);
+
+        // With mi set, button 1 moves shutter 2 too: relays 1 and 2 as well. With 3 relays, shutter 1 has only relay 3.
+        var every = inputs with { Shutters = new TasmotaShutters([shutters.Shutters[0] with { Buttons = [new TasmotaShutterButton(1, AllShutters: true)] }, shutters.Shutters[1]]) };
+        var everyOwn = new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0], every).ToOwnRules(3, TasmotaApi.PowerOnSaved)!;
+        Assert.Equal([1, 2, 3], everyOwn.Stays.Select(r => r.Relay));
+        Assert.Equal([new OwnRuleSource(OwnRuleSourceKind.Shutter, 1, false)], everyOwn.SourcesOf(new OwnRule(1, OwnRuleKind.Shutter)));
+
+        // Only shutter buttons on the pins: rules that stay, no unit at all.
+        var only = new TasmotaInputs([1], false, [], false, []) { Shutters = shutters };
+        var onlyRules = new TasmotaRules(NoTimers, [], TasmotaInterlock.None, [0, 0, 0, 0], only);
+        Assert.Empty(onlyRules.Units(4, OwnRuleKind.AutoOff));
+        Assert.Equal([3, 4], onlyRules.ToOwnRules(4, TasmotaApi.PowerOnSaved)!.Stays.Select(r => r.Relay));
+    }
+
     // A topic reaches the device only while MQTT is on and the topic is set (SendKey), and then only when the device
     // listens on it (MqttConnected): its own topic, a group topic or its fallback topic while FullTopic holds %topic%,
     // any topic while it doesn't. A button or switch topic the firmware expands counts, as the app can't expand it; a

@@ -1,0 +1,102 @@
+/* "Contactor can't turn this off" as "Running on the board right now" (OwnRulesRunning), a small mono
+   heading, then each shutter in a dashed box, with a "Keep" that works. */
+.running {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.title {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.run {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px dashed var(--line-dashed);
+    background: var(--inactive-bg);
+    color: var(--ink);
+}
+
+.what {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.what svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--muted);
+}
+
+.text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.label {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+}
+
+.name {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.why {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.stays {
+    margin-top: 12px;
+}
+
+.kept-note {
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.step-line {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--ink);
+}
+
+.keep {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    align-self: flex-start;
+    cursor: pointer;
+}
+
+.keep:disabled {
+    color: var(--muted);
+    cursor: not-allowed;
+}
