@@ -6,7 +6,7 @@
     {
         var picked = icon == Value;
         <label class="@(picked ? "picked" : null)">
-            <input type="radio" class="visually-hidden" name="icon" value="@icon" checked="@picked" disabled="@Disabled" @onchange="() => PickAsync(icon)" />
+            <input type="radio" class="visually-hidden" name="icon" value="@icon" checked="@picked" @onchange="() => PickAsync(icon)" />
             <GroupIcon Icon="@icon" Size="26" />
             <span>@Texts[Keys[icon]]</span>
         </label>
@@ -32,9 +32,6 @@
 
     [Parameter]
     public EventCallback<string> ValueChanged { get; set; }
-
-    [Parameter]
-    public bool Disabled { get; set; }
 
     private async Task PickAsync(string icon)
     {

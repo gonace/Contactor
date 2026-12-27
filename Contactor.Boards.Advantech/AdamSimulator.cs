@@ -41,7 +41,6 @@ public sealed class AdamSimulator : ISimulatedBoard, ISimulatedBoardRejectConnec
     private ulong _inputs;
     private ulong? _lastRelaysSent;
     private ulong? _lastInputsSent;
-    private int _requestCount;
     private int _unansweredCount;
 
     public AdamSimulator(BoardModel model)
@@ -101,9 +100,6 @@ public sealed class AdamSimulator : ISimulatedBoard, ISimulatedBoardRejectConnec
             }
         }
     }
-
-    /// <summary>Requests answered since start, exception answers included.</summary>
-    public int RequestCount => Volatile.Read(ref _requestCount);
 
     /// <summary>Requests left without an answer: another protocol, or <see cref="NoAnswer"/>.</summary>
     public int UnansweredCount => Volatile.Read(ref _unansweredCount);
@@ -343,7 +339,6 @@ public sealed class AdamSimulator : ISimulatedBoard, ISimulatedBoardRejectConnec
                     continue;
                 }
 
-                Interlocked.Increment(ref _requestCount);
                 await DelayAnswerAsync(cancellationToken).ConfigureAwait(false);
                 await stream.WriteAsync(answer, cancellationToken).ConfigureAwait(false);
             }

@@ -71,28 +71,6 @@ input[type="text"] {
     font-weight: 600;
 }
 
-.check {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    min-height: 44px;
-    padding-top: 6px;
-    color: var(--muted);
-    cursor: pointer;
-}
-
-.check strong {
-    color: var(--ink);
-}
-
-.check input {
-    width: 24px;
-    height: 24px;
-    margin: 0;
-    flex-shrink: 0;
-    accent-color: var(--accent);
-}
-
 .status {
     display: flex;
     flex-direction: column;

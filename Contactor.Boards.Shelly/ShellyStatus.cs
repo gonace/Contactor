@@ -69,8 +69,6 @@ public sealed record ShellyStatus(byte Relays, PowerOnStates? PowerOn = null, Ow
 /// </param>
 public sealed record ShellyState(bool IsConnected, ShellyStatus? Status, DateTimeOffset? LastContactUtc, ConnectionProblem? Problem = null)
 {
-    public static ShellyState Initial { get; } = new(false, null, null);
-
     public byte Relays => Status?.Relays ?? 0;
 
     /// <summary>The inputs that are on, bit 0 = input 1, kept while disconnected.</summary>

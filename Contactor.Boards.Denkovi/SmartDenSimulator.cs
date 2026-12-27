@@ -53,7 +53,6 @@ public sealed class SmartDenSimulator : ISimulatedBoard, ISimulatedBoardRejectCo
     private long _answerDelayTicks;
     private ulong _beforeCut;
     private ulong? _lastRelaysSent;
-    private int _requestCount;
     private int _unansweredCount;
 
     // The week schedule's registers, by address; only under _lock. The start date as in the manual's example (table
@@ -128,9 +127,6 @@ public sealed class SmartDenSimulator : ISimulatedBoard, ISimulatedBoardRejectCo
             }
         }
     }
-
-    /// <summary>Requests answered since start, exception answers included.</summary>
-    public int RequestCount => Volatile.Read(ref _requestCount);
 
     /// <summary>Requests left without an answer: another protocol, or <see cref="NoAnswer"/>.</summary>
     public int UnansweredCount => Volatile.Read(ref _unansweredCount);
@@ -518,7 +514,6 @@ public sealed class SmartDenSimulator : ISimulatedBoard, ISimulatedBoardRejectCo
                     continue;
                 }
 
-                Interlocked.Increment(ref _requestCount);
                 await DelayAnswerAsync(cancellationToken).ConfigureAwait(false);
                 await stream.WriteAsync(answer, cancellationToken).ConfigureAwait(false);
             }

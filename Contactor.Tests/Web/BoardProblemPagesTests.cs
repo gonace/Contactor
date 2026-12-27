@@ -21,25 +21,7 @@ public sealed class BoardProblemPagesTests
 {
     private const string John = TwoBoards.John;
 
-    private static readonly ConnectionProblem WrongModel = new(ConnectionProblemKind.WrongModel, DevantechModels.Eth008, DevantechModels.Eth484);
-
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
-
-    // Each kind, and none: the long text where the general one was, and the short one in a board's row.
-    public static TheoryData<ConnectionProblem?, string, string> Problems { get; } = new()
-    {
-        { WrongModel, "The board at this address is a different model: ETH484-B, not ETH008-B.", "Wrong model" },
-        { new ConnectionProblem(ConnectionProblemKind.WrongModel, DevantechModels.Eth008), "The board at this address is a different model, not ETH008-B.", "Wrong model" },
-        { new ConnectionProblem(ConnectionProblemKind.LoginNeeded, DevantechModels.Eth008), "The board asks for a password.", "Needs a password" },
-        { new ConnectionProblem(ConnectionProblemKind.LoginNeeded, Vm201Model.Model), "The board asks for a user name and password.", "Needs a login" },
-        { new ConnectionProblem(ConnectionProblemKind.LoginRefused, DevantechModels.Eth008), "The password is wrong.", "Wrong password" },
-        { new ConnectionProblem(ConnectionProblemKind.LoginRefused, Vm201Model.Model), "The user name or password is wrong.", "Wrong login" },
-        { new ConnectionProblem(ConnectionProblemKind.FirmwareTooOld, DevantechModels.Eth008, MinFirmware: "1.7.0"), "The board's firmware is too old. Update it to 1.7.0 or later on the board's own web page.", "Old firmware" },
-        { new ConnectionProblem(ConnectionProblemKind.WrongModel, ShellyModels.TwoRelays, ShellyModels.FourRelays, FoundRelayCount: 4), "The board at this address has 4 relays, not 2.", "Wrong model" },
-        { new ConnectionProblem(ConnectionProblemKind.CoverProfile, ShellyModels.TwoRelays), "The board is set up to drive a cover, not relays. Set its profile to \"switch\" on its own web page, then check again.", "Set up for a cover" },
-        { new ConnectionProblem(ConnectionProblemKind.AskedToWait, DevantechModels.Eth008), "The board asks Contactor to wait a while. If you just changed the password, check it.", "Asked to wait" },
-        { null, "No contact with the relay board at", "No contact yet" },
-    };
 
     // A Shelly added in the app: its password, then a 429, which says to wait and doesn't claim the password is wrong,
     // then the right one goes on, and the app switches its relays.
@@ -435,23 +417,5 @@ public sealed class BoardProblemPagesTests
         await page.ClickAsync(PageRenderer.With("aria-labelledby", "brand-label brand-value"));
         await page.ClickAsync(PageRenderer.With("value", brand));
         await page.ClickAsync(PageRenderer.With("value", model));
-    }
-
-    // The board filter's record of what it shows, fed with the board's states as the registry tells them.
-    private sealed class ShownBoardStatesProbe
-    {
-        private readonly Contactor.Web.Features.Relays.ShownBoardStates _shown = new();
-        private readonly FakeRelayBoard _board;
-
-        public ShownBoardStatesProbe(FakeRelayBoard board)
-        {
-            _board = board;
-            _shown.Changes(new BoardStateChange(1, board.State));
-        }
-
-        public bool Changed()
-        {
-            return _shown.Changes(new BoardStateChange(1, _board.State));
-        }
     }
 }

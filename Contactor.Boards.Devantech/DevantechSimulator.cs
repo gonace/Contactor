@@ -55,7 +55,6 @@ public sealed class DevantechSimulator : ISimulatedBoard, ISimulatedBoardRejectC
     private ulong _inputs;
     private ulong? _lastRelaysSent;
     private ulong? _lastInputsSent;
-    private int _requestCount;
     private int _unansweredCount;
 
     public DevantechSimulator(BoardModel model)
@@ -152,9 +151,6 @@ public sealed class DevantechSimulator : ISimulatedBoard, ISimulatedBoardRejectC
 
     /// <summary>What it answers first to 0x10: its model's id, unless a test makes it another model.</summary>
     public byte ModuleId { get; set; }
-
-    /// <summary>Commands answered since start.</summary>
-    public int RequestCount => Volatile.Read(ref _requestCount);
 
     /// <summary>Commands left without an answer: unknown, not on this model, or <see cref="NoAnswer"/>.</summary>
     public int UnansweredCount => Volatile.Read(ref _unansweredCount);
@@ -446,7 +442,6 @@ public sealed class DevantechSimulator : ISimulatedBoard, ISimulatedBoardRejectC
 
             if (Handle(command, session) is { } answer)
             {
-                Interlocked.Increment(ref _requestCount);
                 answers.Add(answer);
             }
         }

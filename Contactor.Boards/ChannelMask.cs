@@ -82,10 +82,6 @@ public readonly record struct ChannelMask(ulong Bits)
 
     public static ChannelMask operator &(ChannelMask left, ChannelMask right) => new(left.Bits & right.Bits);
 
-    public static ChannelMask BitwiseOr(ChannelMask left, ChannelMask right) => left | right;
-
-    public static ChannelMask BitwiseAnd(ChannelMask left, ChannelMask right) => left & right;
-
     public override string ToString()
     {
         return IsEmpty ? "none" : string.Join(",", Channels);
