@@ -971,7 +971,7 @@ public sealed class SetupTests
     {
         var board = new FakeRelayBoard();
 
-        Assert.True(await BoardContact.AskAsync(board, WaitTimeout, new ManualTimeProvider(), Cancel));
+        Assert.True(await Wait.ForAsync(BoardContact.AskAsync(board, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
     [Fact]
@@ -996,7 +996,7 @@ public sealed class SetupTests
         var board = new FakeRelayBoard();
         using var contact = BoardContact.Watch(board);
 
-        Assert.Equal(BoardContactResult.Connected, await contact.WaitAsync(moved: false, WaitTimeout, new ManualTimeProvider(), Cancel));
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(contact.WaitAsync(moved: false, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
     // The old connection reports again before the wait: had it counted, the wait would end at once. The clock never
@@ -1013,7 +1013,7 @@ public sealed class SetupTests
         board.SetConnected(false);
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await wait);
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(wait));
     }
 
     // The client reconnects at once: the board can be back at its new address before the save even returns.
@@ -1025,7 +1025,7 @@ public sealed class SetupTests
         board.SetConnected(false);
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await contact.WaitAsync(moved: true, WaitTimeout, new ManualTimeProvider(), Cancel));
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(contact.WaitAsync(moved: true, WaitTimeout, new ManualTimeProvider(), Cancel)));
     }
 
     [Fact]
@@ -1037,7 +1037,7 @@ public sealed class SetupTests
 
         board.SetConnected(true);
 
-        Assert.Equal(BoardContactResult.Connected, await wait);
+        Assert.Equal(BoardContactResult.Connected, await Wait.ForAsync(wait));
     }
 
     [Fact]
@@ -1066,7 +1066,7 @@ public sealed class SetupTests
 
         board.SetProblem(problem);
 
-        Assert.Equal(new BoardContactResult(false, problem), await wait);
+        Assert.Equal(new BoardContactResult(false, problem), await Wait.ForAsync(wait));
     }
 
     // A problem the board reported already, with nothing moved since, is the answer.
@@ -1078,7 +1078,7 @@ public sealed class SetupTests
         board.SetProblem(problem);
         using var contact = BoardContact.Watch(board);
 
-        Assert.Equal(new BoardContactResult(false, problem), await contact.WaitAsync(moved: false, TimeSpan.FromMinutes(5), new ManualTimeProvider(), Cancel));
+        Assert.Equal(new BoardContactResult(false, problem), await Wait.ForAsync(contact.WaitAsync(moved: false, TimeSpan.FromMinutes(5), new ManualTimeProvider(), Cancel)));
     }
 
     // A problem cleared (a new login) and no answer after it: no answer, not the problem from before.

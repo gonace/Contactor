@@ -28,7 +28,6 @@ public sealed class BoardEventRecorderTests
         await using var rig = await BoardTestRig.StartAsync(s => s.SetOutputsAsync(0b0000_0101));
 
         await rig.Simulator.SetOutputsAsync(0b0000_0101);
-        await rig.Client.RequestStatusAsync(Cancel);
         await rig.StatusesRecordedAsync();
 
         Assert.DoesNotContain(await rig.EventsAsync(), e => e.Action != EventActions.InputChanged);
@@ -55,7 +54,6 @@ public sealed class BoardEventRecorderTests
         await Wait.UntilAsync(() => rig.Client.State.IsOn(2));
         await rig.Control.TurnAllOffAsync(rig.Live.BoardId, Jane, Cancel);
         await Wait.UntilAsync(() => rig.Client.State.Outputs == 0);
-        await rig.Client.RequestStatusAsync(Cancel);
         await rig.StatusesRecordedAsync();
 
         var events = (await rig.EventsAsync()).Where(e => e.Action != EventActions.InputChanged).ToList();
