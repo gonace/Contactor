@@ -1,5 +1,6 @@
 using Contactor.Boards;
 using Contactor.Boards.Velleman;
+using Contactor.Tests.Web;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -7,8 +8,6 @@ namespace Contactor.Tests.Velleman;
 
 public sealed class BoardEndpointTests
 {
-    private static readonly TimeSpan Fast = TimeSpan.FromSeconds(3);
-
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -54,14 +53,16 @@ public sealed class BoardEndpointTests
         await using var second = new Vm201Simulator();
         second.Start();
         await second.SetOutputsAsync(0x08);
-        var client = Client(first.Port);
+
+        // The client's clock never moves, so no wait before a new attempt can pass: it moves at once or not at all.
+        var client = Client(first.Port, new ManualTimeProvider());
         using var cts = new CancellationTokenSource();
         var run = client.RunAsync(cts.Token);
-        await WaitUntilAsync(() => client.State.IsConnected, TimeSpan.FromSeconds(10));
+        await Wait.UntilAsync(() => client.State.IsConnected);
 
         client.SetEndpoint(new BoardEndpoint("127.0.0.1", second.Port));
 
-        await WaitUntilAsync(() => second.ConnectionCount == 1 && client.State.IsConnected && client.State.Outputs == 0x08, Fast);
+        await Wait.UntilAsync(() => second.ConnectionCount == 1 && client.State.IsConnected && client.State.Outputs == 0x08);
         Assert.Equal(second.Port, client.Endpoint.Port);
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10), Cancel);
@@ -85,7 +86,7 @@ public sealed class BoardEndpointTests
         };
         using var cts = new CancellationTokenSource();
         var run = client.RunAsync(cts.Token);
-        await WaitUntilAsync(() => client.State.IsConnected && client.State.Outputs == 0x01, TimeSpan.FromSeconds(10));
+        await Wait.UntilAsync(() => client.State.IsConnected && client.State.Outputs == 0x01);
 
         client.SetEndpoint(new BoardEndpoint("127.0.0.1", 1));
 
@@ -104,15 +105,20 @@ public sealed class BoardEndpointTests
     {
         await using var board = new Vm201Simulator();
         board.Start();
-        var client = Client(port: 1);
+        var time = new ManualTimeProvider();
+        var client = Client(port: 1, time);
         using var cts = new CancellationTokenSource();
         var run = client.RunAsync(cts.Token);
 
-        // Let it fail a few times so the wait grows.
-        await Task.Delay(TimeSpan.FromSeconds(1.5), Cancel);
+        // Let it fail twice so the wait grows: 1 s, then 2 s.
+        await Wait.UntilAsync(() => time.Waits(TimeSpan.FromSeconds(1)));
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => time.Waits(TimeSpan.FromSeconds(2)));
+
+        // The clock doesn't move again: only a wait that ends at once lets it connect.
         client.SetEndpoint(new BoardEndpoint("127.0.0.1", board.Port));
 
-        await WaitUntilAsync(() => client.State.IsConnected, Fast);
+        await Wait.UntilAsync(() => client.State.IsConnected);
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10), Cancel);
     }
@@ -122,13 +128,16 @@ public sealed class BoardEndpointTests
     {
         await using var board = new Vm201Simulator();
         board.Start();
-        var client = Client(board.Port);
+        var client = Client(board.Port, new ManualTimeProvider());
         using var cts = new CancellationTokenSource();
         var run = client.RunAsync(cts.Token);
-        await WaitUntilAsync(() => client.State.IsConnected, TimeSpan.FromSeconds(10));
+        await Wait.UntilAsync(() => client.State.IsConnected);
 
+        // A status request after it reaches the board on the same connection: had the client moved, it would have
+        // closed that one first. The clock never moves, so there is no keep-alive to stand in for it.
         client.SetEndpoint(new BoardEndpoint("127.0.0.1", board.Port));
-        await Task.Delay(300, Cancel);
+        await client.RequestStatusAsync(Cancel);
+        await Wait.UntilAsync(() => board.ReceivedCommands.Any(p => p.Command == Vm201Command.StatusRequest));
 
         Assert.Equal(1, board.ConnectionCount);
         Assert.True(client.State.IsConnected);
@@ -149,25 +158,11 @@ public sealed class BoardEndpointTests
         Assert.Equal((0, Vm201State.Initial), (changes, client.State));
     }
 
-    private static Vm201Client Client(int port)
+    private static Vm201Client Client(int port, TimeProvider? time = null)
     {
         return new Vm201Client(
             Options.Create(new Vm201Options { Host = "127.0.0.1", Port = port }),
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             NullLogger<Vm201Client>.Instance);
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail("The condition was not met in time.");
-            }
-
-            await Task.Delay(20, Cancel);
-        }
     }
 }

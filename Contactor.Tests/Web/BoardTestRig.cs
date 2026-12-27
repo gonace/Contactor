@@ -311,16 +311,19 @@ internal sealed class BoardTestRig : IAsyncDisposable
 
     public async Task WaitForEventsAsync(Func<List<EventLogEntry>, bool> condition)
     {
-        var deadline = DateTime.UtcNow + WaitTimeout;
-        while (!condition(await EventsAsync()))
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail("The events did not arrive in time.");
-            }
+        await Wait.UntilAsync(async () => condition(await EventsAsync()));
+    }
 
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
+    /// <summary>
+    /// Returns once the event recorder has run its checks (the connection lost, the time of contact) after the call. Two
+    /// passes of its loop: the checks of the pass under way may have read the clock before the call. The rig's timers
+    /// run in real time, so this takes up to 2 s (<see cref="BoardEventRecorder.CheckInterval"/>).
+    /// </summary>
+    public async Task RecorderCheckedAsync()
+    {
+        var recorder = Database.Services.GetRequiredService<BoardEventRecorder>().For(Live.BoardId)!;
+        var passes = recorder.Passes;
+        await Wait.UntilAsync(() => recorder.Passes >= passes + 2);
     }
 
     public async ValueTask DisposeAsync()
