@@ -270,10 +270,11 @@ The client reads an answer as follows:
   detached switch from sending: more rather than fewer.
 - A topic reaches the device while `SetOption3` is on and the topic is set (not `""` or `"0"`), and then when it is the
   running `Topic` (from `Status`, already expanded), or `FullTopic` has no `%topic%`, or it is a group topic that is set,
-  or it ends in `_fb` (the fallback topic `<MqttClient>_fb`; the app doesn't read `MqttClient`). A topic or a group
-  topic with a `%` in it counts too: the firmware expands it with the MAC's digits, which the app can't. The app can't
-  see whether the broker is connected: MQTT on counts as "can switch". Each button and switch rule names where it comes
-  from: "Button 1", "Switch 2, through MQTT".
+  or it ends in `_fb` (the fallback topic `<MqttClient>_fb`; the app doesn't read `MqttClient`). A button or switch
+  topic with a `%` in it counts too: `SendKey` expands it with the device's own MAC digits, which the app can't. A group
+  topic with a `%` counts only when the topic is the same text: the app doesn't guess that it expands to the button's
+  or switch's topic. The app can't see whether the broker is connected: MQTT on counts as "can switch". Each button and
+  switch rule names where it comes from: "Button 1", "Switch 2, through MQTT".
 - Not seen: buttons and switches a driver or module adds without a pin (an I/O expander, a Shelly Pro, the Sonoff
   Dual's button, Berry), and Berry scripts. An automation on the MQTT broker, or another device, that switches a relay.
   The shutter driver's own turn-off of its relays at the end of the travel time: an "on" from the app on a shutter's
@@ -465,6 +466,8 @@ and `Unknown`, each chunked with the device's headers. The tests and `Contactor.
   follows its `SwitchMode`; that a topic of another device switches nothing here; that `ButtonTopic 0` and
   `SwitchTopic 0` stop it, without a restart, and stay after a restart. With `SetOption73` 0 and the device's own
   `ButtonTopic`: that one press toggles the relay once.
+- That a group topic with a `%` (e.g. `GroupTopic2 grp_%06X`) which expands to the button's or switch's topic, which the
+  app doesn't count, does switch the relay at a press.
 - That a long rule set (more than `MAX_RULE_SIZE` - 3 characters) with a `{` in it, which `CmndRule` logs in parts at INFO
   (`xdrv_10_rules.ino`) and `HandleHttpCommand` copies into the `/cm` answer, makes the answer to `Rule<x>` one the app
   can't read, so every own rule shows as unknown.

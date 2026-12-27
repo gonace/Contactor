@@ -50,9 +50,11 @@ public sealed record TasmotaTopics(string Topic, string ButtonTopic, string Swit
     /// app can't see the broker: only while MQTT is on (<c>SetOption3</c>) and the topic is set (<see cref="IsSet"/>);
     /// then when it is the device's running topic, when <c>FullTopic</c> has no <c>%topic%</c> (every topic gives the
     /// same full topic as the device's own subscription), or, with <c>%topic%</c>, when it is a set group topic or ends in
-    /// <c>_fb</c>, the fallback topic (<c>MqttConnected</c>, <c>xdrv_02_9_mqtt.ino</c>; <c>GetTopic_P</c>). A topic or a
-    /// group topic with a <c>%</c> is expanded by the firmware (<c>Format</c>, the MAC's digits), which the app can't do:
-    /// it counts. Compared as the firmware does, by <c>strcmp</c>: case counts.
+    /// <c>_fb</c>, the fallback topic (<c>MqttConnected</c>, <c>xdrv_02_9_mqtt.ino</c>; <c>GetTopic_P</c>). A <c>%</c> in
+    /// the button or switch topic itself is expanded by <c>SendKey</c> (<c>Format</c>) with the device's own MAC, which
+    /// the app can't do: it counts. A group topic with a <c>%</c> counts only when it equals the topic as stored: the app
+    /// doesn't guess that it expands to another device's topic. Compared as the firmware does, by <c>strcmp</c>: case
+    /// counts.
     /// </summary>
     public bool Reaches(string topic)
     {
@@ -66,7 +68,7 @@ public sealed record TasmotaTopics(string Topic, string ButtonTopic, string Swit
             || topic.Contains('%', StringComparison.Ordinal)
             || !FullTopic.Contains(TopicToken, StringComparison.Ordinal)
             || topic.EndsWith(FallbackEnd, StringComparison.Ordinal)
-            || GroupTopics.Any(g => g.Length > 0 && (g == topic || g.Contains('%', StringComparison.Ordinal)));
+            || GroupTopics.Any(g => g.Length > 0 && g == topic);
     }
 
     public bool Equals(TasmotaTopics? other)
