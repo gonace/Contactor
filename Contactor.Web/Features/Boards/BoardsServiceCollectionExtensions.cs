@@ -28,7 +28,6 @@ public static class BoardsServiceCollectionExtensions
         services.AddSingleton<BoardProblemText>();
         services.AddSingleton<BoardsText>();
         services.AddSingleton<BoardAddressHandler>();
-        services.AddSingleton<BoardShutdown>();
         services.AddSingleton<BoardRemoval>();
         services.AddSingleton<BoardTrafficSetting>();
         services.AddHostedService<BoardHostedService>();
