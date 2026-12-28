@@ -17,7 +17,9 @@ public sealed record KeptRelay(int RelayId, int OldChannel, int Channel, string 
 /// <param name="Channel">Its channel on the new board.</param>
 /// <param name="Name">Its name: kept, or the new channel's default.</param>
 /// <param name="IsActive">Whether it is in use: kept, or true.</param>
-public sealed record KeptInput(int InputId, int OldChannel, int Channel, string Name, bool IsActive);
+/// <param name="NotifyOnOpen">Whether people are notified when it opens: kept, or false as a new input is seeded.</param>
+/// <param name="NotifyOnClose">Whether people are notified when it closes: kept, or false as a new input is seeded.</param>
+public sealed record KeptInput(int InputId, int OldChannel, int Channel, string Name, bool IsActive, bool NotifyOnOpen, bool NotifyOnClose);
 
 /// <summary>An analog input that moves to the new board: its row stays on <see cref="Channel"/>, with these settings.</summary>
 /// <param name="AnalogInputId">Its row.</param>

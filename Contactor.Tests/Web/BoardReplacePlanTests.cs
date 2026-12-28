@@ -35,6 +35,7 @@ public sealed class BoardReplacePlanTests
         Assert.All(plan.Relays, r => Assert.Equal(r.OldChannel, r.Channel));
         Assert.Equal(("Fan", true, (int?)60), (plan.Relays[0].Name, plan.Relays[0].IsActive, plan.Relays[0].MaxOnMinutes));
         Assert.Equal([41, 42], plan.Inputs.Select(i => i.InputId));
+        Assert.Equal((true, true), (plan.Inputs[0].NotifyOnOpen, plan.Inputs[0].NotifyOnClose));
         Assert.Equal(("Heat probe", "C", new AnalogScalePoints(0, -20, 10, 80)), (plan.AnalogInputs[0].Name, plan.AnalogInputs[0].Unit, plan.AnalogInputs[0].Scale));
         Assert.Equal(["1:101=11|102=12", "2:201=13.14|202=15|203=18"], plan.Groups.Select(Shape));
         Assert.Equal([31, 32, 33, 34], plan.KeptScheduleIds);
@@ -102,21 +103,17 @@ public sealed class BoardReplacePlanTests
     }
 
     [Theory]
-    [InlineData("names", 8, 0, 2, 0, 4, 0, 3, 0)]
     [InlineData("groups", 8, 0, 0, 2, 2, 2, 1, 2)]
     [InlineData("schedules", 8, 0, 2, 0, 0, 4, 3, 0)]
     [InlineData("actions", 8, 0, 2, 0, 4, 0, 0, 3)]
-    [InlineData("auto-off", 8, 0, 2, 0, 4, 0, 3, 0)]
     public void Should_DropWhatIsUnticked(
         string unticked, int relaysKept, int relaysDeleted, int groupsKept, int groupsDeleted, int schedulesKept, int schedulesDeleted, int actionsKept, int actionsDeleted)
     {
         var choices = unticked switch
         {
-            "names" => ReplaceChoices.All with { Names = false },
             "groups" => ReplaceChoices.All with { Groups = false },
             "schedules" => ReplaceChoices.All with { Schedules = false },
-            "actions" => ReplaceChoices.All with { InputActions = false },
-            _ => ReplaceChoices.All with { AutoOff = false },
+            _ => ReplaceChoices.All with { InputActions = false },
         };
         var old = Workshop();
 
@@ -145,7 +142,7 @@ public sealed class BoardReplacePlanTests
         var fan = plan.Relays.Single(r => r.RelayId == 11);
         Assert.Equal(("Relay 3", true, 3, (int?)Relay.DefaultMaxOnMinutes), (fan.Name, fan.IsActive, fan.SortOrder, fan.MaxOnMinutes));
         Assert.Equal(("Relay 8", true), (plan.Relays.Single(r => r.RelayId == 18).Name, plan.Relays.Single(r => r.RelayId == 18).IsActive));
-        Assert.Equal(("Input 1", true), (plan.Inputs[0].Name, plan.Inputs[0].IsActive));
+        Assert.Equal(("Input 1", true, false, false), (plan.Inputs[0].Name, plan.Inputs[0].IsActive, plan.Inputs[0].NotifyOnOpen, plan.Inputs[0].NotifyOnClose));
         Assert.Equal(
             new KeptAnalogInput(51, 1, 1, "Analog 1", true, AnalogUnits.None, "", null),
             plan.AnalogInputs[0]);
@@ -166,6 +163,20 @@ public sealed class BoardReplacePlanTests
 
         Assert.False(plan.IsAllowed);
         Assert.Contains(plan.Refusals, r => r.Kind == kind && r.OldId == refusedId);
+    }
+
+    [Fact]
+    public void Should_LetAnotherRelayTakeAChannel_ARefusedRelayWanted()
+    {
+        var old = Workshop();
+        var board = SameSize with { Unavailable = ChannelMask.Of(2) };
+
+        // Heat (in Fan heater) may not have channel 2, so it takes nothing: Compressor (in no group) gets 2, not "twice".
+        var plan = Make(old, board, Mapping(old, board, relays: [(12, 2), (16, 2)]));
+
+        Assert.Equal([new ReplaceRefusal(ReplaceRefusalKind.UnavailableForGroup, 12, 2)], plan.Refusals);
+        Assert.DoesNotContain(plan.Relays, r => r.RelayId == 12);
+        Assert.Equal(2, plan.Relays.Single(r => r.RelayId == 16).Channel);
     }
 
     [Fact]
@@ -270,6 +281,7 @@ public sealed class BoardReplacePlanTests
         Assert.Equal(Enumerable.Range(41, 24), plan.FreshRelayChannels);
         Assert.Throws<ArgumentOutOfRangeException>(() => Make(old, board with { RelayCount = ChannelMask.MaxChannels + 1 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Make(old, board with { InputCount = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Make(old, board with { AnalogInputCount = ChannelMask.MaxChannels + 1 }));
     }
 
     [Fact]
@@ -355,6 +367,31 @@ public sealed class BoardReplacePlanTests
         Assert.NotEqual(fingerprint, BoardReplacePlan.Make(old, SameSize, ReplaceChoices.All with { AutoOff = false }, Mapping(old, SameSize), Now, Stockholm).Fingerprint);
     }
 
+    [Fact]
+    public void Should_ChangeTheFingerprint_WhenTheNewBoardsCountsChange()
+    {
+        var old = Workshop();
+        var two = new ReplaceNewBoard(8, 2, 1, ChannelMask.None);
+        var eight = two with { InputCount = 8 };
+
+        Assert.NotEqual(Make(old, two).Fingerprint, Make(old, eight).Fingerprint);
+    }
+
+    [Fact]
+    public void Should_KeepTheStepsInPositionOrder_WhenTheyAreListedOutOfOrder()
+    {
+        var old = Workshop();
+        var booth = old.Groups.Single(g => g.Id == Booth);
+        booth.Steps.Reverse();
+
+        var plan = Make(old, SameSize, Mapping(old, SameSize, relays: [(15, null)]));
+
+        var kept = plan.Groups.Single(g => g.GroupId == Booth);
+        Assert.Equal("2:201=13.14|203=18", Shape(kept));
+        Assert.Equal([1, 2], kept.Steps.Select(s => s.Position));
+        Assert.Equal([202], kept.RemovedStepIds);
+    }
+
     private static BoardReplacePlan Make(ReplaceOldBoard old, ReplaceNewBoard board, ReplaceMapping? mapping = null)
     {
         return BoardReplacePlan.Make(old, board, ReplaceChoices.All, mapping ?? ReplaceMapping.Default(old, board, ReplaceChoices.All), Now, Stockholm);
@@ -399,7 +436,7 @@ public sealed class BoardReplacePlanTests
         })];
         List<Input> inputs =
         [
-            new() { Id = 41, BoardId = 1, Channel = 1, Name = "Door" },
+            new() { Id = 41, BoardId = 1, Channel = 1, Name = "Door", NotifyOnOpen = true, NotifyOnClose = true },
             new() { Id = 42, BoardId = 1, Channel = 2, Name = "Thermostat", IsActive = false },
         ];
         List<AnalogInput> analog =

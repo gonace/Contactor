@@ -22,12 +22,16 @@ namespace Contactor.Web.Features.Boards;
 /// <item>A mapping is allowed when no new channel is taken twice, each is on the new board, and no relay of a group that
 /// is kept goes to a relay the new board controls by itself (<see cref="MayTake"/>).</item>
 /// <item>What comes on at once: the kept schedules whose run is going on now, as the scheduler reconciles at a
-/// reconnect (<see cref="SchedulerService.Decide"/>); a relay the new board controls by itself is skipped, as the
+/// reconnect (<see cref="SchedulerService.Decide"/>), with now floored to its minute as the scheduler floors it
+/// (<see cref="BoardScheduler.FloorToMinute"/>); a relay the new board controls by itself is skipped, as the
 /// scheduler skips it.</item>
 /// </list>
 /// </summary>
 public sealed class BoardReplacePlan
 {
+    // An input as seeding makes it (PersistenceServiceCollectionExtensions): an unticked input's settings follow it.
+    private static readonly Input Seeded = new();
+
     private BoardReplacePlan(
         IReadOnlyList<ReplaceRefusal> refusals,
         IReadOnlyList<KeptRelay> relays,
@@ -137,8 +141,9 @@ public sealed class BoardReplacePlan
 
     /// <summary>
     /// What the review showed, to compare with the plan made again at "Replace the board": the ticks, the rows kept (with
-    /// their new channels), the groups' steps left and what goes, by id. The same inputs give the same text in any order
-    /// and in any process; names, settings and the time don't count.
+    /// their new channels), the groups' steps left and what goes, by id, and the new board's counts and the relays it
+    /// controls by itself. The same inputs give the same text in any order and in any process; names, settings and the
+    /// time don't count.
     /// </summary>
     public string Fingerprint { get; }
 
@@ -165,7 +170,7 @@ public sealed class BoardReplacePlan
     /// <param name="board">The new board.</param>
     /// <param name="choices">What to keep.</param>
     /// <param name="mapping">Where each goes.</param>
-    /// <param name="nowUtc">Now, in UTC.</param>
+    /// <param name="nowUtc">Now, in UTC; floored to its minute, as the scheduler floors it.</param>
     /// <param name="zone">The schedules' time zone.</param>
     /// <param name="location">The installation's location, for schedules that follow the sun; null without one.</param>
     public static BoardReplacePlan Make(
@@ -187,6 +192,7 @@ public sealed class BoardReplacePlan
         ArgumentOutOfRangeException.ThrowIfNegative(board.InputCount);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(board.InputCount, ChannelMask.MaxChannels);
         ArgumentOutOfRangeException.ThrowIfNegative(board.AnalogInputCount);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(board.AnalogInputCount, ChannelMask.MaxChannels);
         if (Twice(old.Relays.Select(r => r.Id)) || Twice(old.Inputs.Select(i => i.Id)) || Twice(old.AnalogInputs.Select(a => a.Id))
             || Twice(old.Groups.Select(g => g.Id)) || Twice(old.Schedules.Select(s => s.Id)) || Twice(old.InputActions.Select(a => a.Id)))
         {
@@ -322,8 +328,8 @@ public sealed class BoardReplacePlan
             Unused(board.RelayCount, relayChannels.Values),
             Unused(board.InputCount, inputChannels.Values),
             Unused(board.AnalogInputCount, analogChannels.Values));
-        var turnsOn = TurnsOn(keptSchedules, relays, nowUtc, zone, location);
-        var fingerprint = FingerprintOf(choices, relays, inputs, analogInputs, groups, [.. keptScheduleIds.Order()], keptActionIds, left);
+        var turnsOn = TurnsOn(keptSchedules, relays, BoardScheduler.FloorToMinute(nowUtc), zone, location);
+        var fingerprint = FingerprintOf(choices, board, relays, inputs, analogInputs, groups, [.. keptScheduleIds.Order()], keptActionIds, left);
 
         return new BoardReplacePlan(
             refusals, relays, inputs, analogInputs, groups, left, [.. keptScheduleIds.Order()], keptActionIds, actionNotes, groupNotes, turnsOn, fresh, fingerprint);
@@ -375,13 +381,14 @@ public sealed class BoardReplacePlan
             {
                 refusals.Add(new ReplaceRefusal(outOfRange, id, channel));
             }
+            else if (may is not null && !may(id, channel))
+            {
+                // Refused before "taken": a refused row takes no channel, so the next one to want it isn't "twice".
+                refusals.Add(new ReplaceRefusal(notAllowed, id, channel));
+            }
             else if (!taken.Add(channel))
             {
                 refusals.Add(new ReplaceRefusal(twice, id, channel));
-            }
-            else if (may is not null && !may(id, channel))
-            {
-                refusals.Add(new ReplaceRefusal(notAllowed, id, channel));
             }
             else
             {
@@ -408,8 +415,8 @@ public sealed class BoardReplacePlan
     private static KeptInput KeepInput(Input input, int channel, ReplaceChoices choices)
     {
         return choices.Names
-            ? new KeptInput(input.Id, input.Channel, channel, input.Name, input.IsActive)
-            : new KeptInput(input.Id, input.Channel, channel, Input.DefaultName(channel), true);
+            ? new KeptInput(input.Id, input.Channel, channel, input.Name, input.IsActive, input.NotifyOnOpen, input.NotifyOnClose)
+            : new KeptInput(input.Id, input.Channel, channel, Input.DefaultName(channel), true, Seeded.NotifyOnOpen, Seeded.NotifyOnClose);
     }
 
     private static KeptAnalogInput KeepAnalogInput(AnalogInput analog, int channel, ReplaceChoices choices)
@@ -521,6 +528,7 @@ public sealed class BoardReplacePlan
 
     private static string FingerprintOf(
         ReplaceChoices choices,
+        ReplaceNewBoard board,
         List<KeptRelay> relays,
         List<KeptInput> inputs,
         List<KeptAnalogInput> analogInputs,
@@ -538,6 +546,8 @@ public sealed class BoardReplacePlan
         static string N(int value) => value.ToString(CultureInfo.InvariantCulture);
 
         Add("c", [choices.Names ? "1" : "0", choices.Groups ? "1" : "0", choices.Schedules ? "1" : "0", choices.InputActions ? "1" : "0", choices.AutoOff ? "1" : "0"]);
+        // The new board's counts and the relays it controls by itself: they decide the seeded new channels.
+        Add("b", [N(board.RelayCount), N(board.InputCount), N(board.AnalogInputCount), board.Unavailable.Bits.ToString(CultureInfo.InvariantCulture)]);
         Add("r", relays.OrderBy(r => r.RelayId).Select(r => $"{N(r.RelayId)}>{N(r.Channel)}"));
         Add("i", inputs.OrderBy(i => i.InputId).Select(i => $"{N(i.InputId)}>{N(i.Channel)}"));
         Add("a", analogInputs.OrderBy(a => a.AnalogInputId).Select(a => $"{N(a.AnalogInputId)}>{N(a.Channel)}"));
