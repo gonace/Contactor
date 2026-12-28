@@ -15,10 +15,12 @@ namespace Contactor.Web.Features.Boards;
 /// When the new board is at the old board's own address (<see cref="HoldIfOldAddressAsync"/>), the old board is held
 /// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel" or the replace, so it never
 /// competes with the new board for the address, nor switches the new board's relays as its own (decision 2 of
-/// 2026-12-28). Another address typed for the new board ends the hold only while the new board has never answered at
-/// the old board's host in this guide, so a typo doesn't leave a working board held; once it has, the device there is
-/// the new board, and the old board let go would connect to it. A board on this computer (<see cref="IsLoopback"/>) is
-/// never held: those are the simulator's and the demo's, each on its own port.
+/// 2026-12-28). Another address typed for the new board ends the hold only while no new board has answered at the old
+/// board's host since the hold began, so a typo doesn't leave a working board held; once one has, the device there is
+/// a new board, and the old board let go would connect to it. That answer is kept with the hold, not with the new board
+/// that gave it: a guide started again with another model keeps it, until "Cancel" or the replace ends the hold. A board
+/// on this computer (<see cref="IsLoopback"/>) is never held: those are the simulator's and the demo's, each on its own
+/// port.
 /// </para>
 /// </summary>
 public sealed partial class BoardReplacements : IDisposable
@@ -32,9 +34,10 @@ public sealed partial class BoardReplacements : IDisposable
     // The boards being replaced that are held for their address, by the old board's id. Under _lock.
     private readonly HashSet<int> _held = [];
 
-    // The boards being replaced whose new board has answered at the old board's host in this guide, by the old board's
-    // id, with the new board's id so a new board made before never counts for the next. Under _lock.
-    private readonly Dictionary<int, int> _answeredAtOld = [];
+    // The boards being replaced where a new board has answered at the old board's host, by the old board's id. Kept with
+    // the hold, not the new board: a new start keeps it, and only the hold's end (ReleaseHeld, Done) forgets it. Under
+    // _lock.
+    private readonly HashSet<int> _answeredAtOld = [];
 
     // Each new board's watch for its answers (AnsweredAtOldHost), by the old board's id. Under _lock.
     private readonly Dictionary<int, (LiveBoard Board, EventHandler<BoardState> Watch)> _watches = [];
@@ -130,9 +133,10 @@ public sealed partial class BoardReplacements : IDisposable
     /// <summary>
     /// The address step checks <paramref name="endpoint"/> for the new board: when it is the old board's own address
     /// (<see cref="IsSameHost"/>: the same host, whatever the port), the old board is held from now on; when it is
-    /// another host, a hold made before ends, so a typo doesn't leave a working board held, but only while the new board
-    /// has never answered at the old board's host in this guide: once it has, the hold stays until "Cancel" or the
-    /// replace. Call it before the new board is pointed at the address. Returns whether the old board is held.
+    /// another host, a hold made before ends, so a typo doesn't leave a working board held, but only while no new board
+    /// has answered at the old board's host since the hold began (also one made before a new start): once one has, the
+    /// hold stays until "Cancel" or the replace. Call it before the new board is pointed at the address. Returns whether
+    /// the old board is held.
     /// </summary>
     public async Task<bool> HoldIfOldAddressAsync(int boardId, BoardEndpoint endpoint, CancellationToken cancellationToken)
     {
@@ -149,7 +153,7 @@ public sealed partial class BoardReplacements : IDisposable
             {
                 // An answer the watch may have missed (e.g. made before the hold): the new board is still at the old host.
                 NoteIfAtOldHost(boardId, candidate.Board);
-                if (!AnsweredAtOldHost(boardId, candidate.Board))
+                if (!AnsweredAtOldHost(boardId))
                 {
                     ReleaseHeld(boardId);
                 }
@@ -276,22 +280,23 @@ public sealed partial class BoardReplacements : IDisposable
         {
             _candidates.Remove(boardId);
             _held.Remove(boardId);
+            _answeredAtOld.Remove(boardId);
         }
 
         StopWatching(boardId);
     }
 
-    // Whether the new board has answered at the old board's host in this guide.
-    private bool AnsweredAtOldHost(int boardId, LiveBoard candidate)
+    // Whether a new board has answered at the old board's host since the hold began.
+    private bool AnsweredAtOldHost(int boardId)
     {
         lock (_lock)
         {
-            return _answeredAtOld.TryGetValue(boardId, out var id) && id == candidate.BoardId;
+            return _answeredAtOld.Contains(boardId);
         }
     }
 
-    // The new board answers: noted when its address is the old board's host (decision of 2026-12-28 on the hold), and only
-    // while it is still the new board made for this board.
+    // The new board answers: noted with the hold when its address is the old board's host (decision of 2026-12-28 on the
+    // hold), only while the old board is held and it is still the new board made for this board.
     private void NoteIfAtOldHost(int boardId, LiveBoard candidate)
     {
         if (!candidate.State.IsConnected || _registry.Find(boardId) is not { } old || !IsSameHost(old.Endpoint, candidate.Endpoint))
@@ -301,21 +306,20 @@ public sealed partial class BoardReplacements : IDisposable
 
         lock (_lock)
         {
-            if (_candidates.TryGetValue(boardId, out var current) && ReferenceEquals(current.Board, candidate))
+            if (_held.Contains(boardId) && _candidates.TryGetValue(boardId, out var current) && ReferenceEquals(current.Board, candidate))
             {
-                _answeredAtOld[boardId] = candidate.BoardId;
+                _answeredAtOld.Add(boardId);
             }
         }
     }
 
-    // The new board's watch ends, and what it noted is forgotten.
+    // The new board's watch ends. What it noted stays with the hold (ReleaseHeld, Done).
     private void StopWatching(int boardId)
     {
         (LiveBoard Board, EventHandler<BoardState> Watch) watch;
         bool found;
         lock (_lock)
         {
-            _answeredAtOld.Remove(boardId);
             found = _watches.Remove(boardId, out watch);
         }
 
@@ -332,6 +336,7 @@ public sealed partial class BoardReplacements : IDisposable
         lock (_lock)
         {
             held = _held.Remove(boardId);
+            _answeredAtOld.Remove(boardId);
         }
 
         if (held)
@@ -344,6 +349,12 @@ public sealed partial class BoardReplacements : IDisposable
     // board out; one already gone (e.g. removed at a restart's cleanup) is only forgotten.
     private async Task TakeOutAsync(int boardId, string userEmail, CancellationToken cancellationToken)
     {
+        // An answer at the old board's host the watch may have missed stays with the hold after the new board goes.
+        if (Find(boardId) is { } current)
+        {
+            NoteIfAtOldHost(boardId, current.Board);
+        }
+
         ReplaceCandidate? candidate;
         lock (_lock)
         {

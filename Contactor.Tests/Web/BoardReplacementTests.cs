@@ -389,6 +389,40 @@ public sealed class BoardReplacementTests
         Assert.False(barn.IsHeld);
     }
 
+    // The answer at the old board's host is kept with the hold, not with the new board that gave it: the guide started
+    // again with another model, whose new board never went to the old host, still keeps the hold for another host (the
+    // device there is a new board, which the old board let go would connect to).
+    [Fact]
+    public async Task Should_KeepTheHold_WhenAnotherHostIsTyped_AfterAStartAgainWithAnotherModel()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, _, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var registry = boards.App.Services.GetRequiredService<BoardRegistry>();
+        var barn = registry.Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        candidate.SetEndpoint(new BoardEndpoint("192.168.1.50", 80));
+        await Wait.UntilAsync(() => candidate.State.IsConnected && candidate.Endpoint.Host == "192.168.1.50");
+
+        var parts = new FakeBoardParts(new FakeRelayBoard(relayCount: 4, inputCount: 2) { Time = TimeProvider.System });
+        parts.Connection.DefaultEndpoint = new BoardEndpoint("192.168.1.60", 9760);
+        parts.Connection.SetEndpoint(parts.Connection.DefaultEndpoint);
+        var other = parts.FakeModel with { Id = "fake-other", ModelName = "Other" };
+        var again = await replacements.StartAsync(boards.BarnId, other, setup => parts.Build(setup.BoardId, other), John, Cancel);
+        Assert.Null(registry.Find(candidate.BoardId));
+        await Wait.UntilAsync(() => again.State.IsConnected);
+        Assert.NotEqual("192.168.1.50", again.Endpoint.Host);
+        Assert.True(barn.IsHeld);
+
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
+
+        Assert.True(barn.IsHeld);
+        Assert.True(replacements.IsHeld(boards.BarnId));
+        Assert.True(await replacements.CancelAsync(boards.BarnId, again.BoardId, John, Cancel));
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+    }
+
     // A guide cancels only its own new board: with another guide's new board's id, nothing changes, its hold included.
     [Fact]
     public async Task Should_ChangeNothing_WhenCancellingAnotherNewBoard()
