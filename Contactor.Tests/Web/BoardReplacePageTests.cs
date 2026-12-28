@@ -1,0 +1,287 @@
+using System.Globalization;
+using Contactor.Boards;
+using Contactor.Boards.Velleman;
+using Contactor.Web.Components;
+using Contactor.Web.Features.Boards;
+using Contactor.Web.Persistence;
+using Microsoft.AspNetCore.Components;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Contactor.Tests.Web;
+
+/// <summary>
+/// The "Replace board" guide (<c>/board/{id}/replace</c>, Issue #32): what it sends to the replace, and that it leaves no
+/// new board behind and no old board held. Its layout is in screenshots.
+/// </summary>
+public sealed class BoardReplacePageTests
+{
+    private const string John = "john@example.com";
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    // Through the guide, VM201 → VM204: relays 1 and 2 swap places on the selects, and the replace puts them there.
+    [Fact]
+    public async Task Should_Replace_WithTheMappingTheSelectsShow()
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204, relays) = (boards.App, boards.Vm204, boards.Relays);
+        using var page = await GuideToReviewAsync(app, vm204, page => SwapAsync(page, relays));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Pump → relay 1", text, StringComparison.Ordinal);
+        Assert.Contains("Lamp → relay 2", text, StringComparison.Ordinal);
+        await page.ClickAsync(Button("Replace the board"));
+
+        var navigation = Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
+        Assert.Equal("http://localhost/board/1", navigation.Location);
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
+        var now = await db.Relays.Where(r => r.BoardId == 1).OrderBy(r => r.Channel).Select(r => new { r.Id, r.Channel }).ToListAsync(Cancel);
+        Assert.Equal([(relays[2], 1), (relays[1], 2), (relays[3], 3), (relays[4], 4)], now.Select(r => (r.Id, r.Channel)));
+    }
+
+    // A schedule added after the review: the replace refuses on the fingerprint the review showed, nothing is replaced, and
+    // the review is made again with it.
+    [Fact]
+    public async Task Should_ReplaceNothing_AndShowTheReviewAgain_WhenSomethingChangedSinceTheReview()
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204, relays) = (boards.App, boards.Vm204, boards.Relays);
+        using var page = await GuideToReviewAsync(app, vm204, _ => Task.CompletedTask);
+        Assert.DoesNotContain("SCHEDULES", await page.TextAsync(), StringComparison.Ordinal);
+        var factory = app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync(Cancel))
+        {
+            db.Schedules.Add(new Schedule { RelayId = relays[1], Days = ScheduleDays.All, OnTime = new(6, 0), OffTime = new(7, 0), CreatedBy = John });
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        await page.ClickAsync(Button("Replace the board"));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Something changed on Workshop", text, StringComparison.Ordinal);
+        Assert.Contains("1 schedule: Lamp's", text, StringComparison.Ordinal);
+        Assert.Empty(Errors(page));
+        await using (var db = await factory.CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal("vm201", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
+        }
+
+        // Pressed again, the review now shown is the one replaced.
+        await page.ClickAsync(Button("Replace the board"));
+        Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
+        await using (var db = await factory.CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
+            Assert.True(await db.Schedules.AnyAsync(s => s.RelayId == relays[1], Cancel));
+        }
+    }
+
+    // The new board at the old board's own address holds the old board. "Cancel", or leaving the guide any other way (the
+    // page closes when its circuit ends), takes the new board out and lets the old board connect again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_TakeTheNewBoardOut_AndLetTheOldBoardGo_OnCancelOrOnLeaving(bool cancel)
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204) = (boards.App, boards.Vm204);
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var replacements = app.Services.GetRequiredService<BoardReplacements>();
+        var page = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        try
+        {
+            await ChooseAsync(page, "Velleman", "vm204");
+            await page.ClickAsync(Button("Next"));
+            await page.TypeAsync(PageRenderer.With("id", "host"), "127.0.0.1");
+            Assert.Contains("This is Workshop's own address.", await page.TextAsync(), StringComparison.Ordinal);
+            await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
+            await page.ClickAsync(Button("Next"));
+            Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
+            var candidate = replacements.CandidateFor(1)!;
+            Assert.True(replacements.IsHeld(1));
+            Assert.False(registry.Find(1)!.State.IsConnected);
+
+            if (cancel)
+            {
+                await page.ClickAsync(Button("Cancel"));
+                var navigation = Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
+                Assert.Equal("http://localhost/board/1", navigation.Location);
+            }
+            else
+            {
+                page.Close();
+            }
+
+            await Wait.UntilAsync(() => registry.Find(candidate.BoardId) is null && !replacements.IsHeld(1));
+            Assert.Null(replacements.CandidateFor(1));
+            Assert.False(registry.Find(1)!.IsHeld);
+            await Wait.UntilAsync(() => registry.Find(1)!.State.IsConnected);
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+            Assert.Equal([1], await db.Boards.Select(b => b.Id).ToListAsync(Cancel));
+        }
+        finally
+        {
+            if (cancel)
+            {
+                page.Close();
+            }
+        }
+    }
+
+    // "Where each goes" offers a relay only when no other row takes it and the plan allows it: never one the new board
+    // controls by itself to a relay of a group that is kept. Asked again at every change: once the group is left out
+    // (too few relays left), that relay may take it.
+    [Fact]
+    public async Task Should_OfferOnlyWhatThePlanAllows_AskedAgainAfterEachChange()
+    {
+        await using var app = new TestWebApp();
+        var group = new RelayGroup { Id = 7, BoardId = 1, Name = "Fan heater", SortOrder = 1 };
+        group.AddStep("Fan", 11);
+        group.AddStep("Heat", 12);
+        var old = new ReplaceOldBoard(
+            [Relay(11, 1, "Fan"), Relay(12, 2, "Heat"), Relay(13, 3, "Lamp")],
+            [],
+            [],
+            [group],
+            [],
+            []);
+        var newBoard = new ReplaceNewBoard(3, 0, 0, ChannelMask.Of(3));
+        Dictionary<int, int?> relays = new() { [11] = 1, [12] = 2, [13] = null };
+        using var page = await PageRenderer.StartAsync<ReplaceWhereStep>(app.Services, John, "John", new Dictionary<string, object?>
+        {
+            ["BoardName"] = "Workshop",
+            ["Old"] = old,
+            ["NewBoard"] = newBoard,
+            ["Choices"] = ReplaceChoices.All,
+            ["Relays"] = relays,
+            ["Inputs"] = new Dictionary<int, int?>(),
+            ["AnalogInputs"] = new Dictionary<int, int?>(),
+        });
+
+        Assert.Equal("Leave out|Relay 1", await OffersAsync(page, 11));
+        Assert.Equal("Leave out|Relay 2", await OffersAsync(page, 12));
+        Assert.Equal("Leave out|Relay 3", await OffersAsync(page, 13));
+
+        // Heat left out: the group has one relay left and is left out, so Fan may take relay 3 now.
+        await page.TypeAsync(PageRenderer.With("id", "relay-12"), "");
+        Assert.Null(relays[12]);
+        Assert.Equal("Leave out|Relay 1|Relay 2|Relay 3", await OffersAsync(page, 11));
+
+        // Fan on relay 3, then Heat back on relay 1: what each offers follows. Fan keeps showing where it is (the plan then
+        // refuses it, and the page doesn't go on), and relay 3 is no longer offered to Lamp.
+        await page.TypeAsync(PageRenderer.With("id", "relay-11"), "3");
+        await page.TypeAsync(PageRenderer.With("id", "relay-12"), "1");
+        Assert.Equal((3, 1), (relays[11], relays[12]));
+        Assert.Equal("Leave out|Relay 2|Relay 3", await OffersAsync(page, 11));
+        Assert.Equal("Leave out|Relay 1|Relay 2", await OffersAsync(page, 12));
+        Assert.Equal("Leave out|Relay 2", await OffersAsync(page, 13));
+    }
+
+    private static Relay Relay(int id, int channel, string name) => new() { Id = id, BoardId = 1, Channel = channel, Name = name, IsActive = true, SortOrder = channel };
+
+    // The options a relay's select offers, by their words.
+    private static async Task<string> OffersAsync(PageRenderer page, int relayId)
+    {
+        string? found = null;
+        await page.HasAsync(attributes =>
+        {
+            if (attributes.GetValueOrDefault("id")?.ToString() != $"relay-{relayId}")
+            {
+                return false;
+            }
+
+            found = attributes[" text"]?.ToString();
+            return true;
+        });
+        var text = Assert.IsType<string>(found);
+        return string.Join('|', System.Text.RegularExpressions.Regex.Matches(text, @"Leave out|Relay \d+").Select(m => m.Value));
+    }
+
+    // Relay 1 to relay 2 and relay 2 to relay 1, as a person must: one left out first, since a relay another takes isn't offered.
+    private static async Task SwapAsync(PageRenderer page, Dictionary<int, int> relays)
+    {
+        Assert.DoesNotContain("Relay 2", await OffersAsync(page, relays[1]), StringComparison.Ordinal);
+        await page.TypeAsync(PageRenderer.With("id", $"relay-{relays[2]}"), "");
+        await page.TypeAsync(PageRenderer.With("id", $"relay-{relays[1]}"), "2");
+        await page.TypeAsync(PageRenderer.With("id", $"relay-{relays[2]}"), "1");
+    }
+
+    // The guide up to its review: the VM204 at its own address, everything kept, and the selects set by `where`.
+    private static async Task<PageRenderer> GuideToReviewAsync(TestWebApp app, Vm204Simulator vm204, Func<PageRenderer, Task> where)
+    {
+        var page = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        Assert.Contains("STEP 1 OF 5", await page.TextAsync(), StringComparison.Ordinal);
+        await ChooseAsync(page, "Velleman", "vm204");
+        await page.ClickAsync(Button("Next"));
+        await page.TypeAsync(PageRenderer.With("id", "host"), "localhost");
+        await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
+        await page.ClickAsync(Button("Next"));
+        Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
+        await page.ClickAsync(Button("Next"));
+        Assert.Contains("Where each goes", await page.TextAsync(), StringComparison.Ordinal);
+        await where(page);
+        await page.ClickAsync(Button("Next"));
+        Assert.Contains("Review and replace", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Empty(Errors(page));
+        return page;
+    }
+
+    private static async Task<Simulated> SimulatedAsync()
+    {
+        var vm201 = new Vm201Simulator();
+        vm201.Start();
+        var vm204 = new Vm204Simulator();
+        vm204.Start();
+        var app = new TestWebApp(
+            "Development",
+            new Dictionary<string, string?>
+            {
+                [TestWebApp.SignedInAs] = John,
+                ["Vm201:Host"] = "127.0.0.1",
+                ["Vm201:Port"] = vm201.Port.ToString(CultureInfo.InvariantCulture),
+            });
+        var board = app.Services.GetRequiredService<BoardRegistry>().Find(1)!;
+        await Wait.UntilAsync(() => board.State.IsConnected);
+        Dictionary<int, int> relays;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel))
+        {
+            relays = await db.Relays.Where(r => r.BoardId == 1).ToDictionaryAsync(r => r.Channel, r => r.Id, Cancel);
+            await db.Relays.Where(r => r.Id == relays[1]).ExecuteUpdateAsync(r => r.SetProperty(x => x.Name, "Lamp"), Cancel);
+            await db.Relays.Where(r => r.Id == relays[2]).ExecuteUpdateAsync(r => r.SetProperty(x => x.Name, "Pump"), Cancel);
+        }
+
+        Assert.Null(await app.Services.GetRequiredService<BoardAddressHandler>().RenameAsync(1, "Workshop", John, Cancel));
+        return new Simulated(app, vm201, vm204, relays);
+    }
+
+    private static List<Exception> Errors(PageRenderer page)
+    {
+        return [.. page.Errors.Where(e => !e.ToString().Contains("ElementReference has not been configured correctly", StringComparison.Ordinal))];
+    }
+
+    // A button by its words: only buttons have a type.
+    private static Func<IReadOnlyDictionary<string, object?>, bool> Button(string text)
+    {
+        return attributes => attributes.ContainsKey("type") && PageRenderer.WithText(text)(attributes);
+    }
+
+    // "Brand", then "Model", as a person picks them.
+    private static async Task ChooseAsync(PageRenderer page, string brand, string model)
+    {
+        await page.ClickAsync(PageRenderer.With("aria-labelledby", "brand-label brand-value"));
+        await page.ClickAsync(PageRenderer.With("value", brand));
+        await page.ClickAsync(PageRenderer.With("value", model));
+    }
+
+    private sealed record Simulated(TestWebApp App, Vm201Simulator Vm201, Vm204Simulator Vm204, Dictionary<int, int> Relays) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await App.DisposeAsync();
+            await Vm204.DisposeAsync();
+            await Vm201.DisposeAsync();
+        }
+    }
+}

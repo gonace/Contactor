@@ -20,15 +20,15 @@
 <dl class="plan">
     @if (Plan.Relays.Count > 0)
     {
-        @Row(Texts["Boards.Replace.Where.Relays"], Plan.Relays.Select(r => Texts["Boards.Replace.Review.ToRelay", RelayName(r.RelayId), r.Channel].Value))
+        @Row(Texts["Boards.Replace.Where.Relays"], Plan.Relays.OrderBy(r => r.Channel).Select(r => Texts["Boards.Replace.Review.ToRelay", RelayName(r.RelayId), r.Channel].Value))
     }
     @if (Plan.Inputs.Count > 0)
     {
-        @Row(Texts["Boards.Replace.Where.Inputs"], Plan.Inputs.Select(i => Texts["Boards.Replace.Review.ToInput", InputName(i.InputId), i.Channel].Value))
+        @Row(Texts["Boards.Replace.Where.Inputs"], Plan.Inputs.OrderBy(i => i.Channel).Select(i => Texts["Boards.Replace.Review.ToInput", InputName(i.InputId), i.Channel].Value))
     }
     @if (Plan.AnalogInputs.Count > 0)
     {
-        @Row(Texts["Boards.Replace.Where.AnalogInputs"], Plan.AnalogInputs.Select(a => Texts["Boards.Replace.Review.ToAnalog", AnalogName(a.AnalogInputId), a.Channel].Value))
+        @Row(Texts["Boards.Replace.Where.AnalogInputs"], Plan.AnalogInputs.OrderBy(a => a.Channel).Select(a => Texts["Boards.Replace.Review.ToAnalog", AnalogName(a.AnalogInputId), a.Channel].Value))
     }
     @if (Plan.Groups.Count > 0)
     {
