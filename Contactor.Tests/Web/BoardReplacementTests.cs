@@ -23,7 +23,7 @@ public sealed class BoardReplacementTests
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     // The done-when: a VM201 replaced by a VM204, both simulated. Relays 1 and 2 swap places and keep their names, the
-    // group (3 → 4) and the schedules of what stays are kept, relays 5 to 8 and what was theirs go, the VM201's relays are
+    // group (3 → 5 → 4) keeps its steps but relay 5's, the schedules of what stays are kept, relays 5 to 8 and what was theirs go, the VM201's relays are
     // turned off first, the board's default name becomes the VM204's, and the board then runs as the VM204.
     [Fact]
     public async Task Should_ReplaceAVm201ByAVm204_KeepingWhatWasChosen()
@@ -56,6 +56,7 @@ public sealed class BoardReplacementTests
             await db.Relays.Where(r => r.Id == relays[6]).ExecuteUpdateAsync(r => r.SetProperty(x => x.Name, "Compressor"), Cancel);
             var group = new RelayGroup { BoardId = 1, Name = "Heater", SortOrder = 1 };
             group.AddStep("Fan", relays[3], startDelaySec: 1, runOnSec: 0);
+            group.AddStep("Damper", relays[5], startDelaySec: 1, runOnSec: 0);
             group.AddStep("Heat", relays[4], startDelaySec: 1);
             db.RelayGroups.Add(group);
             await db.SaveChangesAsync(Cancel);
@@ -69,8 +70,8 @@ public sealed class BoardReplacementTests
 
         var control = app.Services.GetRequiredService<RelayControl>();
         await control.TurnOnAsync(relays[2], John, Cancel);
-        await control.TurnOnAsync(relays[5], John, Cancel);
-        await Wait.UntilAsync(() => vm201.Outputs == 0b0001_0010);
+        await control.TurnOnAsync(relays[6], John, Cancel);
+        await Wait.UntilAsync(() => vm201.Outputs == 0b0010_0010);
 
         // The guide's steps: the VM204 as the new board, at its address.
         var candidate = await app.Services.GetRequiredService<BoardReplacements>().StartAsync(1, Vm204Model.Model, John, Cancel);
@@ -92,7 +93,9 @@ public sealed class BoardReplacementTests
             Assert.Equal(1, await db.Boards.CountAsync(Cancel));
             var now = await db.Relays.Where(r => r.BoardId == 1).OrderBy(r => r.Channel).Select(r => new { r.Id, r.Channel, r.Name }).ToListAsync(Cancel);
             Assert.Equal([(relays[2], 1, "Pump"), (relays[1], 2, "Lamp"), (relays[3], 3, "Relay 3"), (relays[4], 4, "Relay 4")], now.Select(r => (r.Id, r.Channel, r.Name)));
-            Assert.Equal([relays[3], relays[4]], await db.RelayGroupMembers.Where(m => m.GroupId == groupId).OrderBy(m => m.Step!.Position).Select(m => m.RelayId).ToListAsync(Cancel));
+            var members = await db.RelayGroupMembers.Where(m => m.GroupId == groupId).OrderBy(m => m.Step!.Position).Select(m => new { m.RelayId, m.Step!.Position, m.Order }).ToListAsync(Cancel);
+            Assert.Equal([(relays[3], 1, 1), (relays[4], 2, 1)], members.Select(m => (m.RelayId, m.Position, m.Order)));
+            Assert.Equal(2, await db.RelayGroupSteps.CountAsync(s => s.GroupId == groupId, Cancel));
             Assert.Equal(2, await db.Schedules.CountAsync(s => s.RelayId == relays[2] || s.GroupId == groupId, Cancel));
             Assert.Equal(2, await db.Schedules.CountAsync(Cancel));
             Assert.Equal(4, await db.RelayRuntimes.CountAsync(Cancel));

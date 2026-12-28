@@ -610,7 +610,7 @@ public sealed partial class BoardReplacement
         foreach (var group in plan.Groups)
         {
             await db.RelayGroups.Where(g => g.Id == group.GroupId).ExecuteUpdateAsync(g => g.SetProperty(x => x.MaxOnMinutes, group.MaxOnMinutes), cancellationToken);
-            foreach (var step in group.Steps)
+            foreach (var step in group.Steps.OrderBy(s => s.Position))
             {
                 await db.RelayGroupSteps.Where(s => s.Id == step.StepId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Position, step.Position), cancellationToken);
                 for (var i = 0; i < step.RelayIds.Count; i++)
