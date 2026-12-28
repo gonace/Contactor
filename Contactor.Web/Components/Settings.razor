@@ -1,5 +1,6 @@
 @page "/settings"
 @implements IDisposable
+@using System.Data.Common
 @using System.Globalization
 @using Contactor.Boards
 @using Contactor.Web.Features.Backup
@@ -7,7 +8,6 @@
 @using Contactor.Web.Features.Identity
 @using Contactor.Web.Features.Languages
 @using Contactor.Web.Features.Relays
-@using Microsoft.Data.Sqlite
 @using Microsoft.EntityFrameworkCore
 @inject RelayChanges Changes
 @inject UsersHandler Users
@@ -285,7 +285,7 @@
         {
             return await Users.RenameAsync(email, name, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+        catch (Exception ex) when (ex is DbUpdateException or DbException)
         {
             // Left to the page's connection, it would end it: the name stays as it was, with a word about it.
             Log.LogError(ex, "A person's name couldn't be saved");
@@ -307,7 +307,7 @@
             _latest = await Backup.LatestAsync(CancellationToken.None);
             (_backupMessage, _backupSaved) = (Texts["Settings.Backups.Made"].Value, true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbException)
         {
             (_backupMessage, _backupSaved) = (Texts["Settings.Backups.Failed"].Value, false);
         }
@@ -332,7 +332,7 @@
             await Debugging.SetAsync(_user.Email, on, CancellationToken.None);
             _debuggingSaved = on;
         }
-        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+        catch (Exception ex) when (ex is DbUpdateException or DbException)
         {
             // Left to the page's connection, it would end it: the setting stays as it was, with a word about it.
             Log.LogError(ex, "The Debugging setting couldn't be saved");

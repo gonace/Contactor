@@ -1,7 +1,7 @@
+@using System.Data.Common
 @using Contactor.Web.Features.Identity
 @using Contactor.Web.Features.Location
 @using Contactor.Web.Features.Schedules
-@using Microsoft.Data.Sqlite
 @using Microsoft.EntityFrameworkCore
 @inject LocationHandler Location
 @inject CurrentUser CurrentUser
@@ -127,7 +127,7 @@
                 _message = Texts["Common.Saved"];
             }
         }
-        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
+        catch (Exception ex) when (ex is DbUpdateException or DbException)
         {
             // Left to the page's connection, it would end it: the location stays as it was, with a word about it.
             Log.LogError(ex, "The location couldn't be saved");
