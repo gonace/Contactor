@@ -682,7 +682,7 @@
     <value>{0} efterkör till {1}. Byt {2} när den är klar.</value>
   </data>
   <data name="Boards.Replace.SameAddress" xml:space="preserve">
-    <value>Det här är adressen till {0}, så Contactor pausar det gamla kortet tills du byter det, avbryter eller skriver en annan adress.</value>
+    <value>{0} är pausat, eftersom det nya kortet använder dess adress. Det förblir pausat tills du byter kortet eller avbryter.</value>
   </data>
   <data name="Boards.Replace.Title" xml:space="preserve">
     <value>Byt kort</value>

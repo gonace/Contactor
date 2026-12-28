@@ -95,7 +95,7 @@
                             BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" ChooseModel="() => Back(StepWhere)"
                             Saving="HoldIfOldAddressAsync">
                 <Note>
-                    @if (Replacements.IsHeld(Id) && BoardReplacements.IsSameHost(old.Endpoint, new BoardEndpoint(_whereFields.Host, 0)))
+                    @if (Replacements.IsHeld(Id))
                     {
                         <p class="info">@Texts["Boards.Replace.SameAddress", old.Name]</p>
                     }

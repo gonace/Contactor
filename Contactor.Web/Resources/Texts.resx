@@ -720,7 +720,7 @@
     <comment>{0} is a group, {1} a time, {2} the board.</comment>
   </data>
   <data name="Boards.Replace.SameAddress" xml:space="preserve">
-    <value>This is {0}'s own address, so Contactor pauses the old board until you replace it, cancel or type another address.</value>
+    <value>{0} is paused, because the new board uses its address. It stays paused until you replace it or cancel.</value>
   </data>
   <data name="Boards.Replace.Title" xml:space="preserve">
     <value>Replace board</value>

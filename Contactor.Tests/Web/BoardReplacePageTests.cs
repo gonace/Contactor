@@ -100,7 +100,7 @@ public sealed class BoardReplacePageTests
             await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
             await page.ClickAsync(Button("Next"));
             Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
-            Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
+            Assert.DoesNotContain("is paused, because", await page.TextAsync(), StringComparison.Ordinal);
             var candidate = replacements.CandidateFor(1)!;
             Assert.False(replacements.IsHeld(1));
             Assert.True(registry.Find(1)!.State.IsConnected);
@@ -145,14 +145,16 @@ public sealed class BoardReplacePageTests
         await ChooseAsync(page, "Velleman", "vm204");
         await page.ClickAsync(Button("Next"));
         await page.TypeAsync(PageRenderer.With("id", "host"), OldHost);
-        Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("is paused, because", await page.TextAsync(), StringComparison.Ordinal);
 
         await HoldAsync(boards, keepAddress: true);
 
-        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("This is Workshop's own address, so Contactor pauses the old board", StringComparison.Ordinal));
+        const string paused = "Workshop is paused, because the new board uses its address";
+        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains(paused, StringComparison.Ordinal));
 
+        // Still held until "Next" saves the other host, and the note says so meanwhile.
         await page.TypeAsync(PageRenderer.With("id", "host"), "localhost");
-        Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.Contains(paused, await page.TextAsync(), StringComparison.Ordinal);
         Assert.True(replacements.IsHeld(1));
         await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
         await page.ClickAsync(Button("Next"));
