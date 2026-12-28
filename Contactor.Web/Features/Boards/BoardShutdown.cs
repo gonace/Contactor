@@ -9,8 +9,18 @@ using Microsoft.Extensions.Localization;
 
 namespace Contactor.Web.Features.Boards;
 
+/// <summary>What stopping a board is for: what its messages say was not done.</summary>
+public enum BoardChange
+{
+    /// <summary>The board is being removed (<see cref="BoardRemoval"/>): "Nothing was removed."</summary>
+    Remove,
+
+    /// <summary>The board is being replaced by another (<see cref="BoardReplacement"/>): "Nothing was replaced."</summary>
+    Replace,
+}
+
 /// <summary>
-/// Stops a board before it is taken out of the app (<see cref="BoardRemoval"/>). The board is closed to every new ON
+/// Stops a board before it is taken out of the app (<see cref="BoardRemoval"/>) or replaced (<see cref="BoardReplacement"/>). The board is closed to every new ON
 /// (<see cref="LiveBoard.CloseAsync"/>): no tap, schedule, input action or group step can turn a relay on. A board that
 /// answers then has its relays turned off: "All off" for that board (<see cref="RelayControl.TurnAllOffAsync"/>), its
 /// groups stopping in their order with their run-on times, until the board shows every relay off, within
@@ -68,10 +78,10 @@ public sealed class BoardShutdown
     /// <paramref name="turnOffFirst"/> is what the person was told: true when its relays would be turned off first, so a
     /// board that has lost contact since isn't stopped then. A board without contact, when the person was told so, is
     /// left as it is: whatever is on stays on. Returns null when the board is stopped, and stays closed: the caller opens
-    /// it again (<see cref="LiveBoard.Reopen"/>) if what it does next fails. Otherwise returns the message to show, and the
-    /// board is open again, as it is when this throws.
+    /// it again (<see cref="LiveBoard.Reopen"/>) if what it does next fails. Otherwise returns the message to show, in the
+    /// words of <paramref name="change"/>, and the board is open again, as it is when this throws.
     /// </summary>
-    public async Task<string?> StopAsync(LiveBoard? live, string name, bool turnOffFirst, string userEmail, CancellationToken cancellationToken)
+    public async Task<string?> StopAsync(LiveBoard? live, string name, bool turnOffFirst, string userEmail, BoardChange change, CancellationToken cancellationToken)
     {
         var stopped = false;
         try
@@ -84,7 +94,7 @@ public sealed class BoardShutdown
 
             if (live is not null && live.State.IsConnected)
             {
-                var (error, lost) = await TurnOffAsync(live, name, userEmail, cancellationToken);
+                var (error, lost) = await TurnOffAsync(live, name, userEmail, change, cancellationToken);
                 if (error is not null && (turnOffFirst || !lost))
                 {
                     return error;
@@ -92,7 +102,7 @@ public sealed class BoardShutdown
             }
             else if (turnOffFirst)
             {
-                return LostText(name);
+                return LostText(name, change);
             }
 
             stopped = true;
@@ -107,9 +117,9 @@ public sealed class BoardShutdown
         }
     }
 
-    private string LostText(string name)
+    private string LostText(string name, BoardChange change)
     {
-        return _texts["Boards.Remove.Lost", name];
+        return change == BoardChange.Replace ? _texts["Boards.Replace.Lost", name] : _texts["Boards.Remove.Lost", name];
     }
 
     // "All off" for the board, its groups stopping in their order with their run-on times, until the board shows every
@@ -118,7 +128,7 @@ public sealed class BoardShutdown
     // A relay the board controls by itself (BoardState.Unavailable) is left as it is: no OFF reaches it.
     // A group still running on when the wait ends, or whose run-on ends after it, means the board isn't stopped.
     // Returns why not, and whether that was a lost contact.
-    private async Task<(string? Error, bool Lost)> TurnOffAsync(LiveBoard live, string name, string userEmail, CancellationToken cancellationToken)
+    private async Task<(string? Error, bool Lost)> TurnOffAsync(LiveBoard live, string name, string userEmail, BoardChange change, CancellationToken cancellationToken)
     {
         var boardId = live.BoardId;
         try
@@ -141,13 +151,16 @@ public sealed class BoardShutdown
                 var now = _clock.UtcNow;
                 if (!state.IsConnected)
                 {
-                    return (LostText(name), true);
+                    return (LostText(name, change), true);
                 }
 
                 var runOn = stopping.OrderByDescending(g => g.Off).FirstOrDefault();
                 if (runOn is not null && runOn.Off > now && (runOn.Off > deadline || now >= deadline))
                 {
-                    return (_texts["Boards.Remove.RunsOn", runOn.Name, _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture), name], false);
+                    var until = _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture);
+                    return (change == BoardChange.Replace
+                        ? _texts["Boards.Replace.RunsOn", runOn.Name, until, name]
+                        : _texts["Boards.Remove.RunsOn", runOn.Name, until, name], false);
                 }
 
                 // A state from before the last command proves nothing: a relay may be on unseen.
@@ -160,7 +173,7 @@ public sealed class BoardShutdown
                 // The last OFF can go out just before the wait ends: the board then gets the time to report it.
                 if (now >= (off ? deadline + ReportWait : deadline))
                 {
-                    return (_texts["Boards.Remove.NotOff", name], false);
+                    return (change == BoardChange.Replace ? _texts["Boards.Replace.NotOff", name] : _texts["Boards.Remove.NotOff", name], false);
                 }
 
                 if (!reported)
@@ -180,7 +193,7 @@ public sealed class BoardShutdown
         }
         catch (BoardNotConnectedException)
         {
-            return (LostText(name), true);
+            return (LostText(name, change), true);
         }
     }
 

@@ -308,6 +308,48 @@ public sealed partial class BoardRegistry : IAsyncDisposable
     }
 
     /// <summary>
+    /// A board replace (<see cref="BoardReplacement"/>): the board on this row runs <paramref name="model"/> from now on,
+    /// built from the row as saved, its new address and login included. The same live board, id, watches and trace: the
+    /// old model's connection stops before the new one's starts, and the new one's state is unknown until it answers, as
+    /// at start. Unlike <see cref="ReplaceModelAsync"/> it deletes no rule of the board's own (the replace moved the new
+    /// board's to the row) and also switches to the same model. Throws when the app runs no board there, or the model can't
+    /// be built; the board is left as it was then.
+    /// </summary>
+    public Task<LiveBoard> SwitchModelAsync(int boardId, BoardModel model, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var registration = BoardCatalogue.Find(model.Id)
+            ?? throw new ArgumentException($"\"{model.Id}\" isn't a board in the catalogue.", nameof(model));
+        return SwitchModelAsync(boardId, setup => Build(registration, setup), cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="SwitchModelAsync(int, BoardModel, CancellationToken)"/>, with the model built by
+    /// <paramref name="build"/>, e.g. in a test.
+    /// </summary>
+    public async Task<LiveBoard> SwitchModelAsync(int boardId, Func<BoardSetup, ActiveBoard> build, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var (row, isFirst) = await RowAsync(boardId, cancellationToken);
+            var live = Find(boardId) ?? throw new InvalidOperationException($"The app runs no relay board {boardId}.");
+            var built = build(BoardSetup.From(row, isFirst, _addressLimit));
+            live.Name = row.Name;
+
+            // From here on the live board owns it, also when it refuses it.
+            await live.ReplaceAsync(built);
+            RaiseBoardsChanged();
+            return live;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// Runs <paramref name="board"/>, a model already built for the board's row, on that row from now on. A row made
     /// since start gets its live board now. For a board built other than from the catalogue, e.g. in a test.
     /// </summary>

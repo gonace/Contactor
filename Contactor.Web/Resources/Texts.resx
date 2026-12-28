@@ -538,6 +538,34 @@
   <data name="Boards.Remove.Unavailable_Other" xml:space="preserve">
     <value>Relays {0} are controlled by the board itself and stay as they are.</value>
   </data>
+  <data name="Boards.Replace.BackupFailed" xml:space="preserve">
+    <value>The backup couldn't be made, so {0} wasn't replaced. Nothing changed.</value>
+  </data>
+  <data name="Boards.Replace.Changed" xml:space="preserve">
+    <value>Something changed on {0} since you started. Check the review again.</value>
+  </data>
+  <data name="Boards.Replace.Failed" xml:space="preserve">
+    <value>{0} couldn't be replaced. Nothing changed.</value>
+  </data>
+  <data name="Boards.Replace.Lost" xml:space="preserve">
+    <value>{0} has lost contact, so its relays couldn't be turned off. Nothing was replaced.</value>
+  </data>
+  <data name="Boards.Replace.NoNewBoard" xml:space="preserve">
+    <value>The new board isn't there any more. Start again from the first step.</value>
+  </data>
+  <data name="Boards.Replace.NotOff" xml:space="preserve">
+    <value>Some of {0}'s relays didn't turn off. Nothing was replaced. Try again.</value>
+  </data>
+  <data name="Boards.Replace.NotStarted" xml:space="preserve">
+    <value>{0} was replaced, but the new board couldn't be started. Restart Contactor to use it.</value>
+  </data>
+  <data name="Boards.Replace.PowerOn" xml:space="preserve">
+    <value>{0} was replaced, but Contactor couldn't make sure that the new board keeps the groups' relays off after a power cut. Open each group to see what to do.</value>
+  </data>
+  <data name="Boards.Replace.RunsOn" xml:space="preserve">
+    <value>{0} runs on until {1}. Replace {2} when it's done.</value>
+    <comment>{0} is a group, {1} a time, {2} the board.</comment>
+  </data>
   <data name="Boards.Save.EnterName" xml:space="preserve">
     <value>Enter a name.</value>
   </data>
@@ -983,6 +1011,10 @@
   </data>
   <data name="Events.Board.RenamedFrom" xml:space="preserve">
     <value>{0} renamed the relay board from {1} to {2}</value>
+  </data>
+  <data name="Events.Board.Replaced" xml:space="preserve">
+    <value>{0} replaced relay board {1} ({2} → {3})</value>
+    <comment>{1} is the board's name before, {2} the old model and {3} the new one, e.g. "Velleman VM204".</comment>
   </data>
   <data name="Events.Board.Restored" xml:space="preserve">
     <value>{0} reconnected</value>

@@ -121,12 +121,13 @@ public sealed class EventsHandler
         return [.. entries.Select(e =>
         {
             var boardName = several && e.BoardId is { } boardId && boardNames.GetValueOrDefault(boardId) is { Length: > 0 } name ? name : null;
+            // A relay or input a board replace left out has no row any more: its event shows the name saved then.
             var view = _text.For(
                 e,
-                e.RelayId is { } relayId ? relayNames.GetValueOrDefault(relayId) : null,
-                personNames.GetValueOrDefault(e.Actor),
+                e.RelayId is { } relayId ? relayNames.GetValueOrDefault(relayId) ?? e.RelayName : null,
+                personNames.GetValueOrDefault(e.Actor) ?? (EventActors.TryInput(e.Actor, out _) ? e.InputName : null),
                 e.GroupId is { } eventGroupId ? groupNames.GetValueOrDefault(eventGroupId) : null,
-                e.Action == EventActions.InputChanged ? personNames.GetValueOrDefault(EventActors.ForInput(e.InputId ?? 1)) : null,
+                e.Action == EventActions.InputChanged ? personNames.GetValueOrDefault(EventActors.ForInput(e.InputId ?? 1)) ?? e.InputName : null,
                 boardName);
             return new EventRow(e.Id, _clock.ToLocal(e.TimestampUtc), view, EventText.NamesBoard(e) ? null : boardName);
         })];

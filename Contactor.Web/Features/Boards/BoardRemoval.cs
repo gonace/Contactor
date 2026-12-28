@@ -63,7 +63,7 @@ public sealed partial class BoardRemoval : IDisposable
     private readonly ILogger<BoardRemoval> _logger;
     private readonly IStringLocalizer<Texts> _texts;
 
-    // One removal at a time: a failed one's restore can't meet another's.
+    // One removal or replace at a time (BoardReplacement takes it too): a failed one's restore can't meet another's.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public BoardRemoval(
@@ -86,6 +86,25 @@ public sealed partial class BoardRemoval : IDisposable
         _changes = changes;
         _clock = clock;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> while no board is being removed or replaced: a replace (<see cref="BoardReplacement"/>)
+    /// shares this gate, so a removal and a replace of the same board, or two replaces, never overlap. Never call a
+    /// removal from <paramref name="work"/>: it would wait for itself.
+    /// </summary>
+    internal async Task<T> OneAtATimeAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>What removing says when someone else removed the board first.</summary>
@@ -173,7 +192,7 @@ public sealed partial class BoardRemoval : IDisposable
             try
             {
                 // Closed to every new ON from here on, its relays off when it answers.
-                var error = await _shutdown.StopAsync(live, name, turnOffFirst, userEmail, cancellationToken);
+                var error = await _shutdown.StopAsync(live, name, turnOffFirst, userEmail, BoardChange.Remove, cancellationToken);
                 if (error is not null)
                 {
                     return error;
@@ -238,16 +257,7 @@ public sealed partial class BoardRemoval : IDisposable
         var board = removedBy is null
             ? null
             : await db.Boards.AsNoTracking().Where(b => b.Id == boardId).Select(b => new { b.Name, b.Type }).SingleOrDefaultAsync(cancellationToken);
-        var of = new Of(db, boardId);
-        await of.InputActions.ExecuteDeleteAsync(cancellationToken);
-        await of.Schedules.ExecuteDeleteAsync(cancellationToken);
-        await db.GroupRuntimes.Where(r => of.GroupIds.Contains(r.GroupId)).ExecuteDeleteAsync(cancellationToken);
-        await db.RelayGroupMembers.Where(m => of.GroupIds.Contains(m.GroupId) || of.RelayIds.Contains(m.RelayId)).ExecuteDeleteAsync(cancellationToken);
-        await of.Groups.ExecuteDeleteAsync(cancellationToken);
-        await db.RelayRuntimes.Where(r => of.RelayIds.Contains(r.RelayId)).ExecuteDeleteAsync(cancellationToken);
-        await of.Relays.ExecuteDeleteAsync(cancellationToken);
-        await db.Inputs.Where(i => i.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
-        await db.AnalogInputs.Where(i => i.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
+        await DeleteChannelsAsync(db, boardId, cancellationToken);
         await db.BoardOwnRules.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
         await db.EventLog.Where(e => e.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
         await db.BoardRuntimes.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
@@ -269,6 +279,24 @@ public sealed partial class BoardRemoval : IDisposable
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    // The board's relays, inputs and analog inputs, with everything that points to them, children first: the input
+    // actions that touch its relays, groups or inputs (from any board), the schedules of its relays and groups, its groups
+    // with their runtimes and members, and its relays' runtimes. Not its own rules, events, runtime or row. On the caller's
+    // transaction; also what a board replace deletes of the board it made for the new one (BoardReplacement).
+    internal static async Task DeleteChannelsAsync(ContactorDbContext db, int boardId, CancellationToken cancellationToken)
+    {
+        var of = new Of(db, boardId);
+        await of.InputActions.ExecuteDeleteAsync(cancellationToken);
+        await of.Schedules.ExecuteDeleteAsync(cancellationToken);
+        await db.GroupRuntimes.Where(r => of.GroupIds.Contains(r.GroupId)).ExecuteDeleteAsync(cancellationToken);
+        await db.RelayGroupMembers.Where(m => of.GroupIds.Contains(m.GroupId) || of.RelayIds.Contains(m.RelayId)).ExecuteDeleteAsync(cancellationToken);
+        await of.Groups.ExecuteDeleteAsync(cancellationToken);
+        await db.RelayRuntimes.Where(r => of.RelayIds.Contains(r.RelayId)).ExecuteDeleteAsync(cancellationToken);
+        await of.Relays.ExecuteDeleteAsync(cancellationToken);
+        await db.Inputs.Where(i => i.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
+        await db.AnalogInputs.Where(i => i.BoardId == boardId).ExecuteDeleteAsync(cancellationToken);
     }
 
     // Only the first board takes the address and login in its model's settings, which are the removed

@@ -1,0 +1,237 @@
+using Contactor.Boards;
+
+namespace Contactor.Web.Features.Boards;
+
+/// <summary>
+/// The new boards of the board replaces under way (Issue #32), one per board being replaced, in memory only. Each is a
+/// board of its own, made as "Add a board" makes its board (<see cref="BoardRegistry.AddBoardAsync(BoardModel, string?, CancellationToken)"/>):
+/// unfinished, so it isn't shown on Relays, in Events or in "New group", watched by every safety service, and removed at
+/// the next start if it is left behind. The guide's steps reach it as "Add a board"'s steps reach theirs; the replace
+/// (<see cref="BoardReplacement"/>) takes it. "Cancel" takes it out, logging nothing
+/// (<see cref="BoardRemoval.CancelAddingAsync"/>); a new start takes out the one before, so two never hold a board
+/// that takes one client (the VM201).
+/// <para>
+/// When the new board is at the old board's own address (<see cref="HoldIfOldAddressAsync"/>), the old board is held
+/// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel" or the replace, so it never
+/// competes with the new board for the address, nor switches the new board's relays as its own (decision 2 of
+/// 2026-12-28).
+/// </para>
+/// </summary>
+public sealed partial class BoardReplacements : IDisposable
+{
+    private readonly BoardRegistry _registry;
+    private readonly BoardRemoval _removal;
+    private readonly ILogger<BoardReplacements> _logger;
+    private readonly Lock _lock = new();
+    private readonly Dictionary<int, ReplaceCandidate> _candidates = [];
+
+    // The boards being replaced that are held for their address, by the old board's id. Under _lock.
+    private readonly HashSet<int> _held = [];
+
+    // One start, cancel or hold at a time.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public BoardReplacements(BoardRegistry registry, BoardRemoval removal, ILogger<BoardReplacements> logger)
+    {
+        _registry = registry;
+        _removal = removal;
+        _logger = logger;
+    }
+
+    public void Dispose()
+    {
+        _gate.Dispose();
+    }
+
+    /// <summary>The new board made for replacing the board on this row, or null when there is none (any more).</summary>
+    public LiveBoard? CandidateFor(int boardId)
+    {
+        return Find(boardId)?.Board;
+    }
+
+    /// <summary>Whether the board on this row is held for its address while it is being replaced.</summary>
+    public bool IsHeld(int boardId)
+    {
+        lock (_lock)
+        {
+            return _held.Contains(boardId);
+        }
+    }
+
+    /// <summary>
+    /// Step 1's "Next": a new board of <paramref name="model"/> for replacing the board on this row, at the model's default
+    /// port with no address and no login, as "Add a board" makes it. The one made before for this board, if any, is taken
+    /// out first. Throws <see cref="InvalidOperationException"/> when the app runs no such board, or it is unfinished
+    /// itself.
+    /// </summary>
+    public Task<LiveBoard> StartAsync(int boardId, BoardModel model, string userEmail, CancellationToken cancellationToken)
+    {
+        return StartAsync(boardId, model, build: null, userEmail, cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="StartAsync(int, BoardModel, string, CancellationToken)"/>, with the new board built by
+    /// <paramref name="build"/>, e.g. in a test; the replace builds the board's new model with it too. Null builds it from
+    /// the catalogue.
+    /// </summary>
+    public async Task<LiveBoard> StartAsync(int boardId, BoardModel model, Func<BoardSetup, ActiveBoard>? build, string userEmail, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_registry.Find(boardId) is not { IsUnfinished: false })
+            {
+                throw new InvalidOperationException($"The app runs no relay board {boardId} to replace.");
+            }
+
+            await TakeOutAsync(boardId, userEmail, cancellationToken);
+            var live = build is null
+                ? await _registry.AddBoardAsync(model, name: null, cancellationToken)
+                : await _registry.AddBoardAsync(model, name: null, build, cancellationToken);
+            lock (_lock)
+            {
+                _candidates[boardId] = new ReplaceCandidate(boardId, live, model, build);
+            }
+
+            LogStarted(boardId, live.BoardId, model.Id);
+            return live;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The address step checks <paramref name="endpoint"/> for the new board: when it is the old board's own address
+    /// (the same host, whatever the port), the old board is held from now on until "Cancel" or the replace, also when
+    /// another address is typed after it. Call it before the new board is pointed at the address. Returns whether the
+    /// old board is held.
+    /// </summary>
+    public async Task<bool> HoldIfOldAddressAsync(int boardId, BoardEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (Find(boardId) is null || _registry.Find(boardId) is not { } old)
+            {
+                return false;
+            }
+
+            if (IsHeld(boardId))
+            {
+                return true;
+            }
+
+            if (!IsSameHost(old.Endpoint, endpoint))
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                _held.Add(boardId);
+            }
+
+            await old.HoldAsync();
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// "Cancel" (or leaving the guide): the new board is taken out, logging nothing, and the old board, if held, runs again
+    /// as before.
+    /// </summary>
+    public async Task CancelAsync(int boardId, string userEmail, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await TakeOutAsync(boardId, userEmail, cancellationToken);
+            bool held;
+            lock (_lock)
+            {
+                held = _held.Remove(boardId);
+            }
+
+            if (held)
+            {
+                _registry.Find(boardId)?.Release();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Whether two addresses are the same device's: the same host, compared without case or spaces.</summary>
+    public static bool IsSameHost(BoardEndpoint old, BoardEndpoint typed)
+    {
+        ArgumentNullException.ThrowIfNull(old);
+        ArgumentNullException.ThrowIfNull(typed);
+        return old.HasHost && typed.HasHost && string.Equals(old.Host.Trim(), typed.Host.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The new board made for replacing the board on this row, with how to build its model.</summary>
+    internal ReplaceCandidate? Find(int boardId)
+    {
+        lock (_lock)
+        {
+            return _candidates.GetValueOrDefault(boardId);
+        }
+    }
+
+    /// <summary>The replace took the new board (its rows are the board's now): forgotten, and so is the hold.</summary>
+    internal void Done(int boardId)
+    {
+        lock (_lock)
+        {
+            _candidates.Remove(boardId);
+            _held.Remove(boardId);
+        }
+    }
+
+    // Only under the gate. The new board made before for this board, if any, goes, as "Cancel" on "Add a board" takes its
+    // board out; one already gone (e.g. removed at a restart's cleanup) is only forgotten.
+    private async Task TakeOutAsync(int boardId, string userEmail, CancellationToken cancellationToken)
+    {
+        ReplaceCandidate? candidate;
+        lock (_lock)
+        {
+            _candidates.Remove(boardId, out candidate);
+        }
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        var error = await _removal.CancelAddingAsync(candidate.Board.BoardId, userEmail, cancellationToken);
+        if (error is not null && error != _removal.AlreadyRemoved)
+        {
+            LogNotTakenOut(candidate.Board.BoardId, boardId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Relay board {BoardId} is being replaced: new board {CandidateId}, a {Model}")]
+    private partial void LogStarted(int boardId, int candidateId, string model);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "New board {CandidateId} for replacing relay board {BoardId} couldn't be taken out; the next start removes it")]
+    private partial void LogNotTakenOut(int candidateId, int boardId);
+}
+
+/// <summary>The new board made for a board replace (<see cref="BoardReplacements"/>).</summary>
+/// <param name="BoardId">The board being replaced.</param>
+/// <param name="Board">The new board, a board of its own until the replace takes it.</param>
+/// <param name="Model">Its model.</param>
+/// <param name="Build">How its model is built, or null from the catalogue.</param>
+public sealed record ReplaceCandidate(int BoardId, LiveBoard Board, BoardModel Model, Func<BoardSetup, ActiveBoard>? Build);
