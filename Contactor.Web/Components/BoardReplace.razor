@@ -26,8 +26,9 @@
    Step 1 makes the new board (BoardReplacements.StartAsync), a board of its own until the replace takes it; step 2 and
    the own rules' step are "Add a board"'s, on it. What to keep, where each goes and the review are this guide's own
    steps; what is kept and what goes is BoardReplacePlan's, and "Replace the board" sends the plan the review showed (its
-   fingerprint, and the new board it was made for). "Cancel", or leaving the guide in any other way, takes the new board
-   out and lets the old board go if it was held for its address (BoardReplacements.CancelAsync). *@
+   fingerprint, and the new board it was made for). "Cancel", or leaving the guide in any other way, takes this guide's
+   own new board out and lets the old board go if it was held for its address (BoardReplacements.CancelAsync); a new
+   board another guide made since is left alone. *@
 <PageTitle>@(Texts["Common.PageTitle", Texts["Boards.Replace.Title"]])</PageTitle>
 
 <div class="screen">
@@ -83,11 +84,12 @@
                 </ChildContent>
             </BoardModelPicker>
         }
-        else if (Candidate is not { Model: not null } candidate)
+        else if (Candidate is not { Model: not null } && !_replacing && !_replacedWithWarning)
         {
+            @* The replace takes the new board: while it runs and after it, the review and its result stay. *@
             <p class="missing">@Texts["Boards.Replace.NoNewBoard"]</p>
         }
-        else if (_step == StepWhere)
+        else if (_step == StepWhere && Candidate is { Model: not null } candidate)
         {
             <BoardWhereStep @ref="_where" Board="candidate" Values="_whereFields" UserEmail="@_user?.Email" Busy="Busy"
                             BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" ChooseModel="() => Back(StepWhere)"
@@ -100,9 +102,9 @@
                 </Note>
             </BoardWhereStep>
         }
-        else if (_step == StepRules)
+        else if (_step == StepRules && Candidate is { Model: not null } rulesBoard)
         {
-            <BoardOwnRulesStep @ref="_rulesStep" Board="candidate" UserEmail="@_user?.Email"
+            <BoardOwnRulesStep @ref="_rulesStep" Board="rulesBoard" UserEmail="@_user?.Email"
                                BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" />
         }
         else if (_old is not { } saved)
@@ -113,9 +115,9 @@
         {
             <ReplaceKeepStep @ref="_keepStep" Old="saved" @bind-Choices="_choices" Busy="Busy" />
         }
-        else if (_step == StepMap)
+        else if (_step == StepMap && Candidate is { Model: not null } mapBoard)
         {
-            <ReplaceWhereStep @ref="_mapStep" BoardName="@old.Name" Old="saved" Names="_names" NewBoard="BoardReplacement.NewBoardOf(candidate)"
+            <ReplaceWhereStep @ref="_mapStep" BoardName="@old.Name" Old="saved" Names="_names" NewBoard="BoardReplacement.NewBoardOf(mapBoard)"
                               Choices="_choices" Relays="_relayMap" Inputs="_inputMap" AnalogInputs="_analogMap" Plan="_plan" Busy="Busy"
                               Changed="MappingChangedAsync" />
         }
@@ -133,7 +135,7 @@
         }
         @{
             var step = _step;
-            var gone = Old is not { IsUnfinished: false } || (step > StepModel && Candidate is null);
+            var gone = Old is not { IsUnfinished: false } || (step > StepModel && Candidate is null && !_replacing && !_replacedWithWarning);
         }
         @if (_replacedWithWarning)
         {
@@ -244,6 +246,9 @@
     private int? _plannedFor;
     private string? _plannedModel;
 
+    // Counts the plans asked for: one that comes back after a newer was asked for is dropped.
+    private int _planAsked;
+
     private LiveBoard? Old => Registry.Find(Id);
 
     // The new board, while it is still this guide's: one taken out (another start, a restart) is gone.
@@ -294,15 +299,16 @@
         // takes the new board itself), and not when another guide has taken over this board's replace since.
         if (!_left && !_replacing && _user is { } user && _candidateId is { } id && Replacements.CandidateFor(Id)?.BoardId == id)
         {
-            _ = CancelOnLeaveAsync(user.Email);
+            _ = CancelOnLeaveAsync(user.Email, id);
         }
     }
 
-    private async Task CancelOnLeaveAsync(string email)
+    // Only this guide's own new board: one another guide made since stays, with its hold.
+    private async Task CancelOnLeaveAsync(string email, int candidateId)
     {
         try
         {
-            await Replacements.CancelAsync(Id, email, CancellationToken.None);
+            await Replacements.CancelAsync(Id, candidateId, email, CancellationToken.None);
         }
 #pragma warning disable CA1031 // Nothing to show it on: the next start removes the new board, and the log says why.
         catch (Exception ex)
@@ -448,9 +454,22 @@
             : null;
         var board = await Replacements.StartAsync(Id, model, _user.Email, CancellationToken.None);
         _candidateId = board.BoardId;
+        if (_disposed)
+        {
+            // Closed while it was made: Dispose had no new board to take out yet, so it goes now.
+            await CancelOnLeaveAsync(_user.Email, board.BoardId);
+            return;
+        }
+
         if (saved is { Password.Length: > 0 })
         {
             await Address.SaveLoginAsync(board.BoardId, saved.Username, saved.Password, none: false, _user.Email, CancellationToken.None);
+        }
+
+        // Closed meanwhile: Dispose took the new board out.
+        if (_disposed)
+        {
+            return;
         }
 
         await LoadWhereAsync(board, model);
@@ -504,14 +523,25 @@
         }
         else
         {
-            // Rows added or gone since: a new one starts left out, a gone one is forgotten.
-            _relayMap = old.Relays.ToDictionary(r => r.Id, r => _relayMap.GetValueOrDefault(r.Id));
-            _inputMap = old.Inputs.ToDictionary(i => i.Id, i => _inputMap.GetValueOrDefault(i.Id));
-            _analogMap = old.AnalogInputs.ToDictionary(a => a.Id, a => _analogMap.GetValueOrDefault(a.Id));
+            FitMapping(old, BoardReplacement.NewBoardOf(candidate));
         }
 
         await MakePlanAsync();
         Move(StepMap);
+    }
+
+    // The mapping as the selects can show it: a row added since starts left out, a gone one is forgotten, and a channel
+    // the new board doesn't have (any more) is left out, as its select shows it.
+    private void FitMapping(ReplaceOldBoard old, ReplaceNewBoard board)
+    {
+        _relayMap = old.Relays.ToDictionary(r => r.Id, r => Fit(_relayMap.GetValueOrDefault(r.Id), board.RelayCount));
+        _inputMap = old.Inputs.ToDictionary(i => i.Id, i => Fit(_inputMap.GetValueOrDefault(i.Id), board.InputCount));
+        _analogMap = old.AnalogInputs.ToDictionary(a => a.Id, a => Fit(_analogMap.GetValueOrDefault(a.Id), board.AnalogInputCount));
+    }
+
+    private static int? Fit(int? channel, int count)
+    {
+        return channel is { } given && given >= 1 && given <= count ? given : null;
     }
 
     private async Task ToReviewAsync()
@@ -539,6 +569,12 @@
         try
         {
             await MakePlanAsync();
+
+            // A row of the old board gone since the step loaded: the step is loaded again, so it has no select for it.
+            if (_plan is { } plan && plan.Refusals.Any(r => r.Kind is ReplaceRefusalKind.UnknownRelay or ReplaceRefusalKind.UnknownInput or ReplaceRefusalKind.UnknownAnalogInput))
+            {
+                await ToMapAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -548,8 +584,16 @@
 
     private async Task MakePlanAsync()
     {
+        var asked = ++_planAsked;
         var candidate = Candidate;
-        _plan = candidate is null ? null : await Replacement.PlanAsync(Id, _choices, Mapping, CancellationToken.None);
+        var plan = candidate is null ? null : await Replacement.PlanAsync(Id, _choices, Mapping, CancellationToken.None);
+        if (asked != _planAsked)
+        {
+            // A newer one was asked for meanwhile (a select changed again): this one is out of date.
+            return;
+        }
+
+        _plan = plan;
         _plannedFor = _plan is null ? null : candidate?.BoardId;
         _plannedModel = _plan is null ? null : candidate?.Model?.Id;
         if (_plan is null)
@@ -604,13 +648,25 @@
         try
         {
             result = await SendReplaceAsync(shown, candidateId, modelId, _user.Email);
+            var message = result.Message;
             if (result.Status == BoardReplaceStatus.SomethingChanged)
             {
                 await LoadOldAsync();
                 await MakePlanAsync();
+
+                // The review as it is now isn't allowed (e.g. a relay it puts somewhere went, or the new board took one
+                // for itself): it would only refuse again, so back to "Where each goes", made again, with its red notes.
+                if (_plan is { IsAllowed: false })
+                {
+                    await ToMapAsync();
+                    if (_plan is { IsAllowed: false })
+                    {
+                        message = Texts["Boards.Replace.Where.NotAllowed"];
+                    }
+                }
             }
 
-            _error = result.Message;
+            _error = message;
         }
         catch (Exception ex)
         {
@@ -625,7 +681,7 @@
         // Closed while the replace ran, and it didn't happen: let go now, as Dispose would have.
         if (_disposed && result is not { Status: BoardReplaceStatus.Replaced } && Replacements.CandidateFor(Id)?.BoardId == candidateId)
         {
-            await CancelOnLeaveAsync(_user.Email);
+            await CancelOnLeaveAsync(_user.Email, candidateId);
             return;
         }
 
@@ -651,7 +707,8 @@
         return Replacement.ReplaceAsync(Id, candidateId, modelId, _choices, Mapping, shown.Fingerprint, email, CancellationToken.None);
     }
 
-    // "Cancel": the new board goes, the old board runs as before, and back to the board's page.
+    // "Cancel": this guide's new board goes, the old board runs as before, and back to the board's page. Without a new
+    // board of its own (none made yet, or another guide's since), nothing is taken out.
     private async Task CancelAsync()
     {
         if (Busy || _user is null)
@@ -664,7 +721,11 @@
         var done = false;
         try
         {
-            await Replacements.CancelAsync(Id, _user.Email, CancellationToken.None);
+            if (_candidateId is { } id)
+            {
+                await Replacements.CancelAsync(Id, id, _user.Email, CancellationToken.None);
+            }
+
             done = true;
         }
         catch (Exception ex)

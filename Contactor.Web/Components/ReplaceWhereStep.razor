@@ -10,7 +10,8 @@
 @* "Where each goes", a step of "Replace board" (BoardReplace): a select per old relay, input and analog input, with the
    new board's channels and "Leave out". A select offers only what no other row takes and what BoardReplacePlan.MayTake
    allows with the others where they are now, asked again at every change. The red notes are the plan's: a group left
-   with too few relays, and an input action that goes with what is left out. *@
+   with too few relays, an input action that goes with what is left out, and every row the plan refuses where it is, so
+   "Check the red notes" always has one to point at. *@
 <div class="intro">
     <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Replace.Where.Title"]</h1>
     <p>@Texts["Boards.Replace.Where.Intro", NewBoardText]</p>
@@ -55,7 +56,15 @@
                 }
                 @if (mine is { } taken && NewBoard.Unavailable.Contains(taken))
                 {
-                    <p class="lost" role="alert">@Texts[Refused(relay.Id) ? "Boards.Replace.Where.Refused" : "Boards.Replace.Where.Unavailable", taken]</p>
+                    <p class="lost" role="alert">@Texts[Refused(relay.Id) is null ? "Boards.Replace.Where.Unavailable" : "Boards.Replace.Where.Refused", taken]</p>
+                }
+                else if (Refused(relay.Id) is { } refused)
+                {
+                    <p class="lost" role="alert">@Texts["Boards.Replace.Where.Refused", refused.Channel]</p>
+                }
+                @foreach (var refusal in RefusalsOf(relay.Id, ReplaceRefusalKind.RelayOutOfRange, ReplaceRefusalKind.RelayTwice))
+                {
+                    <p class="lost" role="alert">@RefusalText(refusal, ReplaceRefusalKind.RelayTwice, "Relays.DefaultName")</p>
                 }
             </li>
         }
@@ -95,6 +104,10 @@
                         {
                             <p class="lost" role="alert">@Texts["Boards.Replace.Where.InputLost", Names.TargetOf(ActionOf(action))]</p>
                         }
+                        @foreach (var refusal in RefusalsOf(input.Id, ReplaceRefusalKind.InputOutOfRange, ReplaceRefusalKind.InputTwice))
+                        {
+                            <p class="lost" role="alert">@RefusalText(refusal, ReplaceRefusalKind.InputTwice, "Boards.Replace.Where.Input")</p>
+                        }
                     </li>
                 }
             </ul>
@@ -131,6 +144,10 @@
                                 }
                             </select>
                         </div>
+                        @foreach (var refusal in RefusalsOf(analog.Id, ReplaceRefusalKind.AnalogInputOutOfRange, ReplaceRefusalKind.AnalogInputTwice))
+                        {
+                            <p class="lost" role="alert">@RefusalText(refusal, ReplaceRefusalKind.AnalogInputTwice, "Boards.Replace.Where.Analog")</p>
+                        }
                     </li>
                 }
             </ul>
@@ -245,9 +262,23 @@
         return Enumerable.Range(1, count).Where(c => c == mine || !taken.Contains(c));
     }
 
-    private bool Refused(int relayId)
+    // The plan's refusal of a relay of a kept group on a relay the new board controls by itself, if any.
+    private ReplaceRefusal? Refused(int relayId)
     {
-        return Plan?.Refusals.Any(r => r.OldId == relayId && r.Kind == ReplaceRefusalKind.UnavailableForGroup) == true;
+        return Plan?.Refusals.FirstOrDefault(r => r.OldId == relayId && r.Kind == ReplaceRefusalKind.UnavailableForGroup);
+    }
+
+    // The plan's refusals of one row, of these kinds (a relay's, an input's or an analog input's: their ids are rows of
+    // different tables, so the kinds tell them apart).
+    private IEnumerable<ReplaceRefusal> RefusalsOf(int oldId, ReplaceRefusalKind outOfRange, ReplaceRefusalKind twice)
+    {
+        return Plan?.Refusals.Where(r => r.OldId == oldId && (r.Kind == outOfRange || r.Kind == twice)) ?? [];
+    }
+
+    // "Relay 5 isn't on the new board", or "Another one already goes to Relay 2", in the words of the row's select.
+    private string RefusalText(ReplaceRefusal refusal, ReplaceRefusalKind twice, string label)
+    {
+        return Texts[refusal.Kind == twice ? "Boards.Replace.Where.Twice" : "Boards.Replace.Where.Missing", Texts[label, refusal.Channel].Value];
     }
 
     // What the relay carries that is kept: its group, that it isn't in use, its schedules, or what an input does to it.

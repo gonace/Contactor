@@ -779,6 +779,9 @@
   <data name="Boards.Replace.Where.LostTurnsOn" xml:space="preserve">
     <value>Its input action goes with it: {0} no longer turns it on.</value>
   </data>
+  <data name="Boards.Replace.Where.Missing" xml:space="preserve">
+    <value>{0} isn't on the new board. Choose another.</value>
+  </data>
   <data name="Boards.Replace.Where.NoAnalogInputs_One" xml:space="preserve">
     <value>{0} has none. The new board's analog input starts with its own name.</value>
   </data>
@@ -814,6 +817,9 @@
   </data>
   <data name="Boards.Replace.Where.TurnsOn" xml:space="preserve">
     <value>{0} turns it on</value>
+  </data>
+  <data name="Boards.Replace.Where.Twice" xml:space="preserve">
+    <value>Another one already goes to {0}. Choose another.</value>
   </data>
   <data name="Boards.Replace.Where.Unavailable" xml:space="preserve">
     <value>The new board controls relay {0} by itself until it is reset.</value>

@@ -128,10 +128,7 @@ public sealed class BoardReplacePageTests
         }
         finally
         {
-            if (cancel)
-            {
-                page.Close();
-            }
+            page.Close();
         }
     }
 
@@ -253,6 +250,174 @@ public sealed class BoardReplacePageTests
         Assert.Equal("Leave out|Relay 2", await OffersAsync(page, 13));
     }
 
+    // Two guides for the same board: the second one's start took the first one's new board out. "Cancel" on the first
+    // leaves the second one's new board and its hold alone, and goes back to the board's page.
+    [Fact]
+    public async Task Should_CancelOnlyItsOwnNewBoard()
+    {
+        await using var boards = await SimulatedAsync();
+        var app = boards.App;
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var replacements = app.Services.GetRequiredService<BoardReplacements>();
+        using var first = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        await ChooseAsync(first, "Velleman", "vm204");
+        await first.ClickAsync(Button("Next"));
+        var firstBoard = replacements.CandidateFor(1)!;
+        var second = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        try
+        {
+            await ChooseAsync(second, "Velleman", "vm204");
+            await second.ClickAsync(Button("Next"));
+            var secondBoard = replacements.CandidateFor(1)!;
+            Assert.NotEqual(firstBoard.BoardId, secondBoard.BoardId);
+            Assert.Null(registry.Find(firstBoard.BoardId));
+            await HoldAsync(boards);
+
+            await first.ClickAsync(Button("Cancel"));
+
+            var navigation = Assert.IsType<NavigationException>(Assert.Single(Errors(first)));
+            Assert.Equal("http://localhost/board/1", navigation.Location);
+            Assert.Same(secondBoard, replacements.CandidateFor(1));
+            Assert.Same(secondBoard, registry.Find(secondBoard.BoardId));
+            Assert.True(replacements.IsHeld(1));
+            Assert.True(registry.Find(1)!.IsHeld);
+        }
+        finally
+        {
+            second.Close();
+        }
+
+        await Wait.UntilAsync(() => replacements.CandidateFor(1) is null && !replacements.IsHeld(1));
+    }
+
+    // Replaced, but the new model can't be started (here its settings are refused for the first board): the page stays on
+    // the review with the warning and a link to the board, not "The new board isn't there any more" (the replace took it).
+    [Fact]
+    public async Task Should_ShowTheWarningAndTheLink_AfterAReplaceWithAWarning()
+    {
+        await using var boards = await SimulatedAsync(new Dictionary<string, string?> { ["Vm204:Port"] = "0" });
+        using var page = await GuideToReviewAsync(boards.App, boards.Vm204, _ => Task.CompletedTask);
+
+        await page.ClickAsync(Button("Replace the board"));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Workshop was replaced, but the new board couldn't be started. Restart Contactor to use it.", text, StringComparison.Ordinal);
+        Assert.True(await page.HasAsync(attributes => attributes.GetValueOrDefault("href")?.ToString() == "board/1" && PageRenderer.WithText("Open Workshop")(attributes)));
+        Assert.DoesNotContain("isn't there any more", text, StringComparison.Ordinal);
+        Assert.Contains("Review and replace", text, StringComparison.Ordinal);
+        Assert.Empty(Errors(page));
+    }
+
+    // A relay the review put somewhere is gone at the press: the review as it is now isn't allowed and would only be
+    // refused again, so the page goes back to "Where each goes", made again without it, and the replace then goes through.
+    [Fact]
+    public async Task Should_GoBackToWhereEachGoes_WhenTheReviewIsNoLongerAllowed()
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204, relays) = (boards.App, boards.Vm204, boards.Relays);
+        using var page = await GuideToReviewAsync(app, vm204, _ => Task.CompletedTask);
+        var factory = app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync(Cancel))
+        {
+            await db.EventLog.Where(e => e.RelayId == relays[4]).ExecuteDeleteAsync(Cancel);
+            await db.RelayRuntimes.Where(r => r.RelayId == relays[4]).ExecuteDeleteAsync(Cancel);
+            await db.Relays.Where(r => r.Id == relays[4]).ExecuteDeleteAsync(Cancel);
+        }
+
+        await page.ClickAsync(Button("Replace the board"));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Where each goes", text, StringComparison.Ordinal);
+        Assert.False(await page.HasAsync(PageRenderer.With("id", $"relay-{relays[4]}")));
+        Assert.Empty(Errors(page));
+        await page.ClickAsync(Button("Next"));
+        Assert.Contains("Review and replace", await page.TextAsync(), StringComparison.Ordinal);
+        await page.ClickAsync(Button("Replace the board"));
+        Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
+        await using (var db = await factory.CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
+        }
+    }
+
+    // The page closed while step 1's "Next" makes the new board (held up here by the registry, busy switching a board):
+    // the new board made after it closed is taken out, so nothing is left behind.
+    [Fact]
+    public async Task Should_TakeTheNewBoardOut_WhenThePageClosedWhileItWasMade()
+    {
+        await using var boards = await SimulatedAsync();
+        var app = boards.App;
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var replacements = app.Services.GetRequiredService<BoardReplacements>();
+        using var switching = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var holding = Task.Run(() => registry.SwitchModelAsync(1, _ =>
+        {
+            switching.Set();
+            goOn.Wait(Cancel);
+            throw new InvalidOperationException("Not switched: it only holds the registry.");
+        }, Cancel), Cancel);
+        var page = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        try
+        {
+            await ChooseAsync(page, "Velleman", "vm204");
+            await Wait.UntilAsync(() => switching.IsSet);
+            var clicking = page.ClickAsync(Button("Next"));
+            await Wait.UntilAsync(() => page.HasAsync(attributes => Button("Next")(attributes) && attributes.ContainsKey("disabled") && attributes["disabled"] is true));
+            Assert.Null(replacements.CandidateFor(1));
+
+            page.Close();
+            goOn.Set();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => holding);
+            await Record.ExceptionAsync(() => clicking);
+        }
+        finally
+        {
+            goOn.Set();
+            page.Close();
+        }
+
+        await Wait.UntilAsync(() => replacements.CandidateFor(1) is null && registry.All.All(b => !b.IsUnfinished));
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        Assert.Equal([1], await db.Boards.Select(b => b.Id).ToListAsync(Cancel));
+    }
+
+    // Every way the plan refuses a row has a red note on that row, so "Check the red notes" always points at one: a relay
+    // the new board doesn't have, a relay another one already takes, and the same for inputs.
+    [Fact]
+    public async Task Should_DrawARedNote_ForEveryRefusal()
+    {
+        await using var app = new TestWebApp();
+        var old = new ReplaceOldBoard(
+            [Relay(11, 1, "Fan"), Relay(12, 2, "Heat"), Relay(13, 3, "Lamp")],
+            [new Input { Id = 21, BoardId = 1, Channel = 1, Name = "Door" }, new Input { Id = 22, BoardId = 1, Channel = 2, Name = "Gate" }],
+            [],
+            [],
+            [],
+            []);
+        var newBoard = new ReplaceNewBoard(2, 1, 0, ChannelMask.None);
+        Dictionary<int, int?> relays = new() { [11] = 1, [12] = 1, [13] = 3 };
+        Dictionary<int, int?> inputs = new() { [21] = 1, [22] = 1 };
+        var plan = BoardReplacePlan.Make(old, newBoard, ReplaceChoices.All, new ReplaceMapping(relays, inputs, new Dictionary<int, int?>()), new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc), TimeZoneInfo.Utc);
+        Assert.False(plan.IsAllowed);
+        using var page = await PageRenderer.StartAsync<ReplaceWhereStep>(app.Services, John, "John", new Dictionary<string, object?>
+        {
+            ["BoardName"] = "Workshop",
+            ["Old"] = old,
+            ["NewBoard"] = newBoard,
+            ["Choices"] = ReplaceChoices.All,
+            ["Relays"] = relays,
+            ["Inputs"] = inputs,
+            ["AnalogInputs"] = new Dictionary<int, int?>(),
+            ["Plan"] = plan,
+        });
+
+        var text = await page.TextAsync();
+        Assert.Contains("Another one already goes to Relay 1. Choose another.", text, StringComparison.Ordinal);
+        Assert.Contains("Relay 3 isn't on the new board. Choose another.", text, StringComparison.Ordinal);
+        Assert.Contains("Another one already goes to Input 1. Choose another.", text, StringComparison.Ordinal);
+    }
+
     // An address that isn't on this computer, so the old board at it can be held: the simulators answer only on
     // 127.0.0.1, and a board there is never held.
     private const string OldHost = "192.0.2.10";
@@ -320,20 +485,26 @@ public sealed class BoardReplacePageTests
         return page;
     }
 
-    private static async Task<Simulated> SimulatedAsync()
+    // The app on a simulated VM201 (board 1, "Workshop"), with a simulated VM204 for the new board. settings adds to the
+    // app's settings.
+    private static async Task<Simulated> SimulatedAsync(IReadOnlyDictionary<string, string?>? settings = null)
     {
         var vm201 = new Vm201Simulator();
         vm201.Start();
         var vm204 = new Vm204Simulator();
         vm204.Start();
-        var app = new TestWebApp(
-            "Development",
-            new Dictionary<string, string?>
-            {
-                [TestWebApp.SignedInAs] = John,
-                ["Vm201:Host"] = "127.0.0.1",
-                ["Vm201:Port"] = vm201.Port.ToString(CultureInfo.InvariantCulture),
-            });
+        var all = new Dictionary<string, string?>
+        {
+            [TestWebApp.SignedInAs] = John,
+            ["Vm201:Host"] = "127.0.0.1",
+            ["Vm201:Port"] = vm201.Port.ToString(CultureInfo.InvariantCulture),
+        };
+        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+        {
+            all[key] = value;
+        }
+
+        var app = new TestWebApp("Development", all);
         var board = app.Services.GetRequiredService<BoardRegistry>().Find(1)!;
         await Wait.UntilAsync(() => board.State.IsConnected);
         Dictionary<int, int> relays;

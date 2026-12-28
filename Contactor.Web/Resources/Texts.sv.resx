@@ -741,6 +741,9 @@
   <data name="Boards.Replace.Where.LostTurnsOn" xml:space="preserve">
     <value>Dess ingångsåtgärd försvinner med det: {0} slår inte längre på det.</value>
   </data>
+  <data name="Boards.Replace.Where.Missing" xml:space="preserve">
+    <value>{0} finns inte på det nya kortet. Välj något annat.</value>
+  </data>
   <data name="Boards.Replace.Where.NoAnalogInputs_One" xml:space="preserve">
     <value>{0} har inga. Det nya kortets analoga ingång börjar med sitt eget namn.</value>
   </data>
@@ -776,6 +779,9 @@
   </data>
   <data name="Boards.Replace.Where.TurnsOn" xml:space="preserve">
     <value>{0} slår på det</value>
+  </data>
+  <data name="Boards.Replace.Where.Twice" xml:space="preserve">
+    <value>En annan går redan till {0}. Välj något annat.</value>
   </data>
   <data name="Boards.Replace.Where.Unavailable" xml:space="preserve">
     <value>Det nya kortet styr relä {0} självt tills det återställs.</value>
