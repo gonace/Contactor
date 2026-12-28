@@ -122,7 +122,7 @@
         else if (_plan is { } plan)
         {
             <ReplaceReviewStep @ref="_reviewStep" BoardName="@old.Name" Old="saved" Names="_names" Plan="plan" HasContact="old.State.IsConnected"
-                               IsPaused="Replacements.IsHeld(Id)" Busy="Busy" Unpause="UnpauseAsync" />
+                               IsPaused="Replacements.IsHeld(Id)" />
         }
     </main>
 
@@ -477,31 +477,6 @@
     private async Task HoldIfOldAddressAsync(BoardEndpoint endpoint)
     {
         await Replacements.HoldIfOldAddressAsync(Id, endpoint, CancellationToken.None);
-    }
-
-    // The review's "Turn off its relays first": the old board's pause ends and it connects again, so the replace turns
-    // its relays off first if it answers at the press; if it doesn't, the review says so in red.
-    private async Task UnpauseAsync()
-    {
-        if (Busy || _step != StepReview)
-        {
-            return;
-        }
-
-        _busy = true;
-        _error = null;
-        try
-        {
-            await Replacements.ReleaseAsync(Id, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            Fail(ex, "Letting the old board go during a board replace failed");
-        }
-        finally
-        {
-            _busy = false;
-        }
     }
 
     private async Task ToKeepAsync()

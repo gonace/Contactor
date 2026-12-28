@@ -6,19 +6,16 @@
 
 @* "Review and replace", the last step of "Replace board" (BoardReplace): the plan BoardReplacement.PlanAsync made, in
    words: what is kept and where, what is deleted, and what comes on as soon as the new board answers. An old board
-   paused for the new board at its address says so, with a button that ends the pause so its relays are turned off
-   first; one that really doesn't answer says in red that its relays can't be turned off first. The page has the
-   button that replaces. *@
+   paused for the new board at its address says so, and how to turn it off at the board (no button lets it go: it would
+   connect to the new device); one that really doesn't answer says in red that its relays can't be turned off first.
+   The page has the button that replaces. *@
 <div class="intro">
     <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Replace.Review.Title"]</h1>
     <p>@Texts["Boards.Replace.Review.Intro", BoardName]</p>
 </div>
 @if (IsPaused)
 {
-    <div class="paused" role="status">
-        <p>@Texts["Boards.Replace.Review.Paused", BoardName]</p>
-        <button type="button" class="secondary" disabled="@Busy" @onclick="Unpause">@Texts["Boards.Replace.Review.Unpause", BoardName]</button>
-    </div>
+    <p class="paused" role="status">@Texts["Boards.Replace.Review.Paused", BoardName]</p>
 }
 else if (!HasContact)
 {
@@ -131,18 +128,10 @@ else if (!HasContact)
 
     /// <summary>
     /// Whether the old board is paused because the new board is at its address (<see cref="BoardReplacements.IsHeld"/>):
-    /// it isn't lost, so the review offers <see cref="Unpause"/> in place of the red warning.
+    /// it isn't lost, so the review says how to turn it off in place of the red warning.
     /// </summary>
     [Parameter]
     public bool IsPaused { get; set; }
-
-    /// <summary>Whether the page is busy, so the pause's button waits.</summary>
-    [Parameter]
-    public bool Busy { get; set; }
-
-    /// <summary>"Turn off its relays first": ends the old board's pause (<see cref="BoardReplacements.ReleaseAsync"/>).</summary>
-    [Parameter]
-    public EventCallback Unpause { get; set; }
 
     private ElementReference _heading;
 

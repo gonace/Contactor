@@ -646,7 +646,7 @@
     <value>Inställningar på det gamla kortet självt (läge efter strömavbrott, dess egna timers) flyttas inte.</value>
   </data>
   <data name="Boards.Replace.Review.Paused" xml:space="preserve">
-    <value>{0} är pausat medan det nya kortet använder dess adress, så dess reläer stängs inte av först. Det som är på förblir på.</value>
+    <value>{0} är pausat eftersom det nya kortet har dess adress. Sitter det gamla kortet kvar, stäng av det på kortet eller bryt strömmen.</value>
   </data>
   <data name="Boards.Replace.Review.Running" xml:space="preserve">
     <value>Dess schema körs nu ({0}).</value>
@@ -677,9 +677,6 @@
   </data>
   <data name="Boards.Replace.Review.TurnsOn" xml:space="preserve">
     <value>SLÅS PÅ SÅ FORT DET NYA KORTET SVARAR</value>
-  </data>
-  <data name="Boards.Replace.Review.Unpause" xml:space="preserve">
-    <value>Stäng av reläerna på {0} först</value>
   </data>
   <data name="Boards.Replace.RunsOn" xml:space="preserve">
     <value>{0} efterkör till {1}. Byt {2} när den är klar.</value>

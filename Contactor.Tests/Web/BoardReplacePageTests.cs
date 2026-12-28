@@ -170,37 +170,36 @@ public sealed class BoardReplacePageTests
         Assert.Empty(Errors(page));
     }
 
-    // The old board paused for the new board at its address: the review says so, without the red warning, and its button
-    // ends the pause, so the old board answers again and the replace turns its relays off first.
+    // The old board paused for the new board at its address: the review says so and how to turn it off at the board,
+    // in a neutral note, with no red warning and no button that lets it go (it would connect to the new device). The
+    // replace leaves it paused and sends it nothing.
     [Fact]
-    public async Task Should_SayTheOldBoardIsPaused_AndTurnItsRelaysOffFirst_OnItsButton()
+    public async Task Should_SayTheOldBoardIsPaused_AndHowToTurnItOff_WithNoButton()
     {
         await using var boards = await SimulatedAsync();
         var (app, vm204, relays) = (boards.App, boards.Vm204, boards.Relays);
-        var registry = app.Services.GetRequiredService<BoardRegistry>();
         var replacements = app.Services.GetRequiredService<BoardReplacements>();
         await app.Services.GetRequiredService<RelayControl>().TurnOnAsync(relays[3], John, Cancel);
         await Wait.UntilAsync(() => (boards.Vm201.Outputs & 0b100) != 0);
         using var page = await GuideToReviewAsync(app, vm204, _ => Task.CompletedTask);
         Assert.Contains("Workshop's relays are turned off first.", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.False(await page.HasAsync(PageRenderer.With("class", "paused")));
 
         await HoldAsync(boards);
 
-        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("Workshop is paused while the new board uses its address", StringComparison.Ordinal));
+        await Wait.UntilAsync(() => page.HasAsync(PageRenderer.With("class", "paused")));
         var text = await page.TextAsync();
+        Assert.Contains("Workshop is paused because the new board has its address. If the old board is still connected, turn it off at the board or cut its power.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("doesn't answer", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Workshop's relays are turned off first.", text, StringComparison.Ordinal);
+        Assert.False(await page.HasAsync(PageRenderer.With("class", "warn-box")));
+        Assert.False(await page.HasAsync(Button("Turn off Workshop's relays first")));
+        Assert.True(replacements.IsHeld(1));
 
-        await page.ClickAsync(Button("Turn off Workshop's relays first"));
-
-        Assert.False(replacements.IsHeld(1));
-        await Wait.UntilAsync(() => registry.Find(1)!.State.IsConnected);
-        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("Workshop's relays are turned off first.", StringComparison.Ordinal));
-        Assert.DoesNotContain("is paused", await page.TextAsync(), StringComparison.Ordinal);
         await page.ClickAsync(Button("Replace the board"));
 
         Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
-        Assert.Equal(0, boards.Vm201.Outputs & 0b100);
+        Assert.NotEqual(0, boards.Vm201.Outputs & 0b100);
         await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
         Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
     }
