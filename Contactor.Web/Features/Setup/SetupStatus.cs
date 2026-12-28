@@ -2,7 +2,7 @@ using Contactor.Web.Features.Access;
 using Contactor.Web.Features.Cloudflare;
 using Contactor.Web.Features.Tailscale;
 using Contactor.Web.Persistence;
-using Microsoft.Data.Sqlite;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -62,7 +62,7 @@ public static class SetupStatus
             installation = db.Installations.AsNoTracking().SingleOrDefault();
             cloudflare = db.CloudflareSettings.AsNoTracking().SingleOrDefault();
         }
-        catch (SqliteException ex)
+        catch (DbException ex)
         {
             error.WriteLine($"setup-status: the database can't be read yet ({ex.Message}).");
             return 1;

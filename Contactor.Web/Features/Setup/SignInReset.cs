@@ -1,5 +1,5 @@
 using Contactor.Web.Persistence;
-using Microsoft.Data.Sqlite;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Contactor.Web.Features.Setup;
@@ -54,7 +54,7 @@ public static class SignInReset
                 .Where(i => i.SignInType != null)
                 .ExecuteUpdate(set => set.SetProperty(i => i.SignInType, (string?)null));
         }
-        catch (SqliteException ex)
+        catch (DbException ex)
         {
             error.WriteLine($"reset-sign-in: the database can't be changed yet ({ex.Message}). Start the app once, then try again.");
             return 1;
