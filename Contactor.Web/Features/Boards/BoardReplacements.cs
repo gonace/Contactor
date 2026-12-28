@@ -1,3 +1,4 @@
+using System.Net;
 using Contactor.Boards;
 
 namespace Contactor.Web.Features.Boards;
@@ -12,9 +13,11 @@ namespace Contactor.Web.Features.Boards;
 /// that takes one client (the VM201).
 /// <para>
 /// When the new board is at the old board's own address (<see cref="HoldIfOldAddressAsync"/>), the old board is held
-/// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel" or the replace, so it never
+/// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel", the replace, another address
+/// typed for the new board, or the review's "Turn its relays off first" (<see cref="ReleaseAsync"/>), so it never
 /// competes with the new board for the address, nor switches the new board's relays as its own (decision 2 of
-/// 2026-12-28).
+/// 2026-12-28). A board on this computer (<see cref="IsLoopback"/>) is never held: those are the simulator's and the
+/// demo's, each on its own port.
 /// </para>
 /// </summary>
 public sealed partial class BoardReplacements : IDisposable
@@ -28,7 +31,7 @@ public sealed partial class BoardReplacements : IDisposable
     // The boards being replaced that are held for their address, by the old board's id. Under _lock.
     private readonly HashSet<int> _held = [];
 
-    // One start, cancel, hold or replace at a time. Always taken before BoardRemoval's gate, never after it: a start and a
+    // One start, cancel, hold, release or replace at a time. Always taken before BoardRemoval's gate, never after it: a start and a
     // cancel take that one inside this one (CancelAddingAsync), and so does a replace (OneAtATimeAsync).
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -107,9 +110,9 @@ public sealed partial class BoardReplacements : IDisposable
 
     /// <summary>
     /// The address step checks <paramref name="endpoint"/> for the new board: when it is the old board's own address
-    /// (the same host, whatever the port), the old board is held from now on until "Cancel" or the replace, also when
-    /// another address is typed after it. Call it before the new board is pointed at the address. Returns whether the
-    /// old board is held.
+    /// (<see cref="IsSameHost"/>: the same host, whatever the port), the old board is held from now on; when it is
+    /// another host, a hold made before ends, so a typo doesn't leave a working board held. Call it before the new board
+    /// is pointed at the address. Returns whether the old board is held.
     /// </summary>
     public async Task<bool> HoldIfOldAddressAsync(int boardId, BoardEndpoint endpoint, CancellationToken cancellationToken)
     {
@@ -122,14 +125,15 @@ public sealed partial class BoardReplacements : IDisposable
                 return false;
             }
 
+            if (!IsSameHost(old.Endpoint, endpoint))
+            {
+                ReleaseHeld(boardId);
+                return false;
+            }
+
             if (IsHeld(boardId))
             {
                 return true;
-            }
-
-            if (!IsSameHost(old.Endpoint, endpoint))
-            {
-                return false;
             }
 
             lock (_lock)
@@ -139,6 +143,24 @@ public sealed partial class BoardReplacements : IDisposable
 
             await old.HoldAsync();
             return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The review's "Turn its relays off first": a hold for the old board's address ends, so the old board connects
+    /// again and the replace turns its relays off first, if it answers at the press. The new board stays where it is;
+    /// "Check again" holds the old board once more. Nothing happens when it isn't held.
+    /// </summary>
+    public async Task ReleaseAsync(int boardId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ReleaseHeld(boardId);
         }
         finally
         {
@@ -157,16 +179,7 @@ public sealed partial class BoardReplacements : IDisposable
         try
         {
             await TakeOutAsync(boardId, userEmail, cancellationToken);
-            bool held;
-            lock (_lock)
-            {
-                held = _held.Remove(boardId);
-            }
-
-            if (held)
-            {
-                _registry.Find(boardId)?.Release();
-            }
+            ReleaseHeld(boardId);
         }
         finally
         {
@@ -194,12 +207,41 @@ public sealed partial class BoardReplacements : IDisposable
         }
     }
 
-    /// <summary>Whether two addresses are the same device's: the same host, compared without case or spaces.</summary>
+    /// <summary>
+    /// Whether two addresses are the same device's: the same host, compared without case or spaces. A host on this
+    /// computer (<see cref="IsLoopback"/>) never is: every board there is the simulator's or the demo's, each its own
+    /// device on its own port.
+    /// </summary>
     public static bool IsSameHost(BoardEndpoint old, BoardEndpoint typed)
     {
         ArgumentNullException.ThrowIfNull(old);
         ArgumentNullException.ThrowIfNull(typed);
-        return old.HasHost && typed.HasHost && string.Equals(old.Host.Trim(), typed.Host.Trim(), StringComparison.OrdinalIgnoreCase);
+        return old.HasHost
+            && typed.HasHost
+            && !IsLoopback(old.Host)
+            && string.Equals(old.Host.Trim(), typed.Host.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether a host is this computer: "localhost" (any case), 127.0.0.0/8 or ::1, also written in brackets or as an IPv4-mapped address.</summary>
+    public static bool IsLoopback(string? host)
+    {
+        var trimmed = host?.Trim().TrimEnd('.') ?? "";
+        if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+        {
+            trimmed = trimmed[1..^1];
+        }
+
+        if (string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!IPAddress.TryParse(trimmed, out var address))
+        {
+            return false;
+        }
+
+        return IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
     }
 
     /// <summary>The new board made for replacing the board on this row, with how to build its model.</summary>
@@ -218,6 +260,21 @@ public sealed partial class BoardReplacements : IDisposable
         {
             _candidates.Remove(boardId);
             _held.Remove(boardId);
+        }
+    }
+
+    // Only under the gate. A hold for the old board's address ends: the old board runs again as before.
+    private void ReleaseHeld(int boardId)
+    {
+        bool held;
+        lock (_lock)
+        {
+            held = _held.Remove(boardId);
+        }
+
+        if (held)
+        {
+            _registry.Find(boardId)?.Release();
         }
     }
 

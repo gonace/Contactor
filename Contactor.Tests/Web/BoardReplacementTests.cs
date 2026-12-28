@@ -270,7 +270,7 @@ public sealed class BoardReplacementTests
     }
 
     // The new board at the old board's own address: the old board is held, showing no contact and sending nothing, until
-    // Cancel, which lets it run again and takes the new board out.
+    // Cancel, which lets it run again and takes the new board out. Another address isn't held.
     [Fact]
     public async Task Should_HoldTheOldBoard_WhileTheNewOneIsAtItsAddress()
     {
@@ -291,15 +291,107 @@ public sealed class BoardReplacementTests
         await Assert.ThrowsAnyAsync<BoardNotConnectedException>(() => boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(relayId, John, Cancel));
         Assert.Empty(boards.Barn.Sent);
 
-        // Another address typed after it: still held.
-        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
-
         await replacements.CancelAsync(boards.BarnId, John, Cancel);
 
         Assert.False(barn.IsHeld);
         await Wait.UntilAsync(() => connection.Running && barn.State.IsConnected);
         Assert.Null(replacements.CandidateFor(boards.BarnId));
         Assert.Null(boards.App.Services.GetRequiredService<BoardRegistry>().Find(candidate.BoardId));
+    }
+
+    // Another host typed after the old board's own (a typo put right): the hold ends and the old board runs again; its
+    // own address typed once more holds it again.
+    [Fact]
+    public async Task Should_ReleaseTheHold_WhenAnotherHostIsTyped()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, _, _) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        var connection = (FakeConnection)barn.Active!.Connection;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        Assert.False(connection.Running);
+
+        Assert.False(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
+
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+        await Wait.UntilAsync(() => connection.Running && barn.State.IsConnected);
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 1), John, Cancel);
+        Assert.True(boards.Barn.State.IsOn(1));
+
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        Assert.True(barn.IsHeld);
+        Assert.False(barn.State.IsConnected);
+    }
+
+    // A board on this computer is the simulator's or the demo's, each on its own port: never held, whatever is typed.
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("LocalHost")]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.10.0.3")]
+    [InlineData("::1")]
+    public async Task Should_NeverHoldABoardOnThisComputer(string host)
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, _, _) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint(host, 9760));
+
+        Assert.False(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint(host, 9761), Cancel));
+
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+    }
+
+    [Theory]
+    [InlineData("localhost", true)]
+    [InlineData(" LOCALHOST. ", true)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("127.255.255.254", true)]
+    [InlineData("::1", true)]
+    [InlineData("[::1]", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("128.0.0.1", false)]
+    [InlineData("192.168.1.50", false)]
+    [InlineData("::2", false)]
+    [InlineData("localhost.example.com", false)]
+    [InlineData("mylocalhost", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Should_TellAHostOnThisComputer(string? host, bool isLoopback)
+    {
+        Assert.Equal(isLoopback, BoardReplacements.IsLoopback(host));
+    }
+
+    // The review's "Turn its relays off first": the hold ends, the old board answers again, and the replace turns its
+    // relays off before it switches, as for any old board that answers at the press.
+    [Fact]
+    public async Task Should_TurnTheOldBoardsRelaysOffFirst_WhenTheHoldIsReleasedBeforeTheReplace()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 2), John, Cancel);
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        Assert.False(barn.State.IsConnected);
+
+        await replacements.ReleaseAsync(boards.BarnId, Cancel);
+
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+        Assert.Same(candidate, replacements.CandidateFor(boards.BarnId));
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
+        Assert.False(boards.Barn.State.IsOn(2));
+        Assert.Contains(boards.Barn.Sent, c => !c.On && c.Relays.Contains(2));
     }
 
     // Cancel takes the new board out, logging nothing; starting again takes out the one made before.
