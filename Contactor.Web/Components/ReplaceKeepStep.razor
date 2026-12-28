@@ -1,0 +1,97 @@
+@using Contactor.Web.Features.Boards
+@using Contactor.Web.Features.Languages
+@inject BoardsText BoardsText
+@inject IJSRuntime Js
+
+@* "What to keep", a step of "Replace board" (BoardReplace): the five ticks of ReplaceChoices, each with what it covers on
+   the old board. Events, people and backups are always kept. *@
+<div class="intro">
+    <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Replace.Keep.Title"]</h1>
+    <p>@Texts["Boards.Replace.Keep.Intro"]</p>
+</div>
+<div class="options">
+    @Option("keep-names", Texts["Boards.Replace.Keep.Names"], NamesNote, Choices.Names, () => Choices with { Names = !Choices.Names })
+    @Option("keep-groups", Texts["Boards.Replace.Keep.Groups"], GroupsNote, Choices.Groups, () => Choices with { Groups = !Choices.Groups })
+    @Option("keep-schedules", Texts["Boards.Replace.Keep.Schedules"], Count("Boards.Remove.Schedules", Old.Schedules.Count), Choices.Schedules, () => Choices with { Schedules = !Choices.Schedules })
+    @Option("keep-inputs", Texts["Boards.Replace.Keep.InputActions"], Count("Boards.Remove.InputActions", Old.InputActions.Count), Choices.InputActions, () => Choices with { InputActions = !Choices.InputActions })
+    @Option("keep-autooff", Texts["Boards.Replace.Keep.AutoOff"], Texts["Boards.Replace.Keep.AutoOffNote"], Choices.AutoOff, () => Choices with { AutoOff = !Choices.AutoOff })
+</div>
+<p class="always">@Texts["Boards.Replace.Always"]</p>
+
+@code {
+    /// <summary>The old board as saved.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceOldBoard Old { get; set; } = null!;
+
+    /// <summary>What to keep.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceChoices Choices { get; set; } = ReplaceChoices.All;
+
+    [Parameter]
+    public EventCallback<ReplaceChoices> ChoicesChanged { get; set; }
+
+    /// <summary>While the page is busy, nothing changes.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    private ElementReference _heading;
+
+    // "8 relays and 1 input".
+    private string NamesNote
+    {
+        get
+        {
+            List<string> parts = [Texts.Plural("Boards.Relays", Old.Relays.Count)];
+            if (Old.Inputs.Count > 0)
+            {
+                parts.Add(Texts.Plural("Setup.Capabilities.Inputs", Old.Inputs.Count));
+            }
+
+            if (Old.AnalogInputs.Count > 0)
+            {
+                parts.Add(Texts.Plural("Setup.Capabilities.Analog", Old.AnalogInputs.Count));
+            }
+
+            return BoardsText.And(parts);
+        }
+    }
+
+    // "1 group: Fan heater".
+    private string GroupsNote => Old.Groups.Count == 0
+        ? Texts["Boards.Replace.Keep.None"]
+        : Texts["Boards.Replace.Keep.GroupsNote", Texts.Plural("Boards.Remove.Groups", Old.Groups.Count), BoardsText.And([.. Old.Groups.OrderBy(g => g.SortOrder).ThenBy(g => g.Id).Select(g => g.Name)])];
+
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
+    public ValueTask FocusAsync()
+    {
+        return Js.FocusHeadingAsync(_heading);
+    }
+
+    private string Count(string key, int count)
+    {
+        return count == 0 ? Texts["Boards.Replace.Keep.None"] : Texts.Plural(key, count);
+    }
+
+    private RenderFragment Option(string id, string name, string note, bool ticked, Func<ReplaceChoices> toggled) => __builder =>
+    {
+        <button type="button" id="@id" role="checkbox" class="option" aria-checked="@(ticked ? "true" : "false")" disabled="@Busy" @onclick="() => ToggleAsync(toggled)">
+            <span class="box" aria-hidden="true">
+                @if (ticked)
+                {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg>
+                }
+            </span>
+            <span class="option-text"><span class="name">@name</span><span class="note">@note</span></span>
+        </button>
+    };
+
+    private async Task ToggleAsync(Func<ReplaceChoices> toggled)
+    {
+        if (!Busy)
+        {
+            await ChoicesChanged.InvokeAsync(toggled());
+        }
+    }
+}

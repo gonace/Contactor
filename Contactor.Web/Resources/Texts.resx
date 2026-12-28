@@ -538,8 +538,14 @@
   <data name="Boards.Remove.Unavailable_Other" xml:space="preserve">
     <value>Relays {0} are controlled by the board itself and stay as they are.</value>
   </data>
+  <data name="Boards.Replace.Always" xml:space="preserve">
+    <value>Events, people and backups are always kept.</value>
+  </data>
   <data name="Boards.Replace.BackupFailed" xml:space="preserve">
     <value>The backup couldn't be made, so {0} wasn't replaced. Nothing changed.</value>
+  </data>
+  <data name="Boards.Replace.Button" xml:space="preserve">
+    <value>Replace {0}…</value>
   </data>
   <data name="Boards.Replace.Changed" xml:space="preserve">
     <value>Something changed on {0} since you started. Check the review again.</value>
@@ -547,14 +553,59 @@
   <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
     <value>Something changed while {0} was being stopped. Its relays are off. Check the review again.</value>
   </data>
+  <data name="Boards.Replace.Confirm" xml:space="preserve">
+    <value>Replace the board</value>
+  </data>
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} couldn't be replaced. Nothing changed.</value>
   </data>
   <data name="Boards.Replace.FailedRelaysOff" xml:space="preserve">
     <value>{0} couldn't be replaced. Its relays are off; nothing else changed.</value>
   </data>
+  <data name="Boards.Replace.Hint" xml:space="preserve">
+    <value>Moves this board's setup to a new board: keep names, groups and schedules.</value>
+  </data>
+  <data name="Boards.Replace.Keep.AutoOff" xml:space="preserve">
+    <value>Turn off automatically after</value>
+  </data>
+  <data name="Boards.Replace.Keep.AutoOffNote" xml:space="preserve">
+    <value>For each relay and group</value>
+  </data>
+  <data name="Boards.Replace.Keep.Groups" xml:space="preserve">
+    <value>Groups</value>
+  </data>
+  <data name="Boards.Replace.Keep.GroupsNote" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="Boards.Replace.Keep.InputActions" xml:space="preserve">
+    <value>Input actions</value>
+  </data>
+  <data name="Boards.Replace.Keep.Intro" xml:space="preserve">
+    <value>Untick what the new board should start without.</value>
+  </data>
+  <data name="Boards.Replace.Keep.Names" xml:space="preserve">
+    <value>Names and what's in use</value>
+  </data>
+  <data name="Boards.Replace.Keep.None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Boards.Replace.Keep.Schedules" xml:space="preserve">
+    <value>Schedules</value>
+  </data>
+  <data name="Boards.Replace.Keep.Title" xml:space="preserve">
+    <value>What to keep</value>
+  </data>
+  <data name="Boards.Replace.KeepsName" xml:space="preserve">
+    <value>The board keeps its name, {0}.</value>
+  </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} has lost contact, so its relays couldn't be turned off. Nothing was replaced.</value>
+  </data>
+  <data name="Boards.Replace.Model.Intro" xml:space="preserve">
+    <value>Which board takes {0}'s place? Choose the brand first, then the model. Both are printed on the board.</value>
+  </data>
+  <data name="Boards.Replace.Model.Title" xml:space="preserve">
+    <value>The new board</value>
   </data>
   <data name="Boards.Replace.NewBoardOffline" xml:space="preserve">
     <value>The new board for {0} doesn't answer, so nothing was replaced. Go back to its address and check that it says Board online.</value>
@@ -568,12 +619,201 @@
   <data name="Boards.Replace.NotStarted" xml:space="preserve">
     <value>{0} was replaced, but the new board couldn't be started. Restart Contactor to use it.</value>
   </data>
+  <data name="Boards.Replace.Now" xml:space="preserve">
+    <value>NOW</value>
+  </data>
+  <data name="Boards.Replace.Open" xml:space="preserve">
+    <value>Open {0}</value>
+  </data>
   <data name="Boards.Replace.PowerOn" xml:space="preserve">
     <value>{0} was replaced, but Contactor couldn't make sure that the new board keeps the groups' relays off after a power cut. Open each group to see what to do.</value>
+  </data>
+  <data name="Boards.Replace.Replacing" xml:space="preserve">
+    <value>Replacing…</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionOff" xml:space="preserve">
+    <value>{0} turning off {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionOn" xml:space="preserve">
+    <value>{0} turning on {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionSwitch" xml:space="preserve">
+    <value>{0} switching {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.Always" xml:space="preserve">
+    <value>ALWAYS</value>
+  </data>
+  <data name="Boards.Replace.Review.AlwaysText" xml:space="preserve">
+    <value>Events, people and backups</value>
+  </data>
+  <data name="Boards.Replace.Review.Backup" xml:space="preserve">
+    <value>A backup is made first. It replaces today's copy under Backups in Settings.</value>
+  </data>
+  <data name="Boards.Replace.Review.Deleted" xml:space="preserve">
+    <value>DELETED</value>
+  </data>
+  <data name="Boards.Replace.Review.GroupWith_One" xml:space="preserve">
+    <value>{0}, with its schedule</value>
+  </data>
+  <data name="Boards.Replace.Review.GroupWith_Other" xml:space="preserve">
+    <value>{0}, with its {1} schedules</value>
+  </data>
+  <data name="Boards.Replace.Review.Groups" xml:space="preserve">
+    <value>GROUPS</value>
+  </data>
+  <data name="Boards.Replace.Review.InputActions" xml:space="preserve">
+    <value>INPUT ACTIONS</value>
+  </data>
+  <data name="Boards.Replace.Review.Intro" xml:space="preserve">
+    <value>Check what {0} keeps on the new board.</value>
+  </data>
+  <data name="Boards.Replace.Review.Kept" xml:space="preserve">
+    <value>KEPT</value>
+  </data>
+  <data name="Boards.Replace.Review.NoContact" xml:space="preserve">
+    <value>{0} doesn't answer, so its relays can't be turned off first. Whatever is on stays on until you cut the old board's power.</value>
+  </data>
+  <data name="Boards.Replace.Review.Nothing" xml:space="preserve">
+    <value>NOTHING</value>
+  </data>
+  <data name="Boards.Replace.Review.OffFirst" xml:space="preserve">
+    <value>{0}'s relays are turned off first. If a group is running on, you can replace the board once that's done.</value>
+  </data>
+  <data name="Boards.Replace.Review.OldSettings" xml:space="preserve">
+    <value>Settings on the old board itself (state after a power cut, its own timers) don't move.</value>
+  </data>
+  <data name="Boards.Replace.Review.Running" xml:space="preserve">
+    <value>Its schedule is running now ({0}).</value>
+  </data>
+  <data name="Boards.Replace.Review.RunningNow" xml:space="preserve">
+    <value>Its schedule is running now.</value>
+  </data>
+  <data name="Boards.Replace.Review.ScheduleList" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ScheduleOf" xml:space="preserve">
+    <value>{0}'s</value>
+  </data>
+  <data name="Boards.Replace.Review.Schedules" xml:space="preserve">
+    <value>SCHEDULES</value>
+  </data>
+  <data name="Boards.Replace.Review.Title" xml:space="preserve">
+    <value>Review and replace</value>
+  </data>
+  <data name="Boards.Replace.Review.ToAnalog" xml:space="preserve">
+    <value>{0} → analog input {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ToInput" xml:space="preserve">
+    <value>{0} → input {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ToRelay" xml:space="preserve">
+    <value>{0} → relay {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.TurnsOn" xml:space="preserve">
+    <value>TURNS ON AS SOON AS THE NEW BOARD ANSWERS</value>
   </data>
   <data name="Boards.Replace.RunsOn" xml:space="preserve">
     <value>{0} runs on until {1}. Replace {2} when it's done.</value>
     <comment>{0} is a group, {1} a time, {2} the board.</comment>
+  </data>
+  <data name="Boards.Replace.SameAddress" xml:space="preserve">
+    <value>This is {0}'s own address. Contactor leaves the old board alone until you replace it or cancel.</value>
+  </data>
+  <data name="Boards.Replace.Title" xml:space="preserve">
+    <value>Replace board</value>
+  </data>
+  <data name="Boards.Replace.Where.Analog" xml:space="preserve">
+    <value>Analog input {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.AnalogInputs" xml:space="preserve">
+    <value>ANALOG INPUTS</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupActionLost" xml:space="preserve">
+    <value>{0}'s action on the group goes with it.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOut" xml:space="preserve">
+    <value>The group is left out.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOutSchedules_One" xml:space="preserve">
+    <value>The group and its schedule are left out.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOutSchedules_Other" xml:space="preserve">
+    <value>The group and its {0} schedules are left out.</value>
+  </data>
+  <data name="Boards.Replace.Where.InGroup" xml:space="preserve">
+    <value>In {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.Input" xml:space="preserve">
+    <value>Input {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.InputLost" xml:space="preserve">
+    <value>Its action on {0} goes with it.</value>
+  </data>
+  <data name="Boards.Replace.Where.Inputs" xml:space="preserve">
+    <value>INPUTS</value>
+  </data>
+  <data name="Boards.Replace.Where.Intro" xml:space="preserve">
+    <value>Choose the new relay for each one. The new board has {0}. A relay you leave out is deleted, with its schedules.</value>
+  </data>
+  <data name="Boards.Replace.Where.Label" xml:space="preserve">
+    <value>Where {0} goes</value>
+  </data>
+  <data name="Boards.Replace.Where.LeaveOut" xml:space="preserve">
+    <value>Leave out</value>
+  </data>
+  <data name="Boards.Replace.Where.Leaves_One" xml:space="preserve">
+    <value>{0} leaves the group {1}, which then has only {2}.</value>
+  </data>
+  <data name="Boards.Replace.Where.Leaves_Other" xml:space="preserve">
+    <value>{0} leave the group {1}, which then has only {2}.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostSwitches" xml:space="preserve">
+    <value>Its input action goes with it: {0} no longer switches it.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostTurnsOff" xml:space="preserve">
+    <value>Its input action goes with it: {0} no longer turns it off.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostTurnsOn" xml:space="preserve">
+    <value>Its input action goes with it: {0} no longer turns it on.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoAnalogInputs_One" xml:space="preserve">
+    <value>{0} has none. The new board's analog input starts with its own name.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoAnalogInputs_Other" xml:space="preserve">
+    <value>{0} has none. The new board's analog inputs start with their own names.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoInputs_One" xml:space="preserve">
+    <value>{0} has none. The new board's input starts with its own name.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoInputs_Other" xml:space="preserve">
+    <value>{0} has none. The new board's inputs start with their own names.</value>
+  </data>
+  <data name="Boards.Replace.Where.NotAllowed" xml:space="preserve">
+    <value>Some of them can't go where they are. Check the red notes and choose again.</value>
+  </data>
+  <data name="Boards.Replace.Where.NotInUse" xml:space="preserve">
+    <value>Not in use</value>
+  </data>
+  <data name="Boards.Replace.Where.Refused" xml:space="preserve">
+    <value>The new board controls relay {0} by itself, so it can't take a relay of a group. Choose another.</value>
+  </data>
+  <data name="Boards.Replace.Where.Relays" xml:space="preserve">
+    <value>RELAYS</value>
+  </data>
+  <data name="Boards.Replace.Where.Switches" xml:space="preserve">
+    <value>{0} switches it</value>
+  </data>
+  <data name="Boards.Replace.Where.Title" xml:space="preserve">
+    <value>Where each goes</value>
+  </data>
+  <data name="Boards.Replace.Where.TurnsOff" xml:space="preserve">
+    <value>{0} turns it off</value>
+  </data>
+  <data name="Boards.Replace.Where.TurnsOn" xml:space="preserve">
+    <value>{0} turns it on</value>
+  </data>
+  <data name="Boards.Replace.Where.Unavailable" xml:space="preserve">
+    <value>The new board controls relay {0} by itself until it is reset.</value>
   </data>
   <data name="Boards.Save.EnterName" xml:space="preserve">
     <value>Enter a name.</value>

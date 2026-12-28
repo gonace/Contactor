@@ -501,8 +501,14 @@
   <data name="Boards.Remove.Unavailable_Other" xml:space="preserve">
     <value>Relä {0} styrs av kortet självt och lämnas som de är.</value>
   </data>
+  <data name="Boards.Replace.Always" xml:space="preserve">
+    <value>Händelser, personer och säkerhetskopior behålls alltid.</value>
+  </data>
   <data name="Boards.Replace.BackupFailed" xml:space="preserve">
     <value>Säkerhetskopian kunde inte göras, så {0} byttes inte. Inget ändrades.</value>
+  </data>
+  <data name="Boards.Replace.Button" xml:space="preserve">
+    <value>Byt {0}…</value>
   </data>
   <data name="Boards.Replace.Changed" xml:space="preserve">
     <value>Något har ändrats på {0} sedan du började. Gå igenom granskningen igen.</value>
@@ -510,14 +516,59 @@
   <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
     <value>Något ändrades medan {0} stoppades. Dess reläer är avstängda. Gå igenom granskningen igen.</value>
   </data>
+  <data name="Boards.Replace.Confirm" xml:space="preserve">
+    <value>Byt kortet</value>
+  </data>
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} kunde inte bytas. Inget ändrades.</value>
   </data>
   <data name="Boards.Replace.FailedRelaysOff" xml:space="preserve">
     <value>{0} kunde inte bytas. Dess reläer är avstängda, inget annat ändrades.</value>
   </data>
+  <data name="Boards.Replace.Hint" xml:space="preserve">
+    <value>Flyttar kortets inställningar till ett nytt kort: behåll namn, grupper och scheman.</value>
+  </data>
+  <data name="Boards.Replace.Keep.AutoOff" xml:space="preserve">
+    <value>Stäng av automatiskt efter</value>
+  </data>
+  <data name="Boards.Replace.Keep.AutoOffNote" xml:space="preserve">
+    <value>För varje relä och grupp</value>
+  </data>
+  <data name="Boards.Replace.Keep.Groups" xml:space="preserve">
+    <value>Grupper</value>
+  </data>
+  <data name="Boards.Replace.Keep.GroupsNote" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="Boards.Replace.Keep.InputActions" xml:space="preserve">
+    <value>Ingångarnas åtgärder</value>
+  </data>
+  <data name="Boards.Replace.Keep.Intro" xml:space="preserve">
+    <value>Bocka ur det som det nya kortet ska börja utan.</value>
+  </data>
+  <data name="Boards.Replace.Keep.Names" xml:space="preserve">
+    <value>Namn och vad som används</value>
+  </data>
+  <data name="Boards.Replace.Keep.None" xml:space="preserve">
+    <value>Inga</value>
+  </data>
+  <data name="Boards.Replace.Keep.Schedules" xml:space="preserve">
+    <value>Scheman</value>
+  </data>
+  <data name="Boards.Replace.Keep.Title" xml:space="preserve">
+    <value>Vad som ska behållas</value>
+  </data>
+  <data name="Boards.Replace.KeepsName" xml:space="preserve">
+    <value>Kortet behåller sitt namn, {0}.</value>
+  </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} har tappat kontakten, så dess reläer kunde inte stängas av. Inget byttes.</value>
+  </data>
+  <data name="Boards.Replace.Model.Intro" xml:space="preserve">
+    <value>Vilket kort ersätter {0}? Välj märket först, sedan modellen. Båda står tryckta på kortet.</value>
+  </data>
+  <data name="Boards.Replace.Model.Title" xml:space="preserve">
+    <value>Det nya kortet</value>
   </data>
   <data name="Boards.Replace.NewBoardOffline" xml:space="preserve">
     <value>Det nya kortet för {0} svarar inte, så inget byttes. Gå tillbaka till dess adress och se att det står Kortet är anslutet.</value>
@@ -531,11 +582,200 @@
   <data name="Boards.Replace.NotStarted" xml:space="preserve">
     <value>{0} byttes, men det nya kortet kunde inte startas. Starta om Contactor för att använda det.</value>
   </data>
+  <data name="Boards.Replace.Now" xml:space="preserve">
+    <value>NU</value>
+  </data>
+  <data name="Boards.Replace.Open" xml:space="preserve">
+    <value>Öppna {0}</value>
+  </data>
   <data name="Boards.Replace.PowerOn" xml:space="preserve">
     <value>{0} byttes, men Contactor kunde inte se till att det nya kortet håller gruppernas reläer av efter ett strömavbrott. Öppna varje grupp för att se vad du ska göra.</value>
   </data>
+  <data name="Boards.Replace.Replacing" xml:space="preserve">
+    <value>Byter…</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionOff" xml:space="preserve">
+    <value>{0} som stänger av {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionOn" xml:space="preserve">
+    <value>{0} som slår på {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ActionSwitch" xml:space="preserve">
+    <value>{0} som styr {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.Always" xml:space="preserve">
+    <value>ALLTID</value>
+  </data>
+  <data name="Boards.Replace.Review.AlwaysText" xml:space="preserve">
+    <value>Händelser, personer och säkerhetskopior</value>
+  </data>
+  <data name="Boards.Replace.Review.Backup" xml:space="preserve">
+    <value>En säkerhetskopia görs först. Den ersätter dagens kopia under Säkerhetskopior i Inställningar.</value>
+  </data>
+  <data name="Boards.Replace.Review.Deleted" xml:space="preserve">
+    <value>TAS BORT</value>
+  </data>
+  <data name="Boards.Replace.Review.GroupWith_One" xml:space="preserve">
+    <value>{0}, med sitt schema</value>
+  </data>
+  <data name="Boards.Replace.Review.GroupWith_Other" xml:space="preserve">
+    <value>{0}, med sina {1} scheman</value>
+  </data>
+  <data name="Boards.Replace.Review.Groups" xml:space="preserve">
+    <value>GRUPPER</value>
+  </data>
+  <data name="Boards.Replace.Review.InputActions" xml:space="preserve">
+    <value>INGÅNGARNAS ÅTGÄRDER</value>
+  </data>
+  <data name="Boards.Replace.Review.Intro" xml:space="preserve">
+    <value>Kontrollera vad {0} behåller på det nya kortet.</value>
+  </data>
+  <data name="Boards.Replace.Review.Kept" xml:space="preserve">
+    <value>BEHÅLLS</value>
+  </data>
+  <data name="Boards.Replace.Review.NoContact" xml:space="preserve">
+    <value>{0} svarar inte, så dess reläer kan inte stängas av först. Det som är på förblir på tills du bryter strömmen till det gamla kortet.</value>
+  </data>
+  <data name="Boards.Replace.Review.Nothing" xml:space="preserve">
+    <value>INGENTING</value>
+  </data>
+  <data name="Boards.Replace.Review.OffFirst" xml:space="preserve">
+    <value>Reläerna på {0} stängs av först. Om en grupp har eftergång kan du byta kortet när den är klar.</value>
+  </data>
+  <data name="Boards.Replace.Review.OldSettings" xml:space="preserve">
+    <value>Inställningar på det gamla kortet självt (läge efter strömavbrott, dess egna timers) flyttas inte.</value>
+  </data>
+  <data name="Boards.Replace.Review.Running" xml:space="preserve">
+    <value>Dess schema körs nu ({0}).</value>
+  </data>
+  <data name="Boards.Replace.Review.RunningNow" xml:space="preserve">
+    <value>Dess schema körs nu.</value>
+  </data>
+  <data name="Boards.Replace.Review.ScheduleList" xml:space="preserve">
+    <value>{0}: för {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ScheduleOf" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Boards.Replace.Review.Schedules" xml:space="preserve">
+    <value>SCHEMAN</value>
+  </data>
+  <data name="Boards.Replace.Review.Title" xml:space="preserve">
+    <value>Granska och byt</value>
+  </data>
+  <data name="Boards.Replace.Review.ToAnalog" xml:space="preserve">
+    <value>{0} → analog ingång {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ToInput" xml:space="preserve">
+    <value>{0} → ingång {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.ToRelay" xml:space="preserve">
+    <value>{0} → relä {1}</value>
+  </data>
+  <data name="Boards.Replace.Review.TurnsOn" xml:space="preserve">
+    <value>SLÅS PÅ SÅ FORT DET NYA KORTET SVARAR</value>
+  </data>
   <data name="Boards.Replace.RunsOn" xml:space="preserve">
     <value>{0} efterkör till {1}. Byt {2} när den är klar.</value>
+  </data>
+  <data name="Boards.Replace.SameAddress" xml:space="preserve">
+    <value>Det här är adressen till {0}. Contactor låter det gamla kortet vara tills du byter det eller avbryter.</value>
+  </data>
+  <data name="Boards.Replace.Title" xml:space="preserve">
+    <value>Byt kort</value>
+  </data>
+  <data name="Boards.Replace.Where.Analog" xml:space="preserve">
+    <value>Analog ingång {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.AnalogInputs" xml:space="preserve">
+    <value>ANALOGA INGÅNGAR</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupActionLost" xml:space="preserve">
+    <value>Åtgärden från {0} för gruppen försvinner med den.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOut" xml:space="preserve">
+    <value>Gruppen utelämnas.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOutSchedules_One" xml:space="preserve">
+    <value>Gruppen och dess schema utelämnas.</value>
+  </data>
+  <data name="Boards.Replace.Where.GroupOutSchedules_Other" xml:space="preserve">
+    <value>Gruppen och dess {0} scheman utelämnas.</value>
+  </data>
+  <data name="Boards.Replace.Where.InGroup" xml:space="preserve">
+    <value>I {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.Input" xml:space="preserve">
+    <value>Ingång {0}</value>
+  </data>
+  <data name="Boards.Replace.Where.InputLost" xml:space="preserve">
+    <value>Dess åtgärd för {0} försvinner med den.</value>
+  </data>
+  <data name="Boards.Replace.Where.Inputs" xml:space="preserve">
+    <value>INGÅNGAR</value>
+  </data>
+  <data name="Boards.Replace.Where.Intro" xml:space="preserve">
+    <value>Välj det nya reläet för vart och ett. Det nya kortet har {0}. Ett relä du utelämnar tas bort, med sina scheman.</value>
+  </data>
+  <data name="Boards.Replace.Where.Label" xml:space="preserve">
+    <value>Var {0} hamnar</value>
+  </data>
+  <data name="Boards.Replace.Where.LeaveOut" xml:space="preserve">
+    <value>Utelämna</value>
+  </data>
+  <data name="Boards.Replace.Where.Leaves_One" xml:space="preserve">
+    <value>{0} lämnar gruppen {1}, som då bara har {2}.</value>
+  </data>
+  <data name="Boards.Replace.Where.Leaves_Other" xml:space="preserve">
+    <value>{0} lämnar gruppen {1}, som då bara har {2}.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostSwitches" xml:space="preserve">
+    <value>Dess ingångsåtgärd försvinner med det: {0} styr det inte längre.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostTurnsOff" xml:space="preserve">
+    <value>Dess ingångsåtgärd försvinner med det: {0} stänger inte längre av det.</value>
+  </data>
+  <data name="Boards.Replace.Where.LostTurnsOn" xml:space="preserve">
+    <value>Dess ingångsåtgärd försvinner med det: {0} slår inte längre på det.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoAnalogInputs_One" xml:space="preserve">
+    <value>{0} har inga. Det nya kortets analoga ingång börjar med sitt eget namn.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoAnalogInputs_Other" xml:space="preserve">
+    <value>{0} har inga. Det nya kortets analoga ingångar börjar med sina egna namn.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoInputs_One" xml:space="preserve">
+    <value>{0} har inga. Det nya kortets ingång börjar med sitt eget namn.</value>
+  </data>
+  <data name="Boards.Replace.Where.NoInputs_Other" xml:space="preserve">
+    <value>{0} har inga. Det nya kortets ingångar börjar med sina egna namn.</value>
+  </data>
+  <data name="Boards.Replace.Where.NotAllowed" xml:space="preserve">
+    <value>Några av dem kan inte hamna där de är. Läs de röda raderna och välj igen.</value>
+  </data>
+  <data name="Boards.Replace.Where.NotInUse" xml:space="preserve">
+    <value>Används inte</value>
+  </data>
+  <data name="Boards.Replace.Where.Refused" xml:space="preserve">
+    <value>Det nya kortet styr relä {0} självt, så det kan inte ta ett relä i en grupp. Välj ett annat.</value>
+  </data>
+  <data name="Boards.Replace.Where.Relays" xml:space="preserve">
+    <value>RELÄER</value>
+  </data>
+  <data name="Boards.Replace.Where.Switches" xml:space="preserve">
+    <value>{0} styr det</value>
+  </data>
+  <data name="Boards.Replace.Where.Title" xml:space="preserve">
+    <value>Var allt hamnar</value>
+  </data>
+  <data name="Boards.Replace.Where.TurnsOff" xml:space="preserve">
+    <value>{0} stänger av det</value>
+  </data>
+  <data name="Boards.Replace.Where.TurnsOn" xml:space="preserve">
+    <value>{0} slår på det</value>
+  </data>
+  <data name="Boards.Replace.Where.Unavailable" xml:space="preserve">
+    <value>Det nya kortet styr relä {0} självt tills det återställs.</value>
   </data>
   <data name="Boards.Save.EnterName" xml:space="preserve">
     <value>Skriv ett namn.</value>

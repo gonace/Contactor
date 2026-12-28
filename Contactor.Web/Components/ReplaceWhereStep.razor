@@ -1,0 +1,333 @@
+@using System.Globalization
+@using Contactor.Web.Features.Boards
+@using Contactor.Web.Features.Languages
+@using Contactor.Web.Features.Setup
+@using Contactor.Web.Persistence
+@inject BoardsText BoardsText
+@inject SetupText SetupText
+@inject IJSRuntime Js
+
+@* "Where each goes", a step of "Replace board" (BoardReplace): a select per old relay, input and analog input, with the
+   new board's channels and "Leave out". A select offers only what no other row takes and what BoardReplacePlan.MayTake
+   allows with the others where they are now, asked again at every change. The red notes are the plan's: a group left
+   with too few relays, and an input action that goes with what is left out. *@
+<div class="intro">
+    <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Replace.Where.Title"]</h1>
+    <p>@Texts["Boards.Replace.Where.Intro", NewBoardText]</p>
+</div>
+
+<div class="section">
+    <span class="label">@Texts["Boards.Replace.Where.Relays"]</span>
+    <ul class="map">
+        @foreach (var relay in Old.Relays.OrderBy(r => r.Channel).ThenBy(r => r.Id))
+        {
+            var mine = Relays.GetValueOrDefault(relay.Id);
+            <li @key="relay.Id">
+                <div class="row">
+                    <div class="what">
+                        <span class="label">@Texts["Relays.RelayLabel", relay.Channel]</span>
+                        <span class="name">@relay.Name</span>
+                        @if (RelayNote(relay) is { } note)
+                        {
+                            <span class="note">@note</span>
+                        }
+                    </div>
+                    <select id="relay-@relay.Id" aria-label="@Texts["Boards.Replace.Where.Label", relay.Name]" class="@(mine is null ? "out" : null)"
+                            value="@Value(mine)" @onchange="e => SetAsync(Relays, relay.Id, e.Value, NewBoard.RelayCount)">
+                        <option value="">@Texts["Boards.Replace.Where.LeaveOut"]</option>
+                        @foreach (var channel in RelayChoices(relay.Id, mine))
+                        {
+                            <option value="@channel.ToString(CultureInfo.InvariantCulture)">@Texts["Relays.DefaultName", channel]</option>
+                        }
+                    </select>
+                </div>
+                @foreach (var group in GroupNotesUnder(relay.Id))
+                {
+                    <p class="warn-box" role="alert">@GroupNoteText(group)</p>
+                    @foreach (var action in Plan?.ActionNotes.Where(n => n.Cause == ReplaceActionCause.Group && n.GroupId == group.GroupId) ?? [])
+                    {
+                        <p class="lost" role="alert">@Texts["Boards.Replace.Where.GroupActionLost", Names.Inputs.GetValueOrDefault(action.InputId, "")]</p>
+                    }
+                }
+                @foreach (var action in Plan?.ActionNotes.Where(n => n.Cause == ReplaceActionCause.Relay && n.RelayId == relay.Id) ?? [])
+                {
+                    <p class="lost" role="alert">@LostText(action)</p>
+                }
+                @if (mine is { } taken && NewBoard.Unavailable.Contains(taken))
+                {
+                    <p class="lost" role="alert">@Texts[Refused(relay.Id) ? "Boards.Replace.Where.Refused" : "Boards.Replace.Where.Unavailable", taken]</p>
+                }
+            </li>
+        }
+    </ul>
+</div>
+
+@if (Old.Inputs.Count > 0 || NewBoard.InputCount > 0)
+{
+    <div class="section">
+        <span class="label">@Texts["Boards.Replace.Where.Inputs"]</span>
+        @if (Old.Inputs.Count == 0)
+        {
+            <div class="map"><p class="none">@Texts["Boards.Replace.Where.NoInputs" + Plurals.Form(NewBoard.InputCount), BoardName]</p></div>
+        }
+        else
+        {
+            <ul class="map">
+                @foreach (var input in Old.Inputs.OrderBy(i => i.Channel).ThenBy(i => i.Id))
+                {
+                    var mine = Inputs.GetValueOrDefault(input.Id);
+                    <li @key="input.Id">
+                        <div class="row">
+                            <div class="what">
+                                <span class="label">@Texts["Relays.InputLabel", input.Channel]</span>
+                                <span class="name">@input.Name</span>
+                            </div>
+                            <select id="input-@input.Id" aria-label="@Texts["Boards.Replace.Where.Label", input.Name]" class="@(mine is null ? "out" : null)"
+                                    value="@Value(mine)" @onchange="e => SetAsync(Inputs, input.Id, e.Value, NewBoard.InputCount)">
+                                <option value="">@Texts["Boards.Replace.Where.LeaveOut"]</option>
+                                @foreach (var channel in Free(Inputs, input.Id, mine, NewBoard.InputCount))
+                                {
+                                    <option value="@channel.ToString(CultureInfo.InvariantCulture)">@Texts["Boards.Replace.Where.Input", channel]</option>
+                                }
+                            </select>
+                        </div>
+                        @foreach (var action in Plan?.ActionNotes.Where(n => n.Cause == ReplaceActionCause.Input && n.InputId == input.Id) ?? [])
+                        {
+                            <p class="lost" role="alert">@Texts["Boards.Replace.Where.InputLost", Names.TargetOf(ActionOf(action))]</p>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@if (Old.AnalogInputs.Count > 0 || NewBoard.AnalogInputCount > 0)
+{
+    <div class="section">
+        <span class="label">@Texts["Boards.Replace.Where.AnalogInputs"]</span>
+        @if (Old.AnalogInputs.Count == 0)
+        {
+            <div class="map"><p class="none">@Texts["Boards.Replace.Where.NoAnalogInputs" + Plurals.Form(NewBoard.AnalogInputCount), BoardName]</p></div>
+        }
+        else
+        {
+            <ul class="map">
+                @foreach (var analog in Old.AnalogInputs.OrderBy(a => a.Channel).ThenBy(a => a.Id))
+                {
+                    var mine = AnalogInputs.GetValueOrDefault(analog.Id);
+                    <li @key="analog.Id">
+                        <div class="row">
+                            <div class="what">
+                                <span class="label">@Texts["Relays.AnalogLabel", analog.Channel]</span>
+                                <span class="name">@analog.Name</span>
+                            </div>
+                            <select id="analog-@analog.Id" aria-label="@Texts["Boards.Replace.Where.Label", analog.Name]" class="@(mine is null ? "out" : null)"
+                                    value="@Value(mine)" @onchange="e => SetAsync(AnalogInputs, analog.Id, e.Value, NewBoard.AnalogInputCount)">
+                                <option value="">@Texts["Boards.Replace.Where.LeaveOut"]</option>
+                                @foreach (var channel in Free(AnalogInputs, analog.Id, mine, NewBoard.AnalogInputCount))
+                                {
+                                    <option value="@channel.ToString(CultureInfo.InvariantCulture)">@Texts["Boards.Replace.Where.Analog", channel]</option>
+                                }
+                            </select>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The old board's name.</summary>
+    [Parameter]
+    [EditorRequired]
+    public string BoardName { get; set; } = "";
+
+    /// <summary>The old board as saved.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceOldBoard Old { get; set; } = null!;
+
+    /// <summary>The names of what the old board's input actions touch.</summary>
+    [Parameter]
+    public ReplaceNames Names { get; set; } = ReplaceNames.Empty;
+
+    /// <summary>The new board, as it answers now.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceNewBoard NewBoard { get; set; } = null!;
+
+    /// <summary>What to keep.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceChoices Choices { get; set; } = ReplaceChoices.All;
+
+    /// <summary>Where each relay goes, by its id; the page's, changed here.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Dictionary<int, int?> Relays { get; set; } = [];
+
+    /// <summary>Where each input goes, by its id; the page's, changed here.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Dictionary<int, int?> Inputs { get; set; } = [];
+
+    /// <summary>Where each analog input goes, by its id; the page's, changed here.</summary>
+    [Parameter]
+    [EditorRequired]
+    public Dictionary<int, int?> AnalogInputs { get; set; } = [];
+
+    /// <summary>The plan for the mapping as it was last told, for the red notes; null while there is none.</summary>
+    [Parameter]
+    public BoardReplacePlan? Plan { get; set; }
+
+    /// <summary>While the page is busy, nothing changes.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Told after a select changed, so the page makes the plan again.</summary>
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    private ElementReference _heading;
+
+    private ReplaceMapping Mapping => new(Relays, Inputs, AnalogInputs);
+
+    // "4 relays, 4 inputs and 1 analog input".
+    private string NewBoardText
+    {
+        get
+        {
+            List<string> parts = [Texts.Plural("Setup.Capabilities.Relays", NewBoard.RelayCount)];
+            if (NewBoard.InputCount > 0)
+            {
+                parts.Add(Texts.Plural("Setup.Capabilities.Inputs", NewBoard.InputCount));
+            }
+
+            if (NewBoard.AnalogInputCount > 0)
+            {
+                parts.Add(Texts.Plural("Setup.Capabilities.Analog", NewBoard.AnalogInputCount));
+            }
+
+            return BoardsText.And(parts);
+        }
+    }
+
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
+    public ValueTask FocusAsync()
+    {
+        return Js.FocusHeadingAsync(_heading);
+    }
+
+    private static string Value(int? channel)
+    {
+        return channel?.ToString(CultureInfo.InvariantCulture) ?? "";
+    }
+
+    // The new relays this relay may take: its own, and each no other relay takes that the plan allows for it now.
+    private IEnumerable<int> RelayChoices(int relayId, int? mine)
+    {
+        var mapping = Mapping;
+        foreach (var channel in Free(Relays, relayId, mine, NewBoard.RelayCount))
+        {
+            if (channel == mine || BoardReplacePlan.MayTake(Old, NewBoard, Choices, mapping, relayId, channel))
+            {
+                yield return channel;
+            }
+        }
+    }
+
+    // The channels no other row takes, and the row's own.
+    private static IEnumerable<int> Free(Dictionary<int, int?> map, int id, int? mine, int count)
+    {
+        var taken = map.Where(p => p.Key != id && p.Value is not null).Select(p => p.Value!.Value).ToHashSet();
+        return Enumerable.Range(1, count).Where(c => c == mine || !taken.Contains(c));
+    }
+
+    private bool Refused(int relayId)
+    {
+        return Plan?.Refusals.Any(r => r.OldId == relayId && r.Kind == ReplaceRefusalKind.UnavailableForGroup) == true;
+    }
+
+    // What the relay carries that is kept: its group, that it isn't in use, its schedules, or what an input does to it.
+    private string? RelayNote(Relay relay)
+    {
+        var group = Choices.Groups ? Old.Groups.FirstOrDefault(g => g.Steps.Any(s => s.Members.Any(m => m.RelayId == relay.Id))) : null;
+        if (group is not null)
+        {
+            return Texts["Boards.Replace.Where.InGroup", group.Name];
+        }
+
+        if (!relay.IsActive)
+        {
+            return Texts["Boards.Replace.Where.NotInUse"];
+        }
+
+        var schedules = Choices.Schedules ? Old.Schedules.Count(s => s.RelayId == relay.Id) : 0;
+        if (schedules > 0)
+        {
+            return Texts.Plural("Boards.Remove.Schedules", schedules);
+        }
+
+        var action = Choices.InputActions ? Old.InputActions.OrderBy(a => a.Id).FirstOrDefault(a => a.RelayId == relay.Id && (a.WhenClosed is not null || a.WhenOpened is not null)) : null;
+        return action is null ? null : Texts[Does(action, lost: false), Names.Inputs.GetValueOrDefault(action.InputId, "")].Value;
+    }
+
+    // What the action does to its relay: turns it on, turns it off, or both ("switches it"); or that it no longer will.
+    private static string Does(InputAction action, bool lost)
+    {
+        return (action.WhenClosed, action.WhenOpened) switch
+        {
+            (not false, not false) => lost ? "Boards.Replace.Where.LostTurnsOn" : "Boards.Replace.Where.TurnsOn",
+            (not true, not true) => lost ? "Boards.Replace.Where.LostTurnsOff" : "Boards.Replace.Where.TurnsOff",
+            _ => lost ? "Boards.Replace.Where.LostSwitches" : "Boards.Replace.Where.Switches",
+        };
+    }
+
+    private InputAction ActionOf(ReplaceActionNote note)
+    {
+        return Old.InputActions.FirstOrDefault(a => a.Id == note.InputActionId) ?? new InputAction { InputId = note.InputId, RelayId = note.RelayId, GroupId = note.GroupId };
+    }
+
+    private string LostText(ReplaceActionNote note)
+    {
+        return Texts[Does(ActionOf(note), lost: true), Names.Inputs.GetValueOrDefault(note.InputId, "")];
+    }
+
+    // A group's note goes under the last of its relays that are left out, in the list's order.
+    private IEnumerable<ReplaceGroupNote> GroupNotesUnder(int relayId)
+    {
+        if (Plan is null)
+        {
+            return [];
+        }
+
+        var order = Old.Relays.OrderBy(r => r.Channel).ThenBy(r => r.Id).Select(r => r.Id).ToList();
+        return Plan.GroupNotes.Where(n => n.LeftOutRelayIds.Count > 0 && n.LeftOutRelayIds.OrderBy(order.IndexOf).Last() == relayId);
+    }
+
+    // "Heater leaves the group Fan heater, which then has only 1 relay. The group and its schedule are left out."
+    private string GroupNoteText(ReplaceGroupNote note)
+    {
+        var names = note.LeftOutRelayIds.Select(id => Names.Relays.GetValueOrDefault(id, "")).ToList();
+        var group = Names.Groups.GetValueOrDefault(note.GroupId, "");
+        var leaves = Texts["Boards.Replace.Where.Leaves" + Plurals.Form(names.Count), BoardsText.And(names), group, Texts.Plural("Boards.Relays", note.RelaysLeft)];
+        var goes = note.Schedules == 0 ? Texts["Boards.Replace.Where.GroupOut"].Value : Texts.Plural("Boards.Replace.Where.GroupOutSchedules", note.Schedules);
+        return leaves + " " + goes;
+    }
+
+    private async Task SetAsync(Dictionary<int, int?> map, int id, object? value, int count)
+    {
+        if (Busy || !map.ContainsKey(id))
+        {
+            return;
+        }
+
+        int? channel = int.TryParse(value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= count
+            ? number
+            : null;
+        map[id] = channel;
+        await Changed.InvokeAsync();
+    }
+}

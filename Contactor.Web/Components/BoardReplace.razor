@@ -1,0 +1,802 @@
+@page "/board/{Id:int}/replace"
+@implements IDisposable
+@using Contactor.Boards
+@using Contactor.Web.Features.BoardRules
+@using Contactor.Web.Features.Boards
+@using Contactor.Web.Features.Identity
+@using Contactor.Web.Features.Languages
+@using Contactor.Web.Features.Setup
+@using Contactor.Web.Persistence
+@using Microsoft.EntityFrameworkCore
+@inject BoardRegistry Registry
+@inject BoardReplacements Replacements
+@inject BoardReplacement Replacement
+@inject BoardAddressHandler Address
+@inject OwnRulesHandler OwnRules
+@inject OwnRulesService OwnRulesRows
+@inject OwnRulesText OwnRulesWords
+@inject IDbContextFactory<ContactorDbContext> DbFactory
+@inject SetupText SetupText
+@inject CurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject ILogger<BoardReplace> Log
+@inject AppLanguage Language
+
+@* "Replace board" (Issue #32): the old board's setup moves to a new board, in the frame of "Add a board" (BoardNew).
+   Step 1 makes the new board (BoardReplacements.StartAsync), a board of its own until the replace takes it; step 2 and
+   the own rules' step are "Add a board"'s, on it. What to keep, where each goes and the review are this guide's own
+   steps; what is kept and what goes is BoardReplacePlan's, and "Replace the board" sends the plan the review showed (its
+   fingerprint, and the new board it was made for). "Cancel", or leaving the guide in any other way, takes the new board
+   out and lets the old board go if it was held for its address (BoardReplacements.CancelAsync). *@
+<PageTitle>@(Texts["Common.PageTitle", Texts["Boards.Replace.Title"]])</PageTitle>
+
+<div class="screen">
+    <header class="header" inert="@_sheetOpen">
+        @if (_step == StepModel)
+        {
+            <button type="button" class="back" disabled="@Busy" @onclick="CancelAsync">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+                @Texts["Common.Cancel"]
+            </button>
+        }
+        else
+        {
+            var shown = _step;
+            <button type="button" class="back" disabled="@(Busy || _replacedWithWarning)" @onclick="() => Back(shown)">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+                @Texts["Common.Back"]
+            </button>
+        }
+        <span class="step-count">@Texts["Boards.New.Step", StepShown, StepCount]</span>
+    </header>
+
+    <div class="progress" aria-hidden="true" inert="@_sheetOpen">
+        @for (var i = 1; i <= StepCount; i++)
+        {
+            <span class="@(i <= StepShown ? "done" : null)"></span>
+        }
+    </div>
+
+    <main class="content">
+        @if (Old is not { IsUnfinished: false } old)
+        {
+            @if (_loaded)
+            {
+                <p class="missing">@Texts["Boards.Page.Missing"]</p>
+            }
+        }
+        else if (_step == StepModel)
+        {
+            <BoardModelPicker @ref="_picker" @bind-Type="_type" Busy="Busy" OpenChanged="OnListOpened"
+                              Title="@Texts["Boards.Replace.Model.Title"]" Intro="@Texts["Boards.Replace.Model.Intro", old.Name]">
+                <Above>
+                    <div class="section">
+                        <span class="label">@Texts["Boards.Replace.Now"]</span>
+                        <div class="now">
+                            <span class="name">@old.Name</span>
+                            <span class="note">@NowNote(old)</span>
+                        </div>
+                    </div>
+                </Above>
+                <ChildContent>
+                    <p class="hint">@Texts["Boards.Replace.KeepsName", old.Name]</p>
+                </ChildContent>
+            </BoardModelPicker>
+        }
+        else if (Candidate is not { Model: not null } candidate)
+        {
+            <p class="missing">@Texts["Boards.Replace.NoNewBoard"]</p>
+        }
+        else if (_step == StepWhere)
+        {
+            <BoardWhereStep @ref="_where" Board="candidate" Values="_whereFields" UserEmail="@_user?.Email" Busy="Busy"
+                            BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" ChooseModel="() => Back(StepWhere)"
+                            Saving="HoldIfOldAddressAsync">
+                <Note>
+                    @if (BoardReplacements.IsSameHost(old.Endpoint, new BoardEndpoint(_whereFields.Host, 0)))
+                    {
+                        <p class="info">@Texts["Boards.Replace.SameAddress", old.Name]</p>
+                    }
+                </Note>
+            </BoardWhereStep>
+        }
+        else if (_step == StepRules)
+        {
+            <BoardOwnRulesStep @ref="_rulesStep" Board="candidate" UserEmail="@_user?.Email"
+                               BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" />
+        }
+        else if (_old is not { } saved)
+        {
+            <p class="missing">@Texts["Boards.Page.Missing"]</p>
+        }
+        else if (_step == StepKeep)
+        {
+            <ReplaceKeepStep @ref="_keepStep" Old="saved" @bind-Choices="_choices" Busy="Busy" />
+        }
+        else if (_step == StepMap)
+        {
+            <ReplaceWhereStep @ref="_mapStep" BoardName="@old.Name" Old="saved" Names="_names" NewBoard="BoardReplacement.NewBoardOf(candidate)"
+                              Choices="_choices" Relays="_relayMap" Inputs="_inputMap" AnalogInputs="_analogMap" Plan="_plan" Busy="Busy"
+                              Changed="MappingChangedAsync" />
+        }
+        else if (_plan is { } plan)
+        {
+            <ReplaceReviewStep @ref="_reviewStep" BoardName="@old.Name" Old="saved" Names="_names" Plan="plan" HasContact="old.State.IsConnected" />
+        }
+    </main>
+
+    <div class="next" inert="@_sheetOpen">
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        @{
+            var step = _step;
+            var gone = Old is not { IsUnfinished: false } || (step > StepModel && Candidate is null);
+        }
+        @if (_replacedWithWarning)
+        {
+            <a class="open-board" href="@($"board/{Id}")">@Texts["Boards.Replace.Open", Old?.Name ?? ""]</a>
+        }
+        else if (step == StepRules && !gone)
+        {
+            var candidateId = Candidate!.BoardId;
+            var asked = OwnRules.ToAsk(candidateId);
+            @* Only the rules the app can turn off: not a timer the board runs now and ends by itself. *@
+            var turnsOff = OwnRules.TurnsOff(candidateId, asked);
+            @if (turnsOff.Count > 0)
+            {
+                <button type="button" class="finish" disabled="@Busy" @onclick="TurnOffRulesAsync">@(turnsOff.All(r => r.Kind == OwnRuleKind.InputLinkage) ? Texts["OwnRules.Reset"] : OwnRulesWords.TurnOffAll(turnsOff.Count))</button>
+            }
+            @* The new board has no groups yet: the replace forgets a kept rule on a relay that lands in a kept group. *@
+            var keepable = asked.Count(r => OwnRulesHandler.CanKeep(r.Kind, inGroup: false) && !OwnRules.RunsOnBoard(candidateId, r));
+            <button type="button" class="secondary" disabled="@Busy" @onclick="KeepRulesAsync">@(keepable > 0 ? OwnRulesWords.KeepAll(keepable) : Texts["OwnRules.Step.Later"])</button>
+        }
+        else if (step == StepReview)
+        {
+            <button type="button" class="danger" disabled="@(Busy || gone || _plan is null)" @onclick="ReplaceAsync">@Texts[_replacing ? "Boards.Replace.Replacing" : "Boards.Replace.Confirm"]</button>
+        }
+        else
+        {
+            <button type="button" disabled="@(Busy || gone || (step == StepModel && BoardCatalogue.Find(_type) is null))" @onclick="() => GoOnAsync(step)">@Texts["Common.Next"]</button>
+        }
+        @if (step > StepModel && !_replacedWithWarning)
+        {
+            <button type="button" class="link" disabled="@Busy" @onclick="CancelAsync">@Texts["Common.Cancel"]</button>
+        }
+    </div>
+</div>
+
+<TabBar Current="TabBar.Tab.Settings" SideMenuOnly="true" />
+
+@code {
+    private const int StepModel = 1;
+    private const int StepWhere = 2;
+
+    // "This board has timers of its own": only for a new board that answers with rules of its own no person kept.
+    private const int StepRules = 3;
+    private const int StepKeep = 4;
+    private const int StepMap = 5;
+    private const int StepReview = 6;
+
+    [Parameter]
+    public int Id { get; set; }
+
+    private int _step = StepModel;
+
+    // Whether the steps after the rules step came through it, so the count keeps it once its rules are gone.
+    private bool _throughRules;
+
+    // What the header and the progress bar last showed of the rules step, so a board's change redraws only when it
+    // comes or goes.
+    private bool _rulesInCount;
+    private string _type = "";
+    private SignedInUser? _user;
+    private bool _loaded;
+
+    // Set when the page closes, on the page's own thread: a page closed while it loads doesn't subscribe, and an event
+    // already on its way doesn't draw a closed page.
+    private bool _disposed;
+
+    // Set once the guide is done with its new board (Cancel, or the board replaced): closing the page then takes nothing out.
+    private bool _left;
+    private bool _sheetOpen;
+    private bool _busy;
+    private bool _stepBusy;
+    private bool _replacing;
+    private bool _moved;
+
+    // Replaced, with a warning to read (the groups' state after a power cut): the page stays, with a link to the board.
+    private bool _replacedWithWarning;
+    private string? _error;
+    private BoardModelPicker? _picker;
+    private BoardWhereStep? _where;
+    private BoardOwnRulesStep? _rulesStep;
+    private ReplaceKeepStep? _keepStep;
+    private ReplaceWhereStep? _mapStep;
+    private ReplaceReviewStep? _reviewStep;
+    private BoardWhereStep.Fields _whereFields = new();
+
+    // The model _whereFields was typed for; null before the first new board is made.
+    private BoardModel? _whereModel;
+
+    // The new board _whereFields were loaded for; null before the first.
+    private int? _loadedFor;
+
+    // The new board this guide made, from "Next" on the first step; null before.
+    private int? _candidateId;
+
+    // The old board as saved, and the names of what its input actions touch, read again on the way to each later step.
+    private ReplaceOldBoard? _old;
+    private ReplaceNames _names = ReplaceNames.Empty;
+    private ReplaceChoices _choices = ReplaceChoices.All;
+
+    // Where each goes, by the old row's id; made for the new board _mappedFor, and made again for another.
+    private Dictionary<int, int?> _relayMap = [];
+    private Dictionary<int, int?> _inputMap = [];
+    private Dictionary<int, int?> _analogMap = [];
+    private int? _mappedFor;
+
+    // The plan as last made from the database, for the red notes and the review, and the new board it was made for:
+    // "Replace the board" sends both.
+    private BoardReplacePlan? _plan;
+    private int? _plannedFor;
+
+    private LiveBoard? Old => Registry.Find(Id);
+
+    // The new board, while it is still this guide's: one taken out (another start, a restart) is gone.
+    private LiveBoard? Candidate => _candidateId is { } id && Replacements.CandidateFor(Id)?.BoardId == id ? Registry.Find(id) : null;
+
+    private bool Busy => _busy || _stepBusy;
+
+    private ReplaceMapping Mapping => new(new Dictionary<int, int?>(_relayMap), new Dictionary<int, int?>(_inputMap), new Dictionary<int, int?>(_analogMap));
+
+    // The rules step counts while it may come, while it shows, and after it; otherwise it is skipped and never counted.
+    private bool RulesInCount => _step switch
+    {
+        StepRules => true,
+        > StepRules => _throughRules,
+        _ => BoardOwnRulesStep.ShouldAsk(Candidate, OwnRules),
+    };
+
+    private int StepCount => RulesInCount ? 6 : 5;
+
+    // The step's number as shown: one less after a rules step that was skipped.
+    private int StepShown => _step > StepRules && !RulesInCount ? _step - 1 : _step;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.GetAsync();
+        _loaded = true;
+        if (_disposed)
+        {
+            return;
+        }
+
+        Registry.BoardsChanged += OnBoardsChanged;
+        Registry.StateChanged += OnBoardChanged;
+        Registry.OwnRulesChanged += OnBoardChanged;
+        OwnRulesRows.Changed += OnRulesChanged;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Registry.BoardsChanged -= OnBoardsChanged;
+        Registry.StateChanged -= OnBoardChanged;
+        Registry.OwnRulesChanged -= OnBoardChanged;
+        OwnRulesRows.Changed -= OnRulesChanged;
+
+        // Left without "Cancel" (the tab bar, the browser's back, a closed tab, the circuit ending): the new board goes,
+        // and the old board is let go if it was held, so nothing stays held until a restart. Not while a replace runs (it
+        // takes the new board itself), and not when another guide has taken over this board's replace since.
+        if (!_left && !_replacing && _user is { } user && _candidateId is { } id && Replacements.CandidateFor(Id)?.BoardId == id)
+        {
+            _ = CancelOnLeaveAsync(user.Email);
+        }
+    }
+
+    private async Task CancelOnLeaveAsync(string email)
+    {
+        try
+        {
+            await Replacements.CancelAsync(Id, email, CancellationToken.None);
+        }
+#pragma warning disable CA1031 // Nothing to show it on: the next start removes the new board, and the log says why.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Log.LogError(ex, "Leaving the replace of relay board {BoardId} failed", Id);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_moved)
+        {
+            _moved = false;
+            await (_step switch
+            {
+                StepModel when _picker is not null => _picker.FocusAsync(),
+                StepWhere when _where is not null => _where.FocusAsync(),
+                StepRules when _rulesStep is not null => _rulesStep.FocusAsync(),
+                StepKeep when _keepStep is not null => _keepStep.FocusAsync(),
+                StepMap when _mapStep is not null => _mapStep.FocusAsync(),
+                StepReview when _reviewStep is not null => _reviewStep.FocusAsync(),
+                _ => ValueTask.CompletedTask,
+            });
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _rulesInCount = RulesInCount;
+    }
+
+    // "Velleman VM201 · 8 relays · 1 input".
+    private string NowNote(LiveBoard board)
+    {
+        var capabilities = SetupText.Capabilities(board.Capabilities);
+        return board.Model is { } model ? model.Name + Texts["Setup.Capabilities.Separator"] + capabilities : capabilities;
+    }
+
+    private void OnListOpened(bool open)
+    {
+        _sheetOpen = open;
+        if (open)
+        {
+            _error = null;
+        }
+    }
+
+    private void Back(int fromStep)
+    {
+        if (Busy || _replacedWithWarning || _step != fromStep || _step == StepModel)
+        {
+            return;
+        }
+
+        // Back to the rules step only from the step after it, while it still has something to ask.
+        _step = _step switch
+        {
+            StepKeep => _throughRules && BoardOwnRulesStep.ShouldAsk(Candidate, OwnRules) ? StepRules : StepWhere,
+            StepRules => StepWhere,
+            _ => _step - 1,
+        };
+        _error = null;
+        _moved = true;
+    }
+
+    private async Task GoOnAsync(int fromStep)
+    {
+        if (Busy || _step != fromStep)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            switch (_step)
+            {
+                case StepModel:
+                    await MakeCandidateAsync();
+                    break;
+                case StepWhere when _where is not null && await _where.GoOnAsync():
+                    // Only once the new board answers ("Board online"): the next steps need its relays and inputs.
+                    _throughRules = false;
+                    if (BoardOwnRulesStep.ShouldAsk(Candidate, OwnRules))
+                    {
+                        Move(StepRules);
+                    }
+                    else
+                    {
+                        await ToKeepAsync();
+                    }
+
+                    break;
+                case StepKeep:
+                    await ToMapAsync();
+                    break;
+                case StepMap:
+                    await ToReviewAsync();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "A step of replacing a relay board failed");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // "Next" on the first step: the new board is made now, so the next step can look for it. Back here, the same model
+    // keeps it; another model takes it out and makes a new one, with what was typed on "Where is the board?" kept.
+    private async Task MakeCandidateAsync()
+    {
+        if (_user is null || Old is not { IsUnfinished: false })
+        {
+            return;
+        }
+
+        if (BoardCatalogue.Find(_type)?.Model is not { } model)
+        {
+            _error = Texts["Boards.New.ChooseBoard"];
+            return;
+        }
+
+        if (Candidate is { } made && made.Model?.Id == model.Id)
+        {
+            if (_loadedFor != made.BoardId)
+            {
+                await LoadWhereAsync(made, model);
+            }
+
+            Move(StepWhere);
+            return;
+        }
+
+        // A password already saved on the new board made before goes to the next one, unless another was typed since.
+        var saved = _whereModel is { } before && BoardWhereStep.SameLogin(before, model) && !_whereFields.NoLogin && _whereFields.NewPassword.Length == 0
+            ? Candidate?.Login
+            : null;
+        var board = await Replacements.StartAsync(Id, model, _user.Email, CancellationToken.None);
+        _candidateId = board.BoardId;
+        if (saved is { Password.Length: > 0 })
+        {
+            await Address.SaveLoginAsync(board.BoardId, saved.Username, saved.Password, none: false, _user.Email, CancellationToken.None);
+        }
+
+        await LoadWhereAsync(board, model);
+        Move(StepWhere);
+    }
+
+    // The new board's fields, with what was typed for the one before it kept. Its port starts at its model's default.
+    private async Task LoadWhereAsync(LiveBoard board, BoardModel model)
+    {
+        var fields = await BoardWhereStep.LoadAsync(Address, board, CancellationToken.None);
+        if (_whereModel is { } before)
+        {
+            BoardWhereStep.Keep(_whereFields, before, fields, model);
+        }
+
+        _whereFields = fields;
+        _whereModel = model;
+        _loadedFor = board.BoardId;
+    }
+
+    // Before "Where is the board?" points the new board at an address: the old board's own address holds the old board
+    // until "Cancel" or the replace, so the two never compete for it.
+    private async Task HoldIfOldAddressAsync(BoardEndpoint endpoint)
+    {
+        await Replacements.HoldIfOldAddressAsync(Id, endpoint, CancellationToken.None);
+    }
+
+    private async Task ToKeepAsync()
+    {
+        await LoadOldAsync();
+        Move(StepKeep);
+    }
+
+    // On to "Where each goes": each on the same channel the first time for this new board; after that, as chosen.
+    private async Task ToMapAsync()
+    {
+        await LoadOldAsync();
+        if (_old is not { } old || Candidate is not { } candidate)
+        {
+            return;
+        }
+
+        if (_mappedFor != candidate.BoardId)
+        {
+            var start = ReplaceMapping.Default(old, BoardReplacement.NewBoardOf(candidate), _choices);
+            _relayMap = start.Relays.ToDictionary();
+            _inputMap = start.Inputs.ToDictionary();
+            _analogMap = start.AnalogInputs.ToDictionary();
+            _mappedFor = candidate.BoardId;
+        }
+        else
+        {
+            // Rows added or gone since: a new one starts left out, a gone one is forgotten.
+            _relayMap = old.Relays.ToDictionary(r => r.Id, r => _relayMap.GetValueOrDefault(r.Id));
+            _inputMap = old.Inputs.ToDictionary(i => i.Id, i => _inputMap.GetValueOrDefault(i.Id));
+            _analogMap = old.AnalogInputs.ToDictionary(a => a.Id, a => _analogMap.GetValueOrDefault(a.Id));
+        }
+
+        await MakePlanAsync();
+        Move(StepMap);
+    }
+
+    private async Task ToReviewAsync()
+    {
+        await LoadOldAsync();
+        await MakePlanAsync();
+        if (_plan is null)
+        {
+            return;
+        }
+
+        if (!_plan.IsAllowed)
+        {
+            _error = Texts["Boards.Replace.Where.NotAllowed"];
+            return;
+        }
+
+        Move(StepReview);
+    }
+
+    // A select changed on "Where each goes": the plan again, for the red notes and what each select may offer.
+    private async Task MappingChangedAsync()
+    {
+        _error = null;
+        try
+        {
+            await MakePlanAsync();
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Making the plan of a board replace failed");
+        }
+    }
+
+    private async Task MakePlanAsync()
+    {
+        var candidateId = Candidate?.BoardId;
+        _plan = candidateId is null ? null : await Replacement.PlanAsync(Id, _choices, Mapping, CancellationToken.None);
+        _plannedFor = _plan is null ? null : candidateId;
+        if (_plan is null)
+        {
+            _error = Texts["Boards.Replace.NoNewBoard"];
+        }
+    }
+
+    // The old board as saved, and the names of the inputs, relays and groups of other boards its input actions touch.
+    private async Task LoadOldAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync(CancellationToken.None);
+        var old = await BoardReplacement.ReadOldAsync(db, Id, CancellationToken.None);
+        var inputIds = old.InputActions.Select(a => a.InputId).Except(old.Inputs.Select(i => i.Id)).ToList();
+        var relayIds = old.InputActions.Where(a => a.RelayId is not null).Select(a => a.RelayId!.Value).Except(old.Relays.Select(r => r.Id)).ToList();
+        var groupIds = old.InputActions.Where(a => a.GroupId is not null).Select(a => a.GroupId!.Value).Except(old.Groups.Select(g => g.Id)).ToList();
+        var inputs = old.Inputs.ToDictionary(i => i.Id, i => i.Name);
+        foreach (var input in await db.Inputs.AsNoTracking().Where(i => inputIds.Contains(i.Id)).Select(i => new { i.Id, i.Name }).ToListAsync(CancellationToken.None))
+        {
+            inputs[input.Id] = input.Name;
+        }
+
+        var relays = old.Relays.ToDictionary(r => r.Id, r => r.Name);
+        foreach (var relay in await db.Relays.AsNoTracking().Where(r => relayIds.Contains(r.Id)).Select(r => new { r.Id, r.Name }).ToListAsync(CancellationToken.None))
+        {
+            relays[relay.Id] = relay.Name;
+        }
+
+        var groups = old.Groups.ToDictionary(g => g.Id, g => g.Name);
+        foreach (var group in await db.RelayGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).Select(g => new { g.Id, g.Name }).ToListAsync(CancellationToken.None))
+        {
+            groups[group.Id] = group.Name;
+        }
+
+        _old = old;
+        _names = new ReplaceNames(relays, inputs, groups);
+    }
+
+    // "Replace the board": as the review showed it. Something changed since: the review is made again and says so;
+    // nothing is replaced.
+    private async Task ReplaceAsync()
+    {
+        if (Busy || _step != StepReview || _user is null || _plan is not { } shown || _plannedFor is not { } candidateId)
+        {
+            return;
+        }
+
+        _busy = true;
+        _replacing = true;
+        _error = null;
+        BoardReplaceResult? result = null;
+        try
+        {
+            result = await SendReplaceAsync(shown, candidateId, _user.Email);
+            if (result.Status == BoardReplaceStatus.SomethingChanged)
+            {
+                await LoadOldAsync();
+                await MakePlanAsync();
+            }
+
+            _error = result.Message;
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Replacing a relay board failed");
+        }
+        finally
+        {
+            _busy = false;
+            _replacing = false;
+        }
+
+        if (result is { Status: BoardReplaceStatus.Replaced })
+        {
+            _left = true;
+            if (result.Message is null)
+            {
+                Navigation.NavigateTo($"board/{Id}");
+            }
+            else
+            {
+                _replacedWithWarning = true;
+            }
+        }
+    }
+
+    // The one call of the replace: the ticks, the mapping the selects show, and the plan the review showed, made for the
+    // new board candidateId.
+    private Task<BoardReplaceResult> SendReplaceAsync(BoardReplacePlan shown, int candidateId, string email)
+    {
+        _ = candidateId;
+        return Replacement.ReplaceAsync(Id, _choices, Mapping, shown.Fingerprint, email, CancellationToken.None);
+    }
+
+    // "Cancel": the new board goes, the old board runs as before, and back to the board's page.
+    private async Task CancelAsync()
+    {
+        if (Busy || _user is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var done = false;
+        try
+        {
+            await Replacements.CancelAsync(Id, _user.Email, CancellationToken.None);
+            done = true;
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Cancelling the replace of a relay board failed");
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (done)
+        {
+            _left = true;
+            Navigation.NavigateTo($"board/{Id}");
+        }
+    }
+
+    private async Task TurnOffRulesAsync()
+    {
+        if (!Busy && _step == StepRules && _rulesStep is not null && await _rulesStep.TurnOffAsync())
+        {
+            await LeaveRulesAsync();
+        }
+    }
+
+    private async Task KeepRulesAsync()
+    {
+        if (!Busy && _step == StepRules && _rulesStep is not null && await _rulesStep.KeepAsync())
+        {
+            await LeaveRulesAsync();
+        }
+    }
+
+    private async Task LeaveRulesAsync()
+    {
+        if (_step != StepRules)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _throughRules = true;
+            await ToKeepAsync();
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "A step of replacing a relay board failed");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Move(int step)
+    {
+        _step = step;
+        _sheetOpen = false;
+        _moved = true;
+    }
+
+    private void Fail(Exception ex, string what)
+    {
+        // An exception that leaves the handler would end the page's live connection.
+        Log.LogError(ex, "{What}", what);
+        _error = Texts["Common.SomethingWrongTryAgain"];
+    }
+
+    // From a board's read loop, or the own rules' loop: the new board's rules, or either board's contact.
+    private void OnBoardChanged(object? sender, BoardStateChange change)
+    {
+        if (change.BoardId == _candidateId || change.BoardId == Id)
+        {
+            _ = BoardChangedAsync(change.BoardId == _candidateId);
+        }
+    }
+
+    private void OnRulesChanged(object? sender, int boardId)
+    {
+        if (boardId == _candidateId)
+        {
+            _ = BoardChangedAsync(true);
+        }
+    }
+
+    // The rules step comes or goes from the count as the new board's rules do; on the step, rules that went by themselves
+    // leave nothing to ask, so the page goes on. The review shows the old board's contact as it is now.
+    private async Task BoardChangedAsync(bool candidate)
+    {
+        using var language = Language.Use();
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (candidate && _step == StepRules && !Busy && _candidateId is { } id && OwnRules.ToAsk(id).Count == 0)
+                {
+                    await LeaveRulesAsync();
+                    StateHasChanged();
+                    return;
+                }
+
+                if (_step is StepRules or StepMap or StepReview || RulesInCount != _rulesInCount)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed meanwhile.
+        }
+    }
+
+    // A board added or removed elsewhere: this board or its new board removed meanwhile.
+    private void OnBoardsChanged(object? sender, EventArgs e)
+    {
+        _ = RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        using var language = Language.Use();
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed meanwhile.
+        }
+    }
+}
