@@ -618,6 +618,13 @@
             _replacing = false;
         }
 
+        // Closed while the replace ran, and it didn't happen: let go now, as Dispose would have.
+        if (_disposed && result is not { Status: BoardReplaceStatus.Replaced } && Replacements.CandidateFor(Id)?.BoardId == candidateId)
+        {
+            await CancelOnLeaveAsync(_user.Email);
+            return;
+        }
+
         if (result is { Status: BoardReplaceStatus.Replaced })
         {
             _left = true;
