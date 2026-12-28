@@ -444,7 +444,7 @@ public sealed class BoardReplacePlan
     {
         return choices.Names
             ? new KeptInput(input.Id, input.Channel, channel, input.Name, input.IsActive, input.NotifyOnOpen, input.NotifyOnClose)
-            : new KeptInput(input.Id, input.Channel, channel, Input.DefaultName(channel), true, Seeded.NotifyOnOpen, Seeded.NotifyOnClose);
+            : new KeptInput(input.Id, input.Channel, channel, Input.DefaultName(channel), Seeded.IsActive, Seeded.NotifyOnOpen, Seeded.NotifyOnClose);
     }
 
     private static KeptAnalogInput KeepAnalogInput(AnalogInput analog, int channel, ReplaceChoices choices)
