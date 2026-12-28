@@ -1,5 +1,5 @@
-using Contactor.Web.Persistence;
 using System.Data.Common;
+using Contactor.Web.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Contactor.Web.Features.Setup;
