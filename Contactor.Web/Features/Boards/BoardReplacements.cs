@@ -13,11 +13,10 @@ namespace Contactor.Web.Features.Boards;
 /// that takes one client (the VM201).
 /// <para>
 /// When the new board is at the old board's own address (<see cref="HoldIfOldAddressAsync"/>), the old board is held
-/// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel", the replace, another address
-/// typed for the new board, or the review's "Turn its relays off first" (<see cref="ReleaseAsync"/>), so it never
-/// competes with the new board for the address, nor switches the new board's relays as its own (decision 2 of
-/// 2026-12-28). A board on this computer (<see cref="IsLoopback"/>) is never held: those are the simulator's and the
-/// demo's, each on its own port.
+/// (<see cref="LiveBoard.HoldAsync"/>: no contact, nothing sent or queued) until "Cancel", the replace or another
+/// address typed for the new board, so it never competes with the new board for the address, nor switches the new
+/// board's relays as its own (decision 2 of 2026-12-28). A board on this computer (<see cref="IsLoopback"/>) is never
+/// held: those are the simulator's and the demo's, each on its own port.
 /// </para>
 /// </summary>
 public sealed partial class BoardReplacements : IDisposable
@@ -31,7 +30,7 @@ public sealed partial class BoardReplacements : IDisposable
     // The boards being replaced that are held for their address, by the old board's id. Under _lock.
     private readonly HashSet<int> _held = [];
 
-    // One start, cancel, hold, release or replace at a time. Always taken before BoardRemoval's gate, never after it: a start and a
+    // One start, cancel, hold or replace at a time. Always taken before BoardRemoval's gate, never after it: a start and a
     // cancel take that one inside this one (CancelAddingAsync), and so does a replace (OneAtATimeAsync).
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -143,24 +142,6 @@ public sealed partial class BoardReplacements : IDisposable
 
             await old.HoldAsync();
             return true;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>
-    /// The review's "Turn its relays off first": a hold for the old board's address ends, so the old board connects
-    /// again and the replace turns its relays off first, if it answers at the press. The new board stays where it is;
-    /// "Check again" holds the old board once more. Nothing happens when it isn't held.
-    /// </summary>
-    public async Task ReleaseAsync(int boardId, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            ReleaseHeld(boardId);
         }
         finally
         {

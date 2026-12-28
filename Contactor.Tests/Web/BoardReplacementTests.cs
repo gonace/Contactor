@@ -366,10 +366,10 @@ public sealed class BoardReplacementTests
         Assert.Equal(isLoopback, BoardReplacements.IsLoopback(host));
     }
 
-    // The review's "Turn its relays off first": the hold ends, the old board answers again, and the replace turns its
-    // relays off before it switches, as for any old board that answers at the press.
+    // Another host typed after a hold: the old board answers again, and the replace turns its relays off before it
+    // switches, as for any old board that answers at the press.
     [Fact]
-    public async Task Should_TurnTheOldBoardsRelaysOffFirst_WhenTheHoldIsReleasedBeforeTheReplace()
+    public async Task Should_TurnTheOldBoardsRelaysOffFirst_WhenAnotherHostEndedTheHoldBeforeTheReplace()
     {
         await using var boards = await TwoBoards.StartAsync();
         var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
@@ -379,7 +379,7 @@ public sealed class BoardReplacementTests
         Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
         Assert.False(barn.State.IsConnected);
 
-        await replacements.ReleaseAsync(boards.BarnId, Cancel);
+        Assert.False(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
 
         Assert.False(barn.IsHeld);
         Assert.False(replacements.IsHeld(boards.BarnId));
