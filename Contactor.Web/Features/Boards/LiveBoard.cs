@@ -37,6 +37,12 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     /// </summary>
     public const string BeingRemoved = "The relay board is being removed.";
 
+    /// <summary>
+    /// What every command says while the board is held (<see cref="HoldAsync"/>), in the exception; the screens say the
+    /// board has no contact.
+    /// </summary>
+    public const string HeldText = "The relay board is held while it is being replaced.";
+
     private static readonly BoardEndpoint NoEndpoint = new("", 0);
 
     private readonly IDbContextFactory<ContactorDbContext> _dbFactory;
@@ -66,6 +72,14 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     // What watches this board (its safety services' parts), ended first when it is disposed.
     private readonly List<IAsyncDisposable> _watches = [];
+
+    // Held (HoldAsync) until Release or a new model: no connection runs and nothing is sent. _held and _released under
+    // _lock (read without it too); the run's own hold under _lock, never disposed (it has no timer), so a late cancel is
+    // safe.
+    private bool _held;
+    private TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource? _runHold;
+    private TaskCompletionSource? _runEnded;
 
     public LiveBoard(int boardId, string name, IDbContextFactory<ContactorDbContext> dbFactory, TimeProvider time, ILoggerFactory loggerFactory)
     {
@@ -155,7 +169,21 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     public BoardCapabilities Capabilities => Active?.Board.Capabilities ?? NoBoard;
 
-    public BoardState State => Active?.Board.State ?? BoardState.Initial;
+    /// <summary>The model's state; while the board is held (<see cref="IsHeld"/>), without contact.</summary>
+    public BoardState State
+    {
+        get
+        {
+            var state = Active?.Board.State ?? BoardState.Initial;
+            return IsHeld && state.IsConnected ? state with { IsConnected = false } : state;
+        }
+    }
+
+    /// <summary>
+    /// Whether the board is held (<see cref="HoldAsync"/>): its connection doesn't run, it shows no contact, and every
+    /// command throws <see cref="BoardNotConnectedException"/>.
+    /// </summary>
+    public bool IsHeld => Volatile.Read(ref _held);
 
     public BoardEndpoint DefaultEndpoint => Active?.Connection.DefaultEndpoint ?? NoEndpoint;
 
@@ -165,8 +193,11 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     public BoardLogin Login => Active?.Connection.Login ?? BoardLogin.None;
 
-    /// <summary>Raised when the board is opened again (<see cref="Reopen"/>): what it refused meanwhile may go now.</summary>
-    public event EventHandler? Reopened;
+    /// <summary>
+    /// Raised when the board is opened again (<see cref="Reopen"/>): what it refused meanwhile may go now, unless
+    /// <see cref="BoardReopenedEventArgs.RetryRefused"/> is false (another board took its place).
+    /// </summary>
+    public event EventHandler<BoardReopenedEventArgs>? Reopened;
 
     /// <summary>
     /// Whether the board is closed to every new ON while it is being removed (<see cref="CloseAsync"/>): a person's tap,
@@ -226,8 +257,12 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         }
     }
 
-    /// <summary>Opens the board again after a removal that didn't go ahead: it works as usual.</summary>
-    public void Reopen()
+    /// <summary>
+    /// Opens the board again after a removal or replace that didn't go ahead: it works as usual, and what it refused
+    /// meanwhile may go now. After a replace that went ahead (<paramref name="retryRefused"/> false) nothing refused goes:
+    /// it was refused on the board that was replaced.
+    /// </summary>
+    public void Reopen(bool retryRefused = true)
     {
         lock (_onLock)
         {
@@ -239,7 +274,82 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
             _closed = false;
         }
 
-        Reopened?.Invoke(this, EventArgs.Empty);
+        Reopened?.Invoke(this, retryRefused ? BoardReopenedEventArgs.Again : BoardReopenedEventArgs.Forget);
+    }
+
+    /// <summary>
+    /// Holds the board while it is being replaced, e.g. when the new board is at its address: its connection's run ends,
+    /// it shows no contact, and every command throws <see cref="BoardNotConnectedException"/>, so nothing is sent or
+    /// queued, until <see cref="Release"/> or a new model (<see cref="ReplaceAsync"/>). Completes once the connection's
+    /// run has ended. Nothing happens once disposed.
+    /// </summary>
+    public async Task HoldAsync()
+    {
+        CancellationTokenSource? hold;
+        Task ended;
+        bool newly;
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            newly = !_held;
+            if (newly)
+            {
+                _released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _held, true);
+            }
+
+            hold = _runHold;
+            ended = _runEnded?.Task ?? Task.CompletedTask;
+        }
+
+        if (newly)
+        {
+            LogHeld(BoardId);
+
+            // No contact from now on, as the listeners see it: as a lost board, nothing acts on it.
+            lock (_stateLock)
+            {
+                Raise(StateChanged, State);
+            }
+        }
+
+        if (hold is not null)
+        {
+            await hold.CancelAsync();
+        }
+
+        await ended;
+    }
+
+    /// <summary>
+    /// Ends a hold (<see cref="HoldAsync"/>): the board's connection runs again, as at start. Nothing happens when it
+    /// isn't held.
+    /// </summary>
+    public void Release()
+    {
+        TaskCompletionSource released;
+        lock (_lock)
+        {
+            if (!_held)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _held, false);
+            released = _released;
+        }
+
+        LogReleased(BoardId);
+        lock (_stateLock)
+        {
+            Raise(StateChanged, State);
+        }
+
+        released.TrySetResult();
     }
 
     // Counted while under way; refused, with nothing sent, while closed.
@@ -453,6 +563,8 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         {
             Slot? slot;
             Task replaced;
+            CancellationTokenSource? hold = null;
+            TaskCompletionSource? ended = null;
             lock (_lock)
             {
                 if (_disposed)
@@ -462,9 +574,17 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
                 slot = _current;
                 replaced = _replaced.Task;
-                if (slot is not null)
+                if (slot is not null && _held)
+                {
+                    // Held: nothing runs until it is released or gets a new model.
+                    slot = null;
+                    replaced = _released.Task;
+                }
+                else if (slot is not null)
                 {
                     slot.Running = true;
+                    hold = _runHold = new CancellationTokenSource();
+                    ended = _runEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 }
             }
 
@@ -484,7 +604,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
             try
             {
-                await RunOneAsync(slot, cancellationToken);
+                await RunOneAsync(slot, hold!.Token, cancellationToken);
             }
             finally
             {
@@ -493,12 +613,16 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
                 {
                     slot.Running = false;
                     dispose = slot.Retired;
+                    _runHold = null;
+                    _runEnded = null;
                 }
 
                 if (dispose)
                 {
                     await slot.DisposeAsync();
                 }
+
+                ended!.TrySetResult();
             }
         }
     }
@@ -520,6 +644,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         var next = new Slot(board);
         Slot? old = null;
         TaskCompletionSource? replaced = null;
+        TaskCompletionSource? released = null;
         var disposeOld = false;
         bool refused;
         lock (_lock)
@@ -527,6 +652,13 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
             refused = _disposed;
             if (!refused)
             {
+                // A held board is another board now: the new model runs.
+                if (_held)
+                {
+                    Volatile.Write(ref _held, false);
+                    released = _released;
+                }
+
                 old = _current;
                 board.Board.StateChanged += OnStateChanged;
                 board.Board.AnalogChanged += OnAnalogChanged;
@@ -561,8 +693,16 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         // Outside the lock: cancelling runs the old connection's callbacks.
         old?.Retire();
         replaced!.TrySetResult();
+        released?.TrySetResult();
         lock (_stateLock)
         {
+            // Another model is another board: what the app just asked the old one for, and its pulses, are its own.
+            if (old is not null)
+            {
+                Expected.Clear();
+                Pulses.Clear();
+            }
+
             var state = board.Board.State;
             Expected.Observe(state);
             Pulses.Observe(state);
@@ -593,8 +733,9 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
             slot = _current;
             Volatile.Write(ref _current, null);
 
-            // A run waiting for a model ends.
+            // A run waiting for a model, or for its hold to end, ends.
             _replaced.TrySetResult();
+            _released.TrySetResult();
             if (slot is null)
             {
                 dispose = false;
@@ -642,13 +783,18 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     private ActiveBoard Chosen()
     {
+        if (IsHeld)
+        {
+            throw new BoardNotConnectedException(HeldText);
+        }
+
         return Active ?? throw new BoardNotConnectedException(NotChosen);
     }
 
 
-    private async Task RunOneAsync(Slot slot, CancellationToken cancellationToken)
+    private async Task RunOneAsync(Slot slot, CancellationToken hold, CancellationToken cancellationToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, slot.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, slot.Token, hold);
         var token = linked.Token;
         var started = new List<IHostedService>();
         try
@@ -669,7 +815,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Stopping, or the model was replaced.
+            // Stopping, the model was replaced, or the board is held.
         }
         finally
         {
@@ -696,7 +842,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     {
         lock (_stateLock)
         {
-            if (ReferenceEquals(sender, Active?.Board))
+            if (ReferenceEquals(sender, Active?.Board) && !IsHeld)
             {
                 Expected.Observe(state);
                 Pulses.Observe(state);
@@ -710,7 +856,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     {
         lock (_stateLock)
         {
-            if (ReferenceEquals(sender, Active?.Board))
+            if (ReferenceEquals(sender, Active?.Board) && !IsHeld)
             {
                 Raise(AnalogChanged, state);
             }
@@ -722,7 +868,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     {
         lock (_stateLock)
         {
-            if (ReferenceEquals(sender, Active?.Board))
+            if (ReferenceEquals(sender, Active?.Board) && !IsHeld)
             {
                 Raise(OwnRulesChanged, state);
             }
@@ -734,7 +880,7 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
     {
         lock (_stateLock)
         {
-            if (ReferenceEquals(sender, Active?.Board))
+            if (ReferenceEquals(sender, Active?.Board) && !IsHeld)
             {
                 Raise(PowerOnChanged, state);
             }
@@ -776,6 +922,12 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Relay board {BoardId}'s saved address and login changed during each of {Reads} reads; it keeps the ones saved last")]
     private partial void LogSavedReadsGaveUp(int boardId, int reads);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Relay board {BoardId} is held while it is being replaced: no connection, nothing sent")]
+    private partial void LogHeld(int boardId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Relay board {BoardId} is no longer held: its connection runs again")]
+    private partial void LogReleased(int boardId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Relay board {BoardId} is now the {Chosen} (before: {Before})")]
     private partial void LogReplaced(int boardId, string chosen, string before);
@@ -821,4 +973,22 @@ public sealed partial class LiveBoard : IRelayBoard, IBoardConnection, IBoardTra
             return Board.DisposeAsync();
         }
     }
+}
+
+/// <summary>A board opened again (<see cref="LiveBoard.Reopened"/>).</summary>
+public sealed class BoardReopenedEventArgs : EventArgs
+{
+    private BoardReopenedEventArgs(bool retryRefused)
+    {
+        RetryRefused = retryRefused;
+    }
+
+    /// <summary>What it refused meanwhile may go now.</summary>
+    public static BoardReopenedEventArgs Again { get; } = new(retryRefused: true);
+
+    /// <summary>Another board took its place: nothing refused goes.</summary>
+    public static BoardReopenedEventArgs Forget { get; } = new(retryRefused: false);
+
+    /// <summary>Whether what it refused while closed may go now.</summary>
+    public bool RetryRefused { get; }
 }

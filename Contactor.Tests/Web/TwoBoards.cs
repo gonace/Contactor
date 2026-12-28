@@ -32,16 +32,15 @@ internal sealed class TwoBoards : IAsyncDisposable
 
     public IDbContextFactory<ContactorDbContext> Factory => App.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>();
 
-    public static async Task<TwoBoards> StartAsync(FakeRelayBoard? barn = null, FakeRelayBoard? first = null)
+    /// <param name="settings">More of the app's settings, e.g. where backups go.</param>
+    public static async Task<TwoBoards> StartAsync(FakeRelayBoard? barn = null, FakeRelayBoard? first = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         first ??= new FakeRelayBoard();
         barn ??= new FakeRelayBoard(relayCount: 4, inputCount: 2);
         first.Time ??= TimeProvider.System;
         barn.Time ??= TimeProvider.System;
-        var app = new TestWebApp(
-            "Development",
-            new Dictionary<string, string?> { [TestWebApp.SignedInAs] = John },
-            TestWebApp.WithBoard(first));
+        var all = new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>()) { [TestWebApp.SignedInAs] = John };
+        var app = new TestWebApp("Development", all, TestWebApp.WithBoard(first));
         var factory = app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>();
         int barnId;
         await using (var db = await factory.CreateDbContextAsync(TestContext.Current.CancellationToken))

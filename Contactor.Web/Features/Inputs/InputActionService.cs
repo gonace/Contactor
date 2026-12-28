@@ -334,13 +334,14 @@ public sealed partial class InputActionService : BackgroundService, IBoardWatche
             }
         }
 
-        // The board opened again: what it refused meanwhile goes now, after what is already queued.
-        private void OnReopened(object? sender, EventArgs e)
+        // The board opened again: what it refused meanwhile goes now, after what is already queued. Not after a replace:
+        // it was refused on the board that was replaced, so nothing of it goes to the new one.
+        private void OnReopened(object? sender, BoardReopenedEventArgs e)
         {
             List<InputChanged> again;
             lock (_refusedLock)
             {
-                again = [.. _refused.Values];
+                again = e.RetryRefused ? [.. _refused.Values] : [];
                 _refused.Clear();
             }
 

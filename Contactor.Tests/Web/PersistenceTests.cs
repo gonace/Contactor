@@ -429,6 +429,30 @@ public sealed class PersistenceTests
         Assert.Equal([(1, OwnRuleKinds.Shutter), (3, OwnRuleKinds.AutoOff), (4, OwnRuleKinds.InputToggle)], rows.Select(r => (r.Channel, r.Kind)));
     }
 
+    // The events' saved names (Issue #32): an event from before has none, and the names are kept as saved.
+    [Fact]
+    public async Task Should_AddTheEventsSavedNames_ToEventsFromBefore()
+    {
+        await using var database = TestDatabase.Create();
+        await database.Services.InitializeDatabaseAsync(relayCount: 8, Cancel);
+        await using (var db = await database.Factory.CreateDbContextAsync(Cancel))
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261227124722_AddOwnRuleKindShutter", cancellationToken: Cancel);
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO \"EventLog\" (\"TimestampUtc\", \"BoardId\", \"RelayId\", \"Actor\", \"Action\") VALUES ({0}, 1, 6, 'john@example.com', 'on')",
+                [Earlier],
+                Cancel);
+            await db.Database.MigrateAsync(Cancel);
+            db.EventLog.Add(new EventLogEntry { TimestampUtc = Earlier, BoardId = 1, RelayId = 7, InputId = 2, Actor = "input:2", Action = EventActions.On, RelayName = new string('r', Relay.NameMaxLength), InputName = "Door" });
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        await using var check = await database.Factory.CreateDbContextAsync(Cancel);
+        var rows = await check.EventLog.AsNoTracking().Where(e => e.RelayId == 6 || e.RelayId == 7).OrderBy(e => e.RelayId).ToListAsync(Cancel);
+        (int?, string?, string?)[] expected = [(6, null, null), (7, new string('r', Relay.NameMaxLength), "Door")];
+        Assert.Equal(expected, rows.Select(e => (e.RelayId, e.RelayName, e.InputName)));
+    }
+
     [Fact]
     public void Should_SaveEveryKindOfOwnRule_AndReadItBack()
     {

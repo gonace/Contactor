@@ -456,13 +456,13 @@ public sealed class EventText
     }
 
     /// <summary>
-    /// An event whose line names its board (<see cref="IsAboutBoard"/>, or a person's turning off or keeping the board's
-    /// own rules), so the Events screen doesn't name it again before the target.
+    /// An event whose line names its board (<see cref="IsAboutBoard"/>, a person's turning off or keeping the board's own
+    /// rules, or replacing the board), so the Events screen doesn't name it again before the target.
     /// </summary>
     public static bool NamesBoard(EventLogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return IsAboutBoard(entry) || entry.Action is EventActions.BoardOwnRulesTurnedOff or EventActions.BoardOwnRuleKept;
+        return IsAboutBoard(entry) || entry.Action is EventActions.BoardOwnRulesTurnedOff or EventActions.BoardOwnRuleKept or EventActions.BoardReplaced;
     }
 
     private string WhoFor(EventLogEntry entry)
@@ -513,6 +513,11 @@ public sealed class EventText
                 ? (Line("Events.Board.RenamedFrom", oldName, Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null)
                 : (Line("Events.Board.Renamed", Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),
             EventActions.BoardRemoved => (BoardRemoved(entry.Details), null),
+            EventActions.BoardReplaced => (Line(
+                "Events.Board.Replaced",
+                Text(entry.Details, "name") ?? boardName ?? _texts["Events.Unknown"],
+                Text(entry.Details, "from") ?? _texts["Events.Unknown"],
+                Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),
             EventActions.LocationChanged => Text(entry.Details, "from") is { } fromPlace
                 ? (Line("Events.Location.ChangedFrom", fromPlace, Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null)
                 : (Line("Events.Location.Set", Text(entry.Details, "to") ?? _texts["Events.Unknown"]), null),

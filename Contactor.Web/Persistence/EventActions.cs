@@ -63,6 +63,13 @@ public static class EventActions
     /// <c>{"name":"Garage","model":"Velleman VM204"}</c>, as they were at the removal; no model for a board without one.
     /// </summary>
     public const string BoardRemoved = "board-removed";
+
+    /// <summary>
+    /// A board replaced by another (Issue #32): its row, id and events stay, with the new model, address and login. Logged
+    /// with the board. Details: <c>{"name":"Workshop","from":"Velleman VM201","to":"Velleman VM204"}</c>, the board's name
+    /// as it was before and the models' names; never an address or a login.
+    /// </summary>
+    public const string BoardReplaced = "board-replaced";
     public const string GroupOn = "group-on";
     public const string GroupOff = "group-off";
     public const string GroupStartFailed = "group-start-failed";

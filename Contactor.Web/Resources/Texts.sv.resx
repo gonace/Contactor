@@ -501,6 +501,42 @@
   <data name="Boards.Remove.Unavailable_Other" xml:space="preserve">
     <value>Relä {0} styrs av kortet självt och lämnas som de är.</value>
   </data>
+  <data name="Boards.Replace.BackupFailed" xml:space="preserve">
+    <value>Säkerhetskopian kunde inte göras, så {0} byttes inte. Inget ändrades.</value>
+  </data>
+  <data name="Boards.Replace.Changed" xml:space="preserve">
+    <value>Något har ändrats på {0} sedan du började. Gå igenom granskningen igen.</value>
+  </data>
+  <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
+    <value>Något ändrades medan {0} stoppades. Dess reläer är avstängda. Gå igenom granskningen igen.</value>
+  </data>
+  <data name="Boards.Replace.Failed" xml:space="preserve">
+    <value>{0} kunde inte bytas. Inget ändrades.</value>
+  </data>
+  <data name="Boards.Replace.FailedRelaysOff" xml:space="preserve">
+    <value>{0} kunde inte bytas. Dess reläer är avstängda, inget annat ändrades.</value>
+  </data>
+  <data name="Boards.Replace.Lost" xml:space="preserve">
+    <value>{0} har tappat kontakten, så dess reläer kunde inte stängas av. Inget byttes.</value>
+  </data>
+  <data name="Boards.Replace.NewBoardOffline" xml:space="preserve">
+    <value>Det nya kortet för {0} svarar inte, så inget byttes. Gå tillbaka till dess adress och se att det står Kortet är anslutet.</value>
+  </data>
+  <data name="Boards.Replace.NoNewBoard" xml:space="preserve">
+    <value>Det nya kortet finns inte längre. Börja om från första steget.</value>
+  </data>
+  <data name="Boards.Replace.NotOff" xml:space="preserve">
+    <value>Några av reläerna på {0} stängdes inte av. Inget byttes. Försök igen.</value>
+  </data>
+  <data name="Boards.Replace.NotStarted" xml:space="preserve">
+    <value>{0} byttes, men det nya kortet kunde inte startas. Starta om Contactor för att använda det.</value>
+  </data>
+  <data name="Boards.Replace.PowerOn" xml:space="preserve">
+    <value>{0} byttes, men Contactor kunde inte se till att det nya kortet håller gruppernas reläer av efter ett strömavbrott. Öppna varje grupp för att se vad du ska göra.</value>
+  </data>
+  <data name="Boards.Replace.RunsOn" xml:space="preserve">
+    <value>{0} efterkör till {1}. Byt {2} när den är klar.</value>
+  </data>
   <data name="Boards.Save.EnterName" xml:space="preserve">
     <value>Skriv ett namn.</value>
   </data>
@@ -901,6 +937,9 @@
   </data>
   <data name="Events.Board.RenamedFrom" xml:space="preserve">
     <value>{0} bytte namn på reläkortet från {1} till {2}</value>
+  </data>
+  <data name="Events.Board.Replaced" xml:space="preserve">
+    <value>{0} bytte reläkortet {1} ({2} → {3})</value>
   </data>
   <data name="Events.Board.Restored" xml:space="preserve">
     <value>{0} fick kontakt igen</value>

@@ -237,8 +237,16 @@ namespace Contactor.Web.Persistence.Migrations
                     b.Property<int?>("InputId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("InputName")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("RelayId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("RelayName")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("TimestampUtc")
                         .HasColumnType("TEXT");
