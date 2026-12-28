@@ -37,6 +37,12 @@
             <BoardForm BoardId="Id" NameSaved="OnNameSaved" />
             <OwnRulesCard BoardId="Id" />
 
+            <section class="card replace-card">
+                <h2>@Texts["Boards.Replace.Title"]</h2>
+                <p class="hint">@Texts["Boards.Replace.Hint"]</p>
+                <a class="replace" href="@($"board/{Id}/replace")">@Texts["Boards.Replace.Button", _name]</a>
+            </section>
+
             <section class="card remove-card">
                 <h2>@Texts["Boards.Remove.Title"]</h2>
                 <p class="hint">@Texts["Boards.Remove.Hint"]</p>

@@ -6,13 +6,13 @@
 
 @* "Which relay board?": "Brand", then "Model". Each field opens a list from the bottom of the screen on a phone, and a
    dropdown under the field on a tablet or desktop. Shared by the setup guide (the first board) and "Add a board"
-   (BoardNew). While a list is open, everything but the list and its field takes no focus or clicks: the page around it
-   is told through OpenChanged. *@
+   (BoardNew), and "Replace board" (BoardReplace) with a heading of its own. While a list is open, everything but the
+   list and its field takes no focus or clicks: the page around it is told through OpenChanged. *@
 @if (!OnlyAbove)
 {
     <div class="intro" inert="@(_sheet != Sheet.None)">
-        <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Model.Title"]</h1>
-        <p>@Texts["Boards.Model.Intro"]</p>
+        <h1 tabindex="-1" @ref="_heading">@(Title ?? Texts["Boards.Model.Title"])</h1>
+        <p>@(Intro ?? Texts["Boards.Model.Intro"])</p>
     </div>
 }
 @* Always at the same place in the markup, so what it holds stays the same component when the rest comes and goes. *@
@@ -79,6 +79,14 @@
 
     [Parameter]
     public EventCallback<string> TypeChanged { get; set; }
+
+    /// <summary>The step's heading; null for "Which relay board?".</summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    /// <summary>The text under the heading; null for the setup guide's.</summary>
+    [Parameter]
+    public string? Intro { get; set; }
 
     /// <summary>While the page is busy, the lists don't open and nothing is chosen.</summary>
     [Parameter]

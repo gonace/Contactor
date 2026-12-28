@@ -16,9 +16,9 @@
 @inject IJSRuntime Js
 
 @* "Where is the board?": its address, port and login, saved through BoardAddressHandler; "Next" waits up to 10 s for
-   the board (BoardContact). Shared by the setup guide (the first board) and "Add a board" (BoardNew); the page has the
-   buttons and calls GoOnAsync or GoOnWithoutConnectionAsync. What is typed lives in Fields, which the page keeps, so it
-   is still there after "Back". *@
+   the board (BoardContact). Shared by the setup guide (the first board), "Add a board" (BoardNew) and "Replace board"
+   (BoardReplace); the page has the buttons and calls GoOnAsync or GoOnWithoutConnectionAsync. What is typed lives in
+   Fields, which the page keeps, so it is still there after "Back". *@
 <div class="intro">
     <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Where.Title"]</h1>
     <p>@Texts["Boards.Where.Intro", Model.Name]</p>
@@ -67,6 +67,8 @@
         <p class="hint">@LoginText.Hint(Model)</p>
     }
 }
+
+@Note
 
 @if (_checking)
 {
@@ -145,6 +147,17 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
     /// <summary>"Choose model", when another model is at the address: the page goes back to its model step.</summary>
     [Parameter]
     public EventCallback ChooseModel { get; set; }
+
+    /// <summary>A note between the login and the board's status, e.g. that the address is the old board's own.</summary>
+    [Parameter]
+    public RenderFragment? Note { get; set; }
+
+    /// <summary>
+    /// Called with the address typed before it is saved for the board, e.g. so "Replace board" can hold the old board when
+    /// the new one is at its address; null when the address isn't one.
+    /// </summary>
+    [Parameter]
+    public Func<BoardEndpoint, Task>? Saving { get; set; }
 
     private ElementReference _heading;
     private ElementReference _username;
@@ -394,6 +407,11 @@ else if (Board.State.IsConnected && Board.Endpoint.HasHost)
         {
             await ErrorChanged.InvokeAsync(Address.EndpointError(BoardEndpointError.BadPort, null));
             return false;
+        }
+
+        if (Saving is not null && BoardEndpoint.TryCreate(Values.Host, port, out _) is { } typed)
+        {
+            await Saving(typed);
         }
 
         var (endpoint, login) = (Board.Endpoint, Board.Login);

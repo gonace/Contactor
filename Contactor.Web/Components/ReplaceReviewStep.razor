@@ -1,0 +1,227 @@
+@using Contactor.Web.Features.Boards
+@using Contactor.Web.Features.Languages
+@using Contactor.Web.Persistence
+@inject BoardsText BoardsText
+@inject IJSRuntime Js
+
+@* "Review and replace", the last step of "Replace board" (BoardReplace): the plan BoardReplacement.PlanAsync made, in
+   words: what is kept and where, what is deleted, and what comes on as soon as the new board answers. An old board
+   paused for the new board at its address says so, and how to turn it off at the board (no button lets it go: it would
+   connect to the new device); one that really doesn't answer says in red that its relays can't be turned off first.
+   The page has the button that replaces. *@
+<div class="intro">
+    <h1 tabindex="-1" @ref="_heading">@Texts["Boards.Replace.Review.Title"]</h1>
+    <p>@Texts["Boards.Replace.Review.Intro", BoardName]</p>
+</div>
+@if (IsPaused)
+{
+    <p class="paused" role="status">@Texts["Boards.Replace.Review.Paused", BoardName]</p>
+}
+else if (!HasContact)
+{
+    <p class="warn-box" role="alert">@Texts["Boards.Replace.Review.NoContact", BoardName]</p>
+}
+
+<span class="label">@Texts["Boards.Replace.Review.Kept"]</span>
+<dl class="plan">
+    @if (Plan.Relays.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.Relays"], Plan.Relays.OrderBy(r => r.Channel).Select(r => Texts["Boards.Replace.Review.ToRelay", RelayName(r.RelayId), r.Channel].Value))
+    }
+    @if (Plan.Inputs.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.Inputs"], Plan.Inputs.OrderBy(i => i.Channel).Select(i => Texts["Boards.Replace.Review.ToInput", InputName(i.InputId), i.Channel].Value))
+    }
+    @if (Plan.AnalogInputs.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.AnalogInputs"], Plan.AnalogInputs.OrderBy(a => a.Channel).Select(a => Texts["Boards.Replace.Review.ToAnalog", AnalogName(a.AnalogInputId), a.Channel].Value))
+    }
+    @if (Plan.Groups.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.Groups"], [BoardsText.And([.. Plan.Groups.Select(g => GroupName(g.GroupId))])])
+    }
+    @if (Plan.KeptScheduleIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.Schedules"], [SchedulesText(Plan.KeptScheduleIds)])
+    }
+    @if (Plan.KeptInputActionIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.InputActions"], Plan.KeptInputActionIds.Select(ActionText))
+    }
+    @Row(Texts["Boards.Replace.Review.Always"], [Texts["Boards.Replace.Review.AlwaysText"]])
+</dl>
+
+<span class="label">@Texts["Boards.Replace.Review.Deleted"]</span>
+<dl class="plan">
+    @if (DeletedNothing)
+    {
+        @Row(Texts["Boards.Replace.Review.Nothing"], [])
+    }
+    @if (Plan.LeftOutRelayIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.Relays"], [BoardsText.And([.. Plan.LeftOutRelayIds.Select(RelayName)])])
+    }
+    @if (Plan.LeftOutInputIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.Inputs"], [BoardsText.And([.. Plan.LeftOutInputIds.Select(InputName)])])
+    }
+    @if (Plan.LeftOutAnalogInputIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Where.AnalogInputs"], [BoardsText.And([.. Plan.LeftOutAnalogInputIds.Select(AnalogName)])])
+    }
+    @if (Plan.DeletedGroupIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.Groups"], Plan.DeletedGroupIds.Select(DeletedGroupText))
+    }
+    @if (OtherDeletedSchedules.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.Schedules"], [SchedulesText(OtherDeletedSchedules)])
+    }
+    @if (Plan.DeletedInputActionIds.Count > 0)
+    {
+        @Row(Texts["Boards.Replace.Review.InputActions"], Plan.DeletedInputActionIds.Select(ActionText))
+    }
+</dl>
+
+@if (Plan.TurnsOnAtOnce.Count > 0)
+{
+    <span class="label">@Texts["Boards.Replace.Review.TurnsOn"]</span>
+    <dl class="plan">
+        @foreach (var start in Plan.TurnsOnAtOnce)
+        {
+            var name = start.RelayId is { } relayId ? RelayName(relayId) : GroupName(start.GroupId ?? 0);
+            @Row(name.ToUpper(System.Globalization.CultureInfo.CurrentCulture), [RunningText(start)])
+        }
+    </dl>
+}
+
+@if (HasContact && !IsPaused)
+{
+    <p class="always">@Texts["Boards.Replace.Review.OffFirst", BoardName]</p>
+}
+<p class="always">@Texts["Boards.Replace.Review.OldSettings"]</p>
+<p class="always">@Texts["Boards.Replace.Review.Backup"]</p>
+
+@code {
+    /// <summary>The old board's name.</summary>
+    [Parameter]
+    [EditorRequired]
+    public string BoardName { get; set; } = "";
+
+    /// <summary>The old board as saved, for its rows' names.</summary>
+    [Parameter]
+    [EditorRequired]
+    public ReplaceOldBoard Old { get; set; } = null!;
+
+    /// <summary>The names of what the old board's input actions touch.</summary>
+    [Parameter]
+    public ReplaceNames Names { get; set; } = ReplaceNames.Empty;
+
+    /// <summary>The plan the review shows.</summary>
+    [Parameter]
+    [EditorRequired]
+    public BoardReplacePlan Plan { get; set; } = null!;
+
+    /// <summary>Whether the old board answers now, so its relays are turned off first.</summary>
+    [Parameter]
+    public bool HasContact { get; set; }
+
+    /// <summary>
+    /// Whether the old board is paused because the new board is at its address (<see cref="BoardReplacements.IsHeld"/>):
+    /// it isn't lost, so the review says how to turn it off in place of the red warning.
+    /// </summary>
+    [Parameter]
+    public bool IsPaused { get; set; }
+
+    private ElementReference _heading;
+
+    private bool DeletedNothing => Plan.LeftOutRelayIds.Count == 0 && Plan.LeftOutInputIds.Count == 0 && Plan.LeftOutAnalogInputIds.Count == 0
+        && Plan.DeletedGroupIds.Count == 0 && Plan.DeletedScheduleIds.Count == 0 && Plan.DeletedInputActionIds.Count == 0;
+
+    // The schedules that go, but not with a group that goes: those are named with their group.
+    private List<int> OtherDeletedSchedules => [.. Plan.DeletedScheduleIds.Where(id => Old.Schedules.FirstOrDefault(s => s.Id == id) is not { GroupId: { } groupId } || !Plan.DeletedGroupIds.Contains(groupId))];
+
+    /// <summary>Puts the focus on the step's heading, so a screen reader reads where it is (<see cref="PageFocus"/>).</summary>
+    public ValueTask FocusAsync()
+    {
+        return Js.FocusHeadingAsync(_heading);
+    }
+
+    private static RenderFragment Row(string label, IEnumerable<string> lines) => __builder =>
+    {
+        <div>
+            <dt class="label">@label</dt>
+            @{
+                var all = lines.ToList();
+            }
+            @if (all.Count > 0)
+            {
+                <dd>
+                    @for (var i = 0; i < all.Count; i++)
+                    {
+                        @if (i > 0)
+                        {
+                            <br />
+                        }
+                        @all[i]
+                    }
+                </dd>
+            }
+        </div>
+    };
+
+    private string RelayName(int id) => Names.Relays.GetValueOrDefault(id) ?? Old.Relays.FirstOrDefault(r => r.Id == id)?.Name ?? "";
+
+    private string InputName(int id) => Names.Inputs.GetValueOrDefault(id) ?? Old.Inputs.FirstOrDefault(i => i.Id == id)?.Name ?? "";
+
+    private string AnalogName(int id) => Old.AnalogInputs.FirstOrDefault(a => a.Id == id)?.Name ?? "";
+
+    private string GroupName(int id) => Names.Groups.GetValueOrDefault(id) ?? Old.Groups.FirstOrDefault(g => g.Id == id)?.Name ?? "";
+
+    // "2 schedules: Compressor's and Light – Workshop's".
+    private string SchedulesText(IReadOnlyCollection<int> ids)
+    {
+        var owners = Old.Schedules
+            .Where(s => ids.Contains(s.Id))
+            .OrderBy(s => s.Id)
+            .Select(s => s.RelayId is { } relayId ? RelayName(relayId) : GroupName(s.GroupId ?? 0))
+            .Distinct()
+            .Select(name => Texts["Boards.Replace.Review.ScheduleOf", name].Value)
+            .ToList();
+        return Texts["Boards.Replace.Review.ScheduleList", Texts.Plural("Boards.Remove.Schedules", ids.Count), BoardsText.And(owners)];
+    }
+
+    // "Fan heater, with its schedule".
+    private string DeletedGroupText(int groupId)
+    {
+        var schedules = Old.Schedules.Count(s => s.GroupId == groupId && Plan.DeletedScheduleIds.Contains(s.Id));
+        return schedules == 0
+            ? GroupName(groupId)
+            : Texts["Boards.Replace.Review.GroupWith" + Plurals.Form(schedules), GroupName(groupId), schedules];
+    }
+
+    // "Door – Paint shop turning on Light – Paint shop".
+    private string ActionText(int actionId)
+    {
+        if (Old.InputActions.FirstOrDefault(a => a.Id == actionId) is not { } action)
+        {
+            return "";
+        }
+
+        var key = (action.WhenClosed, action.WhenOpened) switch
+        {
+            (not false, not false) => "Boards.Replace.Review.ActionOn",
+            (not true, not true) => "Boards.Replace.Review.ActionOff",
+            _ => "Boards.Replace.Review.ActionSwitch",
+        };
+        return Texts[key, InputName(action.InputId), Names.TargetOf(action)];
+    }
+
+    // "Its schedule is running now (05:00 – 08:00)."
+    private string RunningText(ReplaceStart start)
+    {
+        return Old.Schedules.FirstOrDefault(s => s.Id == start.ScheduleId) is { } schedule
+            ? Texts["Boards.Replace.Review.Running", ScheduleText.Times(ScheduleSide.OnOf(schedule), ScheduleSide.OffOf(schedule))]
+            : Texts["Boards.Replace.Review.RunningNow"];
+    }
+}

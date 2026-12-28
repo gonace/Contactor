@@ -76,6 +76,23 @@ h2 {
     color: var(--danger-ink);
 }
 
+/* "Replace …": a neutral button, to the replace guide. */
+.replace {
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: 48px;
+    padding: 0 20px;
+    border-radius: 12px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    font-weight: 700;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
 .remove {
     align-self: flex-start;
     max-width: 100%;

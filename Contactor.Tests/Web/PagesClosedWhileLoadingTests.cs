@@ -42,6 +42,18 @@ public sealed class PagesClosedWhileLoadingTests
         Assert.Equal(0, PageRenderer.Handlers<BoardNew>(registry, nameof(BoardRegistry.BoardsChanged)));
     }
 
+    [Fact]
+    public async Task Should_LeaveNoHandlers_WhenReplaceABoardClosesWhileItLoads()
+    {
+        await using var app = new TestWebApp();
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+
+        await CloseWhileSigningInAsync<BoardReplace>(app.Services, new Dictionary<string, object?> { [nameof(BoardReplace.Id)] = registry.All[0].BoardId });
+
+        Assert.Equal(0, PageRenderer.Handlers<BoardReplace>(registry, nameof(BoardRegistry.BoardsChanged)));
+        Assert.Equal(0, PageRenderer.Handlers<BoardReplace>(registry, nameof(BoardRegistry.StateChanged)));
+    }
+
     // Events doesn't wait for the sign-in: its load waits for the database instead.
     [Fact]
     public async Task Should_LeaveNoHandlers_WhenEventsClosesWhileItLoads()
