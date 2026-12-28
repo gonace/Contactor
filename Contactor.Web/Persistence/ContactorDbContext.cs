@@ -217,6 +217,8 @@ public sealed class ContactorDbContext : DbContext
         entry.ToTable("EventLog");
         entry.Property(e => e.Actor).HasMaxLength(User.EmailMaxLength);
         entry.Property(e => e.Action).HasMaxLength(EventLogEntry.ActionMaxLength);
+        entry.Property(e => e.RelayName).HasMaxLength(Relay.NameMaxLength);
+        entry.Property(e => e.InputName).HasMaxLength(Input.NameMaxLength);
 
         // A board's events go with the board.
         entry.HasOne<Board>().WithMany().HasForeignKey(e => e.BoardId).OnDelete(DeleteBehavior.Cascade);

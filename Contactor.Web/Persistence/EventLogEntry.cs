@@ -26,6 +26,19 @@ public sealed class EventLogEntry
     /// <summary>The input it concerns, for an input's changes. Not a foreign key, like <see cref="RelayId"/>.</summary>
     public int? InputId { get; set; }
 
+    /// <summary>
+    /// The relay's name, saved when its row went at a board replace (Issue #32), so its events keep the name it had; the
+    /// Events screen shows it when the relay no longer exists. Null otherwise.
+    /// </summary>
+    public string? RelayName { get; set; }
+
+    /// <summary>
+    /// The input's name, saved when its row went at a board replace (Issue #32), for its own changes
+    /// (<see cref="InputId"/>) and for what it switched (an actor <c>input:n</c>); the Events screen shows it when the
+    /// input no longer exists. Null otherwise.
+    /// </summary>
+    public string? InputName { get; set; }
+
     /// <summary>A user's e-mail, or one of <see cref="EventActors"/>.</summary>
     public string Actor { get; set; } = "";
 
