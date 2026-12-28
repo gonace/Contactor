@@ -524,7 +524,8 @@ public sealed partial class BoardScheduler : IBoardPart, IAsyncDisposable
         });
     }
 
-    private static DateTime FloorToMinute(DateTime utc)
+    /// <summary>The minute <paramref name="utc"/> falls in, as the scheduler handles it; the board replace's plan uses it too.</summary>
+    internal static DateTime FloorToMinute(DateTime utc)
     {
         return new DateTime(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMinute), DateTimeKind.Utc);
     }
