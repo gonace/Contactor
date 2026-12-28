@@ -34,10 +34,12 @@ public sealed record BoardReplaceResult(BoardReplaceStatus Status, string? Messa
 /// <summary>
 /// "Replace the board" (Issue #32): the board on a row becomes the new board made for it (<see cref="BoardReplacements"/>),
 /// keeping its row, id, name, place, events and what the person chose to keep (<see cref="BoardReplacePlan"/>). One board
-/// change at a time, with removals (<see cref="BoardRemoval.OneAtATimeAsync"/>), in this order:
+/// change at a time, with removals (<see cref="BoardRemoval.OneAtATimeAsync"/>), and never while the guide starts, cancels
+/// or holds (<see cref="BoardReplacements.OneAtATimeAsync"/>), in this order:
 /// <list type="number">
-/// <item>The plan is made again from the database and must be the one the review showed (its fingerprint), and allowed;
-/// otherwise nothing happens ("something changed").</item>
+/// <item>The new board must be the one the review showed (its id and model), at an address and answering ("Board
+/// online"); the plan is made again from the database and must be the one the review showed (its fingerprint), and
+/// allowed. Otherwise nothing happens.</item>
 /// <item>A backup, as "Make a copy now" (<see cref="BackupService.RunAsync"/>). If it fails, nothing changes.</item>
 /// <item>The old board is stopped as a removal stops it (<see cref="BoardShutdown"/>): closed to every new ON, its relays
 /// off and its groups stopped in their order with their run-on. A run-on past the wait, a relay that won't go off, or a
@@ -169,13 +171,16 @@ public sealed partial class BoardReplacement
     }
 
     /// <summary>
-    /// "Replace the board": replaces the board on this row with the new board made for it, keeping what
-    /// <paramref name="choices"/> keeps where <paramref name="mapping"/> puts it, as the review showed it
-    /// (<paramref name="fingerprint"/>, <see cref="BoardReplacePlan.Fingerprint"/>), as <paramref name="userEmail"/>
-    /// pressed it. See the class for the order and what happens on each failure.
+    /// "Replace the board": replaces the board on this row with the new board made for it, the one the review showed
+    /// (<paramref name="newBoardId"/>, a <paramref name="newModelId"/>), keeping what <paramref name="choices"/> keeps
+    /// where <paramref name="mapping"/> puts it, as the review showed it (<paramref name="fingerprint"/>,
+    /// <see cref="BoardReplacePlan.Fingerprint"/>), as <paramref name="userEmail"/> pressed it. See the class for the order
+    /// and what happens on each failure.
     /// </summary>
     public async Task<BoardReplaceResult> ReplaceAsync(
         int boardId,
+        int newBoardId,
+        string newModelId,
         ReplaceChoices choices,
         ReplaceMapping mapping,
         string fingerprint,
@@ -184,10 +189,17 @@ public sealed partial class BoardReplacement
     {
         ArgumentNullException.ThrowIfNull(choices);
         ArgumentNullException.ThrowIfNull(mapping);
+        ArgumentNullException.ThrowIfNull(newModelId);
         ArgumentNullException.ThrowIfNull(fingerprint);
         ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
-        var (result, keptGroups, name) = await _removal.OneAtATimeAsync(
-            () => ReplaceUnderGateAsync(boardId, choices, mapping, fingerprint, userEmail, cancellationToken),
+
+        // The guide's gate first, then the removals': the order a start and a cancel take them in, so none waits for the
+        // other. A hold for the old address can't land between the replace's steps then.
+        var reviewed = new ReviewedBoard(newBoardId, newModelId);
+        var (result, keptGroups, name) = await _replacements.OneAtATimeAsync(
+            () => _removal.OneAtATimeAsync(
+                () => ReplaceUnderGateAsync(boardId, reviewed, choices, mapping, fingerprint, userEmail, cancellationToken),
+                cancellationToken),
             cancellationToken);
         if (result.Status != BoardReplaceStatus.Replaced || result.Message is not null)
         {
@@ -200,6 +212,7 @@ public sealed partial class BoardReplacement
 
     private async Task<(BoardReplaceResult Result, IReadOnlyList<int> KeptGroups, string Name)> ReplaceUnderGateAsync(
         int boardId,
+        ReviewedBoard reviewed,
         ReplaceChoices choices,
         ReplaceMapping mapping,
         string fingerprint,
@@ -220,6 +233,21 @@ public sealed partial class BoardReplacement
             if (candidate is null || _registry.Find(candidate.Board.BoardId) is null)
             {
                 return (NotReplaced(_texts["Boards.Replace.NoNewBoard"]), [], row.Name);
+            }
+
+            // Another new board than the review showed (the guide was started again meanwhile): its plan may match by
+            // its counts alone, so the review isn't this one's.
+            if (candidate.Board.BoardId != reviewed.BoardId || candidate.Model.Id != reviewed.ModelId)
+            {
+                return (Changed(row.Name), [], row.Name);
+            }
+
+            // The address step goes on only at "Board online" (decision 4 of 2026-11-15): the app has to see the new
+            // board's relays, and it takes the new board's address.
+            var host = await db.Boards.Where(b => b.Id == candidate.Board.BoardId).Select(b => b.Host).SingleOrDefaultAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(host) || !candidate.Board.State.IsConnected)
+            {
+                return (NotReplaced(_texts["Boards.Replace.NewBoardOffline", row.Name]), [], row.Name);
             }
 
             plan = await MakePlanAsync(db, boardId, NewBoardOf(candidate.Board), choices, mapping, cancellationToken);
@@ -269,7 +297,10 @@ public sealed partial class BoardReplacement
             await candidate.Board.HoldAsync();
             if (!await MoveAsync(row, candidate, newBoard, choices, mapping, fingerprint, userEmail, cancellationToken))
             {
-                return (Changed(row.Name), [], row.Name);
+                // The old board's relays were turned off for it already, and stay off: the review says what changed.
+                return turnOffFirst
+                    ? (new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, _texts["Boards.Replace.ChangedWhileStopping", row.Name]), [], row.Name)
+                    : (Changed(row.Name), [], row.Name);
             }
 
             switched = true;
@@ -443,12 +474,12 @@ public sealed partial class BoardReplacement
 
         // Made again under the transaction, which holds the database: nothing changes it between this and the commit.
         var plan = await MakePlanAsync(db, boardId, newBoard, choices, mapping, cancellationToken);
-        if (!plan.IsAllowed || plan.Fingerprint != fingerprint)
+        var newRow = await db.Boards.AsNoTracking().SingleAsync(b => b.Id == candidateId, cancellationToken);
+        if (!plan.IsAllowed || plan.Fingerprint != fingerprint || string.IsNullOrWhiteSpace(newRow.Host))
         {
             return false;
         }
 
-        var newRow = await db.Boards.AsNoTracking().SingleAsync(b => b.Id == candidateId, cancellationToken);
         await KeepNamesInEventsAsync(db, plan, cancellationToken);
         await DeleteWhatGoesAsync(db, plan, cancellationToken);
 
@@ -753,6 +784,9 @@ public sealed partial class BoardReplacement
     {
         return new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, _texts["Boards.Replace.Changed", name]);
     }
+
+    // The new board the review was made with: the guide's board, of the model it chose.
+    private sealed record ReviewedBoard(int BoardId, string ModelId);
 
     private static BoardReplaceResult NotReplaced(string message)
     {

@@ -4,10 +4,12 @@ using Contactor.Tests.Boards;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Events;
 using Contactor.Web.Features.Groups;
+using Contactor.Web.Features.Inputs;
 using Contactor.Web.Features.Relays;
 using Contactor.Web.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Contactor.Tests.Web;
 
@@ -82,7 +84,7 @@ public sealed class BoardReplacementTests
         var plan = await PlanAsync(app, replacement, 1, candidate, ReplaceChoices.All, map => map[relays[1]] = 2, map => map[relays[2]] = 1);
         Assert.True(plan.Plan.IsAllowed);
 
-        var result = await replacement.ReplaceAsync(1, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(1, candidate.BoardId, Vm204Model.Model.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
         Assert.Equal(0, vm201.Outputs);
@@ -137,7 +139,7 @@ public sealed class BoardReplacementTests
         var before = await SnapshotAsync(boards);
         await boards.Barn.TurnOnAsync(ChannelMask.Of(1), Cancel);
 
-        var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started. Check the review again."), result);
         AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
@@ -158,7 +160,7 @@ public sealed class BoardReplacementTests
             await boards.Barn.TurnOnAsync(ChannelMask.Of(1), Cancel);
             var before = await SnapshotAsync(boards);
 
-            var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+            var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
             Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "The backup couldn't be made, so Barn wasn't replaced. Nothing changed."), result);
             AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
@@ -182,7 +184,7 @@ public sealed class BoardReplacementTests
         await Wait.UntilAsync(() => boards.Barn.State.IsOn(3) && boards.Barn.State.IsOn(4));
         var before = await SnapshotAsync(boards);
 
-        var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(BoardReplaceStatus.NotReplaced, result.Status);
         Assert.StartsWith("Heater runs on until ", result.Message, StringComparison.Ordinal);
@@ -206,7 +208,7 @@ public sealed class BoardReplacementTests
         var (_, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
         var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
 
-        var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
         Assert.Empty(lost.Sent);
@@ -232,7 +234,7 @@ public sealed class BoardReplacementTests
 
         var before = await SnapshotAsync(boards);
 
-        var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "Barn couldn't be replaced. Nothing changed."), result);
         AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
@@ -260,7 +262,7 @@ public sealed class BoardReplacementTests
         var (_, replacement, candidate) = await StartAsync(boards, first, switched);
         var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
 
-        var result = await replacement.ReplaceAsync(boards.BarnId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
         Assert.Equal([(3, PowerOnState.Off)], switched.PowerOnWrites);
@@ -325,6 +327,256 @@ public sealed class BoardReplacementTests
         Assert.False(await check.Relays.AnyAsync(r => r.BoardId == first.BoardId || r.BoardId == second.BoardId, Cancel));
     }
 
+    // The guide was started again after the review (another new board of the same kind, so the same plan): the press
+    // still names the reviewed one, and nothing happens.
+    [Fact]
+    public async Task Should_ChangeNothing_WhenTheNewBoardIsNotTheReviewedOne()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, replacement, first) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, first, ReplaceChoices.All);
+        var (firstId, modelId) = (first.BoardId, first.Model!.Id);
+        var (_, _, second) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        Assert.Equal(plan.Plan.Fingerprint, (await PlanAsync(boards.App, replacement, boards.BarnId, second, ReplaceChoices.All)).Plan.Fingerprint);
+        var before = await SnapshotAsync(boards);
+        await boards.Barn.TurnOnAsync(ChannelMask.Of(1), Cancel);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, firstId, modelId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started. Check the review again."), result);
+        AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, second);
+        Assert.True(boards.Barn.State.IsOn(1));
+    }
+
+    // "Board online" is needed to go on: a new board that never answered, or one without an address, replaces nothing
+    // and leaves the old board as it is.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Should_ChangeNothing_WhenTheNewBoardIsNotOnline(bool answers, bool hasAddress)
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, connected: answers, inputCount: 2), waitForContact: answers);
+        if (!hasAddress)
+        {
+            await using var db = await boards.Factory.CreateDbContextAsync(Cancel);
+            await db.Boards.Where(b => b.Id == candidate.BoardId).ExecuteUpdateAsync(b => b.SetProperty(x => x.Host, (string?)null).SetProperty(x => x.Port, (int?)null), Cancel);
+        }
+
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+        await boards.Barn.TurnOnAsync(ChannelMask.Of(1), Cancel);
+        var before = await SnapshotAsync(boards);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "The new board for Barn doesn't answer, so nothing was replaced. Go back to its address and check that it says Board online."), result);
+        AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
+        Assert.True(boards.Barn.State.IsOn(1));
+        Assert.DoesNotContain(boards.Barn.Sent, c => !c.On);
+    }
+
+    // The plan's last check fails after the old board was stopped (here a schedule is added as its relays go off): nothing
+    // is replaced, its relays stay off and it runs again, and the message says they are off.
+    [Fact]
+    public async Task Should_SayTheRelaysAreOff_WhenSomethingChangesWhileTheOldBoardStops()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+        var relayId = await RelayIdAsync(boards, boards.BarnId, 2);
+        await boards.Barn.TurnOnAsync(ChannelMask.Of(1), Cancel);
+        var changed = 0;
+        boards.Barn.AfterOff = async () =>
+        {
+            if (Interlocked.Exchange(ref changed, 1) == 0)
+            {
+                await using var db = await boards.Factory.CreateDbContextAsync(CancellationToken.None);
+                db.Schedules.Add(new Schedule { RelayId = relayId, Days = ScheduleDays.All, OnTime = new(6, 0), OffTime = new(7, 0), CreatedBy = John });
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+        };
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed while Barn was being stopped. Its relays are off. Check the review again."), result);
+        Assert.Equal(1, changed);
+        Assert.False(boards.Barn.State.IsOn(1));
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        Assert.False(barn.IsClosed);
+        Assert.False(barn.IsHeld);
+        Assert.Same(candidate, replacements.CandidateFor(boards.BarnId));
+        Assert.False(candidate.IsHeld);
+        await using var check = await boards.Factory.CreateDbContextAsync(Cancel);
+        Assert.True(await check.Boards.AnyAsync(b => b.Id == candidate.BoardId, Cancel));
+        Assert.Equal(0, await check.EventLog.CountAsync(e => e.Action == EventActions.BoardReplaced, Cancel));
+    }
+
+    // The main case: the new board at the old board's own address, so the old one is held when the replace is pressed. It
+    // is replaced as it is, sending it nothing; the hold ends with the new model, which then takes commands.
+    [Fact]
+    public async Task Should_ReplaceTheHeldOldBoard_AndRunTheNewModel()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var switched = new FakeRelayBoard(relayCount: 4, inputCount: 2);
+        var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2), switched);
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
+        Assert.Empty(boards.Barn.Sent);
+        Assert.False(barn.IsHeld);
+        Assert.False(barn.IsClosed);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+        Assert.Null(replacements.CandidateFor(boards.BarnId));
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 1), John, Cancel);
+        Assert.True(switched.State.IsOn(1));
+        Assert.Empty(boards.Barn.Sent);
+    }
+
+    // A hold and a Cancel pressed while the replace runs (here while it starts the new model, after the commit) wait for
+    // it: the hold finds no new board any more and holds nothing, and Cancel takes out nothing of the replaced board.
+    [Fact]
+    public async Task Should_LetAHoldAndACancel_WaitForTheReplace()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var switched = new FakeRelayBoard(relayCount: 4, inputCount: 2);
+        using var switching = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var (replacements, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2), switched, onSwitch: () =>
+        {
+            switching.Set();
+            goOn.Wait(Cancel);
+        });
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        var replacing = Task.Run(() => replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel), Cancel);
+        await Wait.UntilAsync(() => switching.IsSet);
+        var holding = replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel);
+        var cancelling = replacements.CancelAsync(boards.BarnId, John, Cancel);
+        Assert.False(holding.IsCompleted);
+        Assert.False(cancelling.IsCompleted);
+        goOn.Set();
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), await replacing);
+        Assert.False(await holding);
+        await cancelling;
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 1), John, Cancel);
+        Assert.True(switched.State.IsOn(1));
+        await using var check = await boards.Factory.CreateDbContextAsync(Cancel);
+        Assert.Equal(4, await check.Relays.CountAsync(r => r.BoardId == boards.BarnId, Cancel));
+    }
+
+    // The new model can't be started after the commit: replaced, with the message to restart, and the board stays held
+    // and closed, so nothing is sent to it or queued.
+    [Fact]
+    public async Task Should_SayReplacedButNotStarted_AndSendNothing_WhenTheNewModelFails()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (_, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2), onSwitch: () => throw new InvalidOperationException("broken"));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, "Barn was replaced, but the new board couldn't be started. Restart Contactor to use it."), result);
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        Assert.True(barn.IsHeld);
+        Assert.True(barn.IsClosed);
+        Assert.False(barn.State.IsConnected);
+        var relayId = await RelayIdAsync(boards, boards.BarnId, 1);
+        var sent = boards.Barn.Sent.Count;
+        await Assert.ThrowsAnyAsync<BoardNotConnectedException>(() => boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(relayId, John, Cancel));
+        Assert.Equal(sent, boards.Barn.Sent.Count);
+        await using var check = await boards.Factory.CreateDbContextAsync(Cancel);
+        Assert.Equal(1, await check.EventLog.CountAsync(e => e.Action == EventActions.BoardReplaced, Cancel));
+    }
+
+    // The new board doesn't answer within the wait: replaced, with the warning to check the groups, and no power-on
+    // state is written, now or once it answers. (The old board has no contact, so the wait is the replace's only one.)
+    [Fact]
+    public async Task Should_WarnAboutTheGroups_AndWriteNothing_WhenTheNewBoardDoesNotAnswer()
+    {
+        await using var boards = await TwoBoards.StartAsync(FakeRelayBoard.LostContact(relayCount: 4, inputCount: 2));
+        await AddGroupAsync(boards, runOnSec: 0);
+        var ability = new PowerOnAbility([PowerOnState.Off, PowerOnState.On], perRelay: true);
+        var states = new PowerOnStates([PowerOnState.On, PowerOnState.On, PowerOnState.On, PowerOnState.Off]);
+        var first = new FakeRelayBoard(relayCount: 4, inputCount: 2, powerOn: ability);
+        first.SetPowerOn(states);
+        var switched = new FakeRelayBoard(relayCount: 4, connected: false, inputCount: 2, powerOn: ability);
+        switched.SetPowerOn(states);
+        var (_, _, candidate) = await StartAsync(boards, first, switched);
+        var time = new ManualTimeProvider();
+        var replacement = ActivatorUtilities.CreateInstance<BoardReplacement>(boards.App.Services, time);
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        var replacing = replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+        await Wait.UntilAsync(() => time.Waits(BoardReplacement.AnswerWait));
+        Assert.False(replacing.IsCompleted);
+        time.Advance(BoardReplacement.AnswerWait);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, "Barn was replaced, but Contactor couldn't make sure that the new board keeps the groups' relays off after a power cut. Open each group to see what to do."), await replacing);
+        Assert.Empty(switched.PowerOnWrites);
+
+        // Once it answers, it takes commands, and still nothing was written.
+        switched.SetConnected(true);
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+        await boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(await RelayIdAsync(boards, boards.BarnId, 1), John, Cancel);
+        Assert.True(switched.State.IsOn(1));
+        Assert.Empty(switched.PowerOnWrites);
+        Assert.Empty(first.PowerOnWrites);
+    }
+
+    // An input's ON refused while the old board was closed is the old board's: after the replace it is never sent to the
+    // new board, though its input is still as it was there. A later change of an input acts as usual.
+    [Fact]
+    public async Task Should_NeverSendARefusedInputAction_ToTheNewBoard()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var switched = new FakeRelayBoard(relayCount: 4, inputCount: 2);
+        var (_, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2), switched);
+        int input1;
+        int input2;
+        await using (var db = await boards.Factory.CreateDbContextAsync(Cancel))
+        {
+            var inputs = await db.Inputs.Where(i => i.BoardId == boards.BarnId).ToDictionaryAsync(i => i.Channel, i => i.Id, Cancel);
+            (input1, input2) = (inputs[1], inputs[2]);
+            db.InputActions.Add(new InputAction { InputId = input1, RelayId = await RelayIdAsync(boards, boards.BarnId, 2), WhenOpened = true });
+            db.InputActions.Add(new InputAction { InputId = input2, RelayId = await RelayIdAsync(boards, boards.BarnId, 3), WhenClosed = true });
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+
+        // Input 1 opens while the board is closed for the replace: its ON is refused.
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        await barn.CloseAsync();
+        var service = boards.App.Services.GetServices<IHostedService>().OfType<InputActionService>().Single();
+        await service.RunAsync(new InputChanged(input1, Closed: false), Cancel);
+        Assert.DoesNotContain(boards.Barn.Sent, c => c.On);
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), result);
+        await Wait.UntilAsync(() => barn.State.IsConnected);
+
+        // A change queued after the retry would have been: once it is done, the retry would be too.
+        boards.App.Services.GetRequiredService<InputChangeFeed>().Enqueue(input2, closed: true);
+        await Wait.UntilAsync(() => switched.State.IsOn(3));
+        Assert.False(switched.State.IsOn(2));
+        Assert.DoesNotContain(switched.Sent, c => c.Relays.Contains(2));
+        Assert.DoesNotContain(boards.Barn.Sent, c => c.On);
+    }
+
     [Theory]
     [InlineData("Velleman VM201", true)]
     [InlineData("velleman vm201 2", true)]
@@ -338,10 +590,14 @@ public sealed class BoardReplacementTests
 
     // The new board for Barn: candidate answers the guide; switched is the board the replace builds for its new model
     // (as the catalogue builds a fresh one for the same device), the candidate's twin when not given.
+    // onSwitch runs as the replace builds the board's new model, e.g. to pause or fail it there. Without waitForContact
+    // the new board needn't have answered.
     private static async Task<(BoardReplacements Replacements, BoardReplacement Replacement, LiveBoard Candidate)> StartAsync(
         TwoBoards boards,
         FakeRelayBoard candidate,
-        FakeRelayBoard? switched = null)
+        FakeRelayBoard? switched = null,
+        Action? onSwitch = null,
+        bool waitForContact = true)
     {
         switched ??= new FakeRelayBoard(candidate.Capabilities.RelayCount, inputCount: candidate.Capabilities.InputCount);
         candidate.Time ??= TimeProvider.System;
@@ -349,9 +605,34 @@ public sealed class BoardReplacementTests
         var queue = new Queue<FakeRelayBoard>([candidate, switched]);
         var model = new FakeBoardParts(candidate).FakeModel;
         var replacements = boards.App.Services.GetRequiredService<BoardReplacements>();
-        var live = await replacements.StartAsync(boards.BarnId, model, setup => new FakeBoardParts(queue.Dequeue()).Build(setup.BoardId, model), John, Cancel);
-        await Wait.UntilAsync(() => live.State.IsConnected);
+        var live = await replacements.StartAsync(
+            boards.BarnId,
+            model,
+            setup =>
+            {
+                if (queue.Count == 1)
+                {
+                    onSwitch?.Invoke();
+                }
+
+                return new FakeBoardParts(queue.Dequeue()).Build(setup.BoardId, model);
+            },
+            John,
+            Cancel);
+        if (waitForContact)
+        {
+            await Wait.UntilAsync(() => live.State.IsConnected);
+        }
+
+        await GiveAnAddressAsync(boards, live);
         return (replacements, boards.App.Services.GetRequiredService<BoardReplacement>(), live);
+    }
+
+    // The address step saved: the new board's row has an address (a fake board answers without one).
+    private static async Task GiveAnAddressAsync(TwoBoards boards, LiveBoard candidate)
+    {
+        await using var db = await boards.Factory.CreateDbContextAsync(Cancel);
+        await db.Boards.Where(b => b.Id == candidate.BoardId).ExecuteUpdateAsync(b => b.SetProperty(x => x.Host, "192.168.1.60"), Cancel);
     }
 
     private static async Task<(BoardReplacePlan Plan, ReplaceMapping Mapping)> PlanAsync(

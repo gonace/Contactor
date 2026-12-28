@@ -28,7 +28,8 @@ public sealed partial class BoardReplacements : IDisposable
     // The boards being replaced that are held for their address, by the old board's id. Under _lock.
     private readonly HashSet<int> _held = [];
 
-    // One start, cancel or hold at a time.
+    // One start, cancel, hold or replace at a time. Always taken before BoardRemoval's gate, never after it: a start and a
+    // cancel take that one inside this one (CancelAddingAsync), and so does a replace (OneAtATimeAsync).
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public BoardReplacements(BoardRegistry registry, BoardRemoval removal, ILogger<BoardReplacements> logger)
@@ -166,6 +167,26 @@ public sealed partial class BoardReplacements : IDisposable
             {
                 _registry.Find(boardId)?.Release();
             }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/>, the replace (<see cref="BoardReplacement"/>), while no start, cancel or hold runs, so
+    /// a hold never lands in the middle of a replace: one before it is seen by it, one after it finds no new board. Never
+    /// call this class's other methods from <paramref name="work"/>, but <see cref="Find"/> and <see cref="Done"/>: they
+    /// would wait for it.
+    /// </summary>
+    internal async Task<T> OneAtATimeAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await work();
         }
         finally
         {

@@ -507,11 +507,17 @@
   <data name="Boards.Replace.Changed" xml:space="preserve">
     <value>Något har ändrats på {0} sedan du började. Gå igenom granskningen igen.</value>
   </data>
+  <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
+    <value>Något ändrades medan {0} stoppades. Dess reläer är avstängda. Gå igenom granskningen igen.</value>
+  </data>
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} kunde inte bytas. Inget ändrades.</value>
   </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} har tappat kontakten, så dess reläer kunde inte stängas av. Inget byttes.</value>
+  </data>
+  <data name="Boards.Replace.NewBoardOffline" xml:space="preserve">
+    <value>Det nya kortet för {0} svarar inte, så inget byttes. Gå tillbaka till dess adress och se att det står Kortet är anslutet.</value>
   </data>
   <data name="Boards.Replace.NoNewBoard" xml:space="preserve">
     <value>Det nya kortet finns inte längre. Börja om från första steget.</value>

@@ -544,11 +544,17 @@
   <data name="Boards.Replace.Changed" xml:space="preserve">
     <value>Something changed on {0} since you started. Check the review again.</value>
   </data>
+  <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
+    <value>Something changed while {0} was being stopped. Its relays are off. Check the review again.</value>
+  </data>
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} couldn't be replaced. Nothing changed.</value>
   </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} has lost contact, so its relays couldn't be turned off. Nothing was replaced.</value>
+  </data>
+  <data name="Boards.Replace.NewBoardOffline" xml:space="preserve">
+    <value>The new board for {0} doesn't answer, so nothing was replaced. Go back to its address and check that it says Board online.</value>
   </data>
   <data name="Boards.Replace.NoNewBoard" xml:space="preserve">
     <value>The new board isn't there any more. Start again from the first step.</value>
