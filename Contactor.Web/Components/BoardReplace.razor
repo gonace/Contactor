@@ -93,7 +93,7 @@
                             BusyChanged="busy => _stepBusy = busy" ErrorChanged="error => _error = error" ChooseModel="() => Back(StepWhere)"
                             Saving="HoldIfOldAddressAsync">
                 <Note>
-                    @if (BoardReplacements.IsSameHost(old.Endpoint, new BoardEndpoint(_whereFields.Host, 0)))
+                    @if (Replacements.IsHeld(Id) && BoardReplacements.IsSameHost(old.Endpoint, new BoardEndpoint(_whereFields.Host, 0)))
                     {
                         <p class="info">@Texts["Boards.Replace.SameAddress", old.Name]</p>
                     }
@@ -121,7 +121,8 @@
         }
         else if (_plan is { } plan)
         {
-            <ReplaceReviewStep @ref="_reviewStep" BoardName="@old.Name" Old="saved" Names="_names" Plan="plan" HasContact="old.State.IsConnected" />
+            <ReplaceReviewStep @ref="_reviewStep" BoardName="@old.Name" Old="saved" Names="_names" Plan="plan" HasContact="old.State.IsConnected"
+                               IsPaused="Replacements.IsHeld(Id)" Busy="Busy" Unpause="UnpauseAsync" />
         }
     </main>
 
@@ -241,6 +242,7 @@
     // "Replace the board" sends both.
     private BoardReplacePlan? _plan;
     private int? _plannedFor;
+    private string? _plannedModel;
 
     private LiveBoard? Old => Registry.Find(Id);
 
@@ -470,10 +472,36 @@
     }
 
     // Before "Where is the board?" points the new board at an address: the old board's own address holds the old board
-    // until "Cancel" or the replace, so the two never compete for it.
+    // until "Cancel" or the replace, so the two never compete for it; another host lets it go again, so a typo doesn't
+    // leave a working board paused. A board on this computer (the simulator's, the demo's) is never held.
     private async Task HoldIfOldAddressAsync(BoardEndpoint endpoint)
     {
         await Replacements.HoldIfOldAddressAsync(Id, endpoint, CancellationToken.None);
+    }
+
+    // The review's "Turn off its relays first": the old board's pause ends and it connects again, so the replace turns
+    // its relays off first if it answers at the press; if it doesn't, the review says so in red.
+    private async Task UnpauseAsync()
+    {
+        if (Busy || _step != StepReview)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Replacements.ReleaseAsync(Id, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Letting the old board go during a board replace failed");
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task ToKeepAsync()
@@ -545,9 +573,10 @@
 
     private async Task MakePlanAsync()
     {
-        var candidateId = Candidate?.BoardId;
-        _plan = candidateId is null ? null : await Replacement.PlanAsync(Id, _choices, Mapping, CancellationToken.None);
-        _plannedFor = _plan is null ? null : candidateId;
+        var candidate = Candidate;
+        _plan = candidate is null ? null : await Replacement.PlanAsync(Id, _choices, Mapping, CancellationToken.None);
+        _plannedFor = _plan is null ? null : candidate?.BoardId;
+        _plannedModel = _plan is null ? null : candidate?.Model?.Id;
         if (_plan is null)
         {
             _error = Texts["Boards.Replace.NoNewBoard"];
@@ -588,7 +617,7 @@
     // nothing is replaced.
     private async Task ReplaceAsync()
     {
-        if (Busy || _step != StepReview || _user is null || _plan is not { } shown || _plannedFor is not { } candidateId)
+        if (Busy || _step != StepReview || _user is null || _plan is not { } shown || _plannedFor is not { } candidateId || _plannedModel is not { } modelId)
         {
             return;
         }
@@ -599,7 +628,7 @@
         BoardReplaceResult? result = null;
         try
         {
-            result = await SendReplaceAsync(shown, candidateId, _user.Email);
+            result = await SendReplaceAsync(shown, candidateId, modelId, _user.Email);
             if (result.Status == BoardReplaceStatus.SomethingChanged)
             {
                 await LoadOldAsync();
@@ -640,11 +669,11 @@
     }
 
     // The one call of the replace: the ticks, the mapping the selects show, and the plan the review showed, made for the
-    // new board candidateId.
-    private Task<BoardReplaceResult> SendReplaceAsync(BoardReplacePlan shown, int candidateId, string email)
+    // new board candidateId, a modelId. Anything else since (another new board, the new board offline, a change on the
+    // old board) comes back with its message, and nothing is replaced.
+    private Task<BoardReplaceResult> SendReplaceAsync(BoardReplacePlan shown, int candidateId, string modelId, string email)
     {
-        _ = candidateId;
-        return Replacement.ReplaceAsync(Id, _choices, Mapping, shown.Fingerprint, email, CancellationToken.None);
+        return Replacement.ReplaceAsync(Id, candidateId, modelId, _choices, Mapping, shown.Fingerprint, email, CancellationToken.None);
     }
 
     // "Cancel": the new board goes, the old board runs as before, and back to the board's page.
@@ -750,7 +779,8 @@
     }
 
     // The rules step comes or goes from the count as the new board's rules do; on the step, rules that went by themselves
-    // leave nothing to ask, so the page goes on. The review shows the old board's contact as it is now.
+    // leave nothing to ask, so the page goes on. The address step and the review show the old board's contact and pause
+    // as they are now.
     private async Task BoardChangedAsync(bool candidate)
     {
         using var language = Language.Use();
@@ -770,7 +800,7 @@
                     return;
                 }
 
-                if (_step is StepRules or StepMap or StepReview || RulesInCount != _rulesInCount)
+                if (_step is StepWhere or StepRules or StepMap or StepReview || RulesInCount != _rulesInCount)
                 {
                     StateHasChanged();
                 }

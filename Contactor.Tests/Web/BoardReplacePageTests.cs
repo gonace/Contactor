@@ -3,6 +3,7 @@ using Contactor.Boards;
 using Contactor.Boards.Velleman;
 using Contactor.Web.Components;
 using Contactor.Web.Features.Boards;
+using Contactor.Web.Features.Relays;
 using Contactor.Web.Persistence;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
@@ -78,8 +79,9 @@ public sealed class BoardReplacePageTests
         }
     }
 
-    // The new board at the old board's own address holds the old board. "Cancel", or leaving the guide any other way (the
-    // page closes when its circuit ends), takes the new board out and lets the old board connect again.
+    // A board on this computer (here the simulators) is never held, so the address note doesn't show. Held for the new
+    // board at its address, "Cancel", or leaving the guide any other way (the page closes when its circuit ends), takes
+    // the new board out and lets the old board connect again.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -95,12 +97,15 @@ public sealed class BoardReplacePageTests
             await ChooseAsync(page, "Velleman", "vm204");
             await page.ClickAsync(Button("Next"));
             await page.TypeAsync(PageRenderer.With("id", "host"), "127.0.0.1");
-            Assert.Contains("This is Workshop's own address.", await page.TextAsync(), StringComparison.Ordinal);
             await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
             await page.ClickAsync(Button("Next"));
             Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
+            Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
             var candidate = replacements.CandidateFor(1)!;
-            Assert.True(replacements.IsHeld(1));
+            Assert.False(replacements.IsHeld(1));
+            Assert.True(registry.Find(1)!.State.IsConnected);
+
+            await HoldAsync(boards);
             Assert.False(registry.Find(1)!.State.IsConnected);
 
             if (cancel)
@@ -128,6 +133,76 @@ public sealed class BoardReplacePageTests
                 page.Close();
             }
         }
+    }
+
+    // Held for the new board at its address, the address step says so; another host typed (a typo put right) lets the
+    // old board go at "Next", and it connects again.
+    [Fact]
+    public async Task Should_LetTheOldBoardGo_WhenAnotherHostIsTyped()
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204) = (boards.App, boards.Vm204);
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var replacements = app.Services.GetRequiredService<BoardReplacements>();
+        using var page = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        await ChooseAsync(page, "Velleman", "vm204");
+        await page.ClickAsync(Button("Next"));
+        await page.TypeAsync(PageRenderer.With("id", "host"), OldHost);
+        Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
+
+        await HoldAsync(boards, keepAddress: true);
+
+        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("This is Workshop's own address, so Contactor pauses the old board", StringComparison.Ordinal));
+
+        await page.TypeAsync(PageRenderer.With("id", "host"), "localhost");
+        Assert.DoesNotContain("own address", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.True(replacements.IsHeld(1));
+        await page.TypeAsync(PageRenderer.With("id", "port"), vm204.Port.ToString(CultureInfo.InvariantCulture));
+        await page.ClickAsync(Button("Next"));
+
+        Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
+        Assert.False(replacements.IsHeld(1));
+        Assert.False(registry.Find(1)!.IsHeld);
+
+        // Back at its simulator's address, it answers: its connection runs again.
+        registry.Find(1)!.SetEndpoint(new BoardEndpoint("127.0.0.1", boards.Vm201.Port));
+        await Wait.UntilAsync(() => registry.Find(1)!.State.IsConnected);
+        Assert.Empty(Errors(page));
+    }
+
+    // The old board paused for the new board at its address: the review says so, without the red warning, and its button
+    // ends the pause, so the old board answers again and the replace turns its relays off first.
+    [Fact]
+    public async Task Should_SayTheOldBoardIsPaused_AndTurnItsRelaysOffFirst_OnItsButton()
+    {
+        await using var boards = await SimulatedAsync();
+        var (app, vm204, relays) = (boards.App, boards.Vm204, boards.Relays);
+        var registry = app.Services.GetRequiredService<BoardRegistry>();
+        var replacements = app.Services.GetRequiredService<BoardReplacements>();
+        await app.Services.GetRequiredService<RelayControl>().TurnOnAsync(relays[3], John, Cancel);
+        await Wait.UntilAsync(() => (boards.Vm201.Outputs & 0b100) != 0);
+        using var page = await GuideToReviewAsync(app, vm204, _ => Task.CompletedTask);
+        Assert.Contains("Workshop's relays are turned off first.", await page.TextAsync(), StringComparison.Ordinal);
+
+        await HoldAsync(boards);
+
+        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("Workshop is paused while the new board uses its address", StringComparison.Ordinal));
+        var text = await page.TextAsync();
+        Assert.DoesNotContain("doesn't answer", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Workshop's relays are turned off first.", text, StringComparison.Ordinal);
+
+        await page.ClickAsync(Button("Turn off Workshop's relays first"));
+
+        Assert.False(replacements.IsHeld(1));
+        await Wait.UntilAsync(() => registry.Find(1)!.State.IsConnected);
+        await Wait.UntilAsync(async () => (await page.TextAsync()).Contains("Workshop's relays are turned off first.", StringComparison.Ordinal));
+        Assert.DoesNotContain("is paused", await page.TextAsync(), StringComparison.Ordinal);
+        await page.ClickAsync(Button("Replace the board"));
+
+        Assert.IsType<NavigationException>(Assert.Single(Errors(page)));
+        Assert.Equal(0, boards.Vm201.Outputs & 0b100);
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel);
+        Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
     }
 
     // "Where each goes" offers a relay only when no other row takes it and the plan allows it: never one the new board
@@ -177,6 +252,24 @@ public sealed class BoardReplacePageTests
         Assert.Equal("Leave out|Relay 2|Relay 3", await OffersAsync(page, 11));
         Assert.Equal("Leave out|Relay 1|Relay 2", await OffersAsync(page, 12));
         Assert.Equal("Leave out|Relay 2", await OffersAsync(page, 13));
+    }
+
+    // An address that isn't on this computer, so the old board at it can be held: the simulators answer only on
+    // 127.0.0.1, and a board there is never held.
+    private const string OldHost = "192.0.2.10";
+
+    // The new board at the old board's own address, as the address step's "Next" holds it: the old board moves to
+    // OldHost and is held there, then (unless keepAddress) goes back to its simulator's address while held, so it can
+    // answer once let go.
+    private static async Task HoldAsync(Simulated boards, bool keepAddress = false)
+    {
+        var old = boards.App.Services.GetRequiredService<BoardRegistry>().Find(1)!;
+        old.SetEndpoint(new BoardEndpoint(OldHost, boards.Vm201.Port));
+        Assert.True(await boards.App.Services.GetRequiredService<BoardReplacements>().HoldIfOldAddressAsync(1, new BoardEndpoint(OldHost, 80), Cancel));
+        if (!keepAddress)
+        {
+            old.SetEndpoint(new BoardEndpoint("127.0.0.1", boards.Vm201.Port));
+        }
     }
 
     private static Relay Relay(int id, int channel, string name) => new() { Id = id, BoardId = 1, Channel = channel, Name = name, IsActive = true, SortOrder = channel };

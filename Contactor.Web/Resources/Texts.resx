@@ -682,6 +682,9 @@
   <data name="Boards.Replace.Review.OldSettings" xml:space="preserve">
     <value>Settings on the old board itself (state after a power cut, its own timers) don't move.</value>
   </data>
+  <data name="Boards.Replace.Review.Paused" xml:space="preserve">
+    <value>{0} is paused while the new board uses its address, so its relays aren't turned off first. Whatever is on stays on.</value>
+  </data>
   <data name="Boards.Replace.Review.Running" xml:space="preserve">
     <value>Its schedule is running now ({0}).</value>
   </data>
@@ -712,12 +715,15 @@
   <data name="Boards.Replace.Review.TurnsOn" xml:space="preserve">
     <value>TURNS ON AS SOON AS THE NEW BOARD ANSWERS</value>
   </data>
+  <data name="Boards.Replace.Review.Unpause" xml:space="preserve">
+    <value>Turn off {0}'s relays first</value>
+  </data>
   <data name="Boards.Replace.RunsOn" xml:space="preserve">
     <value>{0} runs on until {1}. Replace {2} when it's done.</value>
     <comment>{0} is a group, {1} a time, {2} the board.</comment>
   </data>
   <data name="Boards.Replace.SameAddress" xml:space="preserve">
-    <value>This is {0}'s own address. Contactor leaves the old board alone until you replace it or cancel.</value>
+    <value>This is {0}'s own address, so Contactor pauses the old board until you replace it, cancel or type another address.</value>
   </data>
   <data name="Boards.Replace.Title" xml:space="preserve">
     <value>Replace board</value>
