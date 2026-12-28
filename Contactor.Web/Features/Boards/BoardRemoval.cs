@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Contactor.Boards;
 using Contactor.Web.Features.Groups;
@@ -32,9 +31,9 @@ public sealed record KeptOnRelay(int Channel, string Name, int ByChannel, string
 
 /// <summary>
 /// Takes a board out of the app, on its page in Settings, one removal at a time. From the person's confirm the board is
-/// closed to every new ON (<see cref="LiveBoard.CloseAsync"/>): no tap, schedule, input action or group step can turn a relay
-/// on. A board that answers then has its relays turned off: "All off" for that board
-/// (<see cref="RelayControl.TurnAllOffAsync"/>), its groups stopping in their order with their run-on times. Once the
+/// stopped (<see cref="BoardShutdown"/>): closed to every new ON (<see cref="LiveBoard.CloseAsync"/>), so no tap, schedule,
+/// input action or group step can turn a relay on. A board that answers then has its relays turned off: "All off" for that
+/// board (<see cref="RelayControl.TurnAllOffAsync"/>), its groups stopping in their order with their run-on times. Once the
 /// board shows every relay off, within <see cref="OffWait"/>, its live board is stopped and let go
 /// (<see cref="BoardRegistry.RemoveAsync"/>) and everything about it is deleted in one transaction, its events included.
 /// The same transaction logs who removed it, with no board, so that event stays: its name and model are saved in it.
@@ -44,24 +43,23 @@ public sealed record KeptOnRelay(int Channel, string Name, int ByChannel, string
 /// </summary>
 public sealed partial class BoardRemoval : IDisposable
 {
-    /// <summary>How long the board has to show every relay off before removing it is given up.</summary>
-    public static readonly TimeSpan OffWait = TimeSpan.FromSeconds(10);
+    /// <summary>How long the board has to show every relay off before removing it is given up (<see cref="BoardShutdown.OffWait"/>).</summary>
+    public static readonly TimeSpan OffWait = BoardShutdown.OffWait;
 
     /// <summary>
-    /// How much longer it waits when every relay shows off and only the board's report since the last command is missing.
+    /// How much longer it waits when every relay shows off and only the board's report since the last command is missing
+    /// (<see cref="BoardShutdown.ReportWait"/>).
     /// </summary>
-    public static readonly TimeSpan ReportWait = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan ReportWait = BoardShutdown.ReportWait;
 
-    /// <summary>How often the board's relays are looked at meanwhile.</summary>
-    public static readonly TimeSpan OffCheck = TimeSpan.FromMilliseconds(500);
+    /// <summary>How often the board's relays are looked at meanwhile (<see cref="BoardShutdown.OffCheck"/>).</summary>
+    public static readonly TimeSpan OffCheck = BoardShutdown.OffCheck;
 
     private readonly IDbContextFactory<ContactorDbContext> _dbFactory;
     private readonly BoardRegistry _registry;
-    private readonly RelayControl _control;
-    private readonly GroupSequencer _groups;
+    private readonly BoardShutdown _shutdown;
     private readonly RelayChanges _changes;
     private readonly LocalClock _clock;
-    private readonly TimeProvider _time;
     private readonly ILogger<BoardRemoval> _logger;
     private readonly IStringLocalizer<Texts> _texts;
 
@@ -82,11 +80,11 @@ public sealed partial class BoardRemoval : IDisposable
         _texts = texts;
         _dbFactory = dbFactory;
         _registry = registry;
-        _control = control;
-        _groups = groups;
+        // Its own, not from DI, on the TimeProvider and LocalClock given here: a test passes its own through
+        // ActivatorUtilities, and a registered one would wait on the system time.
+        _shutdown = new BoardShutdown(dbFactory, control, groups, clock, time, texts);
         _changes = changes;
         _clock = clock;
-        _time = time;
         _logger = logger;
     }
 
@@ -130,8 +128,7 @@ public sealed partial class BoardRemoval : IDisposable
             return [];
         }
 
-        var (_, kept) = await StoppingAsync(live, cancellationToken);
-        return kept;
+        return await _shutdown.KeptOnAsync(live, cancellationToken);
     }
 
     /// <summary>
@@ -175,23 +172,11 @@ public sealed partial class BoardRemoval : IDisposable
             var removed = false;
             try
             {
-                // Closed to every new ON, and every ON already under way has landed: none comes after the last look.
-                if (live is not null)
+                // Closed to every new ON from here on, its relays off when it answers.
+                var error = await _shutdown.StopAsync(live, name, turnOffFirst, userEmail, cancellationToken);
+                if (error is not null)
                 {
-                    await live.CloseAsync();
-                }
-
-                if (live is not null && live.State.IsConnected)
-                {
-                    var (error, lost) = await TurnOffAsync(live, name, userEmail, cancellationToken);
-                    if (error is not null && (turnOffFirst || !lost))
-                    {
-                        return error;
-                    }
-                }
-                else if (turnOffFirst)
-                {
-                    return LostText(name);
+                    return error;
                 }
 
                 // Nothing acts on the board from here on: its watches end, then its connection.
@@ -238,143 +223,8 @@ public sealed partial class BoardRemoval : IDisposable
         }
     }
 
-    private string LostText(string name)
-    {
-        return _texts["Boards.Remove.Lost", name];
-    }
-
-    // "All off" for the board, its groups stopping in their order with their run-on times, until the board shows every
-    // relay off and no group is stopping. The board is closed meanwhile, so nothing but a stop's run-on turns one on
-    // again; a relay that is on again all the same gets "All off" once more, which logs no "Off": only the first does.
-    // A relay the board controls by itself (BoardState.Unavailable) is left as it is: no OFF reaches it.
-    // A group still running on when the wait ends, or whose run-on ends after it, stops the removal. Returns why not,
-    // and whether that was a lost contact.
-    private async Task<(string? Error, bool Lost)> TurnOffAsync(LiveBoard live, string name, string userEmail, CancellationToken cancellationToken)
-    {
-        var boardId = live.BoardId;
-        try
-        {
-            var all = live.Capabilities.AllRelays;
-            await _control.TurnAllOffAsync(boardId, userEmail, cancellationToken);
-            var deadline = _clock.UtcNow + OffWait;
-            var kept = ChannelMask.None;
-            while (true)
-            {
-                // Under the board's group lock: no group step is half done (a trip's OFF sent, its run-on's ON not yet).
-                var ((state, reported), (stopping, keptOn)) = await _groups.ExclusiveAsync(
-                    boardId,
-                    async () => (live.ReadReported(), await StoppingAsync(live, cancellationToken)),
-                    cancellationToken);
-
-                // What it can't turn off: a relay the board controls by itself, and what the interlock keeps on above one
-                // that is on (the fan while the heater is). Both stay as they are, as the confirmation said.
-                kept = state.Unavailable | ChannelMask.Of(keptOn.Select(k => k.Channel));
-                var now = _clock.UtcNow;
-                if (!state.IsConnected)
-                {
-                    return (LostText(name), true);
-                }
-
-                var runOn = stopping.OrderByDescending(g => g.Off).FirstOrDefault();
-                if (runOn is not null && runOn.Off > now && (runOn.Off > deadline || now >= deadline))
-                {
-                    return (_texts["Boards.Remove.RunsOn", runOn.Name, _clock.ToLocal(runOn.Off).ToString("HH:mm", CultureInfo.InvariantCulture), name], false);
-                }
-
-                // A state from before the last command proves nothing: a relay may be on unseen.
-                var off = stopping.Count == 0 && (state.Relays & all).Except(kept).IsEmpty;
-                if (off && reported)
-                {
-                    return (null, false);
-                }
-
-                // The last OFF can go out just before the wait ends: the board then gets the time to report it.
-                if (now >= (off ? deadline + ReportWait : deadline))
-                {
-                    return (_texts["Boards.Remove.NotOff", name], false);
-                }
-
-                if (!reported)
-                {
-                    // Asked for: a board that reports only changes may have nothing to say by itself.
-                    await live.RefreshAsync(cancellationToken);
-                }
-
-                await Task.Delay(OffCheck, _time, cancellationToken);
-                if (!(live.State.Relays & all).Except(live.State.Unavailable | kept).IsEmpty)
-                {
-                    // Once more for what is still on, without logging it again: a group that is already stopping
-                    // carries on as it was.
-                    await _control.TurnAllOffAgainAsync(boardId, userEmail, cancellationToken);
-                }
-            }
-        }
-        catch (BoardNotConnectedException)
-        {
-            return (LostText(name), true);
-        }
-    }
-
-    // The board's groups that are stopping, each with when its last relay goes off: the run-on under way (or about to
-    // start, a step the board hasn't confirmed yet) and every run-on above it, each counted from the one below.
-    // A group whose stop waits for a relay the board controls by itself (GroupPlanner.HeldOn) isn't counted: it can't
-    // finish while that relay is on, and its relays that stay on are returned as kept on.
-    private async Task<(List<Stopping> Stopping, List<KeptOnRelay> KeptOn)> StoppingAsync(LiveBoard live, CancellationToken cancellationToken)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        var groups = await db.RelayGroups.AsNoTracking()
-            .Where(g => g.BoardId == live.BoardId)
-            .Include(g => g.Steps).ThenInclude(s => s.Members).ThenInclude(m => m.Relay)
-            .ToListAsync(cancellationToken);
-        var ids = groups.Select(g => g.Id).ToList();
-        var runtimes = await db.GroupRuntimes.AsNoTracking()
-            .Where(r => ids.Contains(r.GroupId) && r.Phase == GroupPhases.Stopping)
-            .ToDictionaryAsync(r => r.GroupId, cancellationToken);
-        var now = _clock.UtcNow;
-        var state = live.State;
-        List<Stopping> stopping = [];
-        List<KeptOnRelay> keptOn = [];
-        foreach (var group in groups)
-        {
-            var steps = GroupSteps.Of(group);
-            var held = GroupPlanner.HeldOn(steps, state);
-            var by = held.IsEmpty ? default : held.By[0].Relay;
-            keptOn.AddRange(held.Kept.Select(k => new KeptOnRelay(k.Relay.Channel, k.Relay.Name, by!.Channel, by.Name)));
-            if (!runtimes.TryGetValue(group.Id, out var runtime) || !held.IsEmpty)
-            {
-                continue;
-            }
-
-            // The lowest step that is, or is about to be, on (a step partly on, below the steps all on, counts): it runs
-            // on next, then each one above it.
-            var level = GroupPlanner.Level(steps, state);
-            if (GroupPlanner.Reach(steps, state) == level + 1)
-            {
-                level++;
-            }
-
-            var low = Math.Max(level, runtime.PendingOn ? runtime.PendingStep ?? 0 : 0);
-            low = Math.Min(low, steps.Count);
-            var above = steps.Take(Math.Max(low - 1, 0)).Sum(s => s.RunOnSec);
-            var off = runtime.NextStepAtUtc is { } next
-                ? Max(next, now).AddSeconds(above)
-                : now.AddSeconds(above + (low > 0 ? steps[low - 1].RunOnSec : 0));
-            stopping.Add(new Stopping(group.Name, off));
-        }
-
-        return (stopping, [.. keptOn.OrderBy(k => k.Channel)]);
-    }
-
-    private static DateTime Max(DateTime a, DateTime b)
-    {
-        return a > b ? a : b;
-    }
-
     // Who removed the board, and when: what its removal event says.
     internal sealed record RemovedBy(string UserEmail, DateTime AtUtc);
-
-    // A group that is stopping, and when its last relay goes off.
-    private sealed record Stopping(string Name, DateTime Off);
 
     // Everything about the board, in one transaction, children before what they point to: the foreign keys from an
     // input action, a group member and a relay's runtime and schedules to a relay are Restrict, so nothing is left to a

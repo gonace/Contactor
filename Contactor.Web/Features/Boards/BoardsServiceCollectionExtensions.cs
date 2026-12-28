@@ -9,7 +9,7 @@ public static class BoardsServiceCollectionExtensions
     /// The boards, through <see cref="BoardRegistry"/>: one <see cref="LiveBoard"/> per board's row, none until the
     /// setup guide chooses one (<see cref="BoardChoice"/>), their connections kept open by
     /// <see cref="BoardHostedService"/>, and what every board has in the app: its name, address and login, removing it
-    /// (<see cref="BoardRemoval"/>), and the Debugging setting.
+    /// (<see cref="BoardRemoval"/>, which stops it first with <see cref="BoardShutdown"/>), and the Debugging setting.
     /// </summary>
     public static IServiceCollection AddBoards(this IServiceCollection services, IConfiguration configuration)
     {
