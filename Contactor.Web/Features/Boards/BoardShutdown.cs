@@ -14,8 +14,9 @@ namespace Contactor.Web.Features.Boards;
 /// (<see cref="LiveBoard.CloseAsync"/>): no tap, schedule, input action or group step can turn a relay on. A board that
 /// answers then has its relays turned off: "All off" for that board (<see cref="RelayControl.TurnAllOffAsync"/>), its
 /// groups stopping in their order with their run-on times, until the board shows every relay off, within
-/// <see cref="OffWait"/>. A group still running on stops it, and the board is opened again. The caller holds its own
-/// gate, so one board change runs at a time.
+/// <see cref="OffWait"/>. A group still running on then means the board isn't stopped, and it is opened again. The
+/// caller holds its own gate, so one board change runs at a time. Not registered in DI: each caller makes its own on the
+/// <see cref="TimeProvider"/> and <see cref="LocalClock"/> it was given, so a test's clock reaches the waits.
 /// </summary>
 public sealed class BoardShutdown
 {

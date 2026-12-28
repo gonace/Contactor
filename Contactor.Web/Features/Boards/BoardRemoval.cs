@@ -80,7 +80,8 @@ public sealed partial class BoardRemoval : IDisposable
         _texts = texts;
         _dbFactory = dbFactory;
         _registry = registry;
-        // Its own, on the clock it was given: a test gives the removal a clock of its own.
+        // Its own, not from DI, on the TimeProvider and LocalClock given here: a test passes its own through
+        // ActivatorUtilities, and a registered one would wait on the system time.
         _shutdown = new BoardShutdown(dbFactory, control, groups, clock, time, texts);
         _changes = changes;
         _clock = clock;
