@@ -171,7 +171,7 @@ public sealed class BoardReplacePlanTests
         var old = Workshop();
         var board = SameSize with { Unavailable = ChannelMask.Of(2) };
 
-        // Heat (in Fan heater) may not have channel 2, so it takes nothing: Compressor (in no group) gets 2, not "twice".
+        // Heat (in Fan heater, kept with Fan) may not have channel 2, so it takes nothing: Compressor (in no group) gets 2, not "twice".
         var plan = Make(old, board, Mapping(old, board, relays: [(12, 2), (16, 2)]));
 
         Assert.Equal([new ReplaceRefusal(ReplaceRefusalKind.UnavailableForGroup, 12, 2)], plan.Refusals);
@@ -197,7 +197,7 @@ public sealed class BoardReplacePlanTests
     }
 
     [Fact]
-    public void Should_NeverGiveAGroupsRelay_ARelayTheNewBoardControlsByItself()
+    public void Should_NeverGiveAKeptGroupsRelay_ARelayTheNewBoardControlsByItself()
     {
         var old = Workshop();
         var board = SameSize with { Unavailable = ChannelMask.Of([2, 6]) };
@@ -207,13 +207,76 @@ public sealed class BoardReplacePlanTests
         Assert.True(plan.IsAllowed);
         Assert.Equal([12], plan.LeftOutRelayIds);
         Assert.True(plan.Relays.Single(r => r.RelayId == 16).Unavailable);
-        Assert.False(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, 12, 2));
-        Assert.True(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, 16, 2));
 
-        // Given by hand, it is refused; without groups kept it is allowed.
+        // Given by hand while Fan is kept, Fan heater is kept: it is refused, and step 4 doesn't offer it. Without groups
+        // kept it is allowed.
         var mapping = Mapping(old, board, relays: [(12, 2)]);
         Assert.Equal([new ReplaceRefusal(ReplaceRefusalKind.UnavailableForGroup, 12, 2)], Make(old, board, mapping).Refusals);
+        Assert.False(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, mapping, 12, 2));
+        Assert.True(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, mapping, 16, 2));
         Assert.True(BoardReplacePlan.Make(old, board, ReplaceChoices.All with { Groups = false }, mapping, Now, Stockholm).IsAllowed);
+        Assert.True(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All with { Groups = false }, mapping, 12, 2));
+    }
+
+    [Fact]
+    public void Should_LetAGroupsRelayTakeARelayTheNewBoardControlsByItself_WhenItsGroupIsLeftOut()
+    {
+        var old = Workshop();
+        var board = SameSize with { Unavailable = ChannelMask.Of(2) };
+
+        // Fan is left out, so Fan heater goes for too few relays, and Heat may have channel 2 on its own.
+        var mapping = Mapping(old, board, relays: [(11, null), (12, 2)]);
+        var plan = Make(old, board, mapping);
+
+        Assert.True(plan.IsAllowed);
+        Assert.True(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, mapping, 12, 2));
+        Assert.True(plan.Relays.Single(r => r.RelayId == 12).Unavailable);
+        Assert.Equal([FanHeater], plan.DeletedGroupIds);
+        Assert.Equal(new ReplaceGroupNote(FanHeater, [11], 1, 1), Assert.Single(plan.GroupNotes), new GroupNoteComparer());
+    }
+
+    [Fact]
+    public void Should_RefuseAGroupsRelayARelayTheNewBoardControlsByItself_WhenTheGroupIsKeptWithIt()
+    {
+        var old = Workshop();
+        var board = SameSize with { Unavailable = ChannelMask.Of(5) };
+
+        // Booth without Fan 1 and Fan 2 still has Paint and Lamp, so it is kept with Paint on channel 5: Paint is refused,
+        // although Booth without Paint would be left out. Without Lamp too, Booth goes and Paint may have channel 5.
+        var kept = Mapping(old, board, relays: [(13, null), (14, null), (15, 5)]);
+        Assert.Equal([new ReplaceRefusal(ReplaceRefusalKind.UnavailableForGroup, 15, 5)], Make(old, board, kept).Refusals);
+        Assert.False(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, kept, 15, 5));
+
+        var leftOut = Mapping(old, board, relays: [(13, null), (14, null), (15, 5), (18, null)]);
+        Assert.True(Make(old, board, leftOut).IsAllowed);
+        Assert.True(BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, leftOut, 15, 5));
+    }
+
+    [Fact]
+    public void Should_AgreeWithMayTake_AndKeepNoRelayTheNewBoardControlsByItselfInAGroup_ForEveryMapping()
+    {
+        var old = Workshop();
+        var board = SameSize with { Unavailable = ChannelMask.Of([3, 5]) };
+        int[] booth = [13, 14, 15, 18];
+
+        // Each of Booth's relays on its own channel or left out.
+        for (var leftOut = 0; leftOut < 1 << booth.Length; leftOut++)
+        {
+            var mapping = Mapping(old, board, relays: [.. booth.Select((id, i) => (id, (leftOut & (1 << i)) == 0 ? id - 10 : (int?)null))]);
+            var plan = Make(old, board, mapping);
+
+            foreach (var id in booth.Where((_, i) => (leftOut & (1 << i)) == 0))
+            {
+                var refused = plan.Refusals.Any(r => r.OldId == id);
+                Assert.Equal(!refused, BoardReplacePlan.MayTake(old, board, ReplaceChoices.All, mapping, id, id - 10));
+            }
+
+            if (plan.IsAllowed)
+            {
+                var unavailable = plan.Relays.Where(r => r.Unavailable).Select(r => r.RelayId).ToHashSet();
+                Assert.DoesNotContain(plan.Groups.SelectMany(g => g.Steps).SelectMany(s => s.RelayIds), unavailable.Contains);
+            }
+        }
     }
 
     [Fact]

@@ -20,7 +20,9 @@ namespace Contactor.Web.Features.Boards;
 /// <see cref="RelayGroup.MinMembers"/> relays left is left out, with its schedules and input actions, and a red note.</item>
 /// <item>A schedule goes with its relay or group; an input action with its input, relay or group, with a red note.</item>
 /// <item>A mapping is allowed when no new channel is taken twice, each is on the new board, and no relay of a group that
-/// is kept goes to a relay the new board controls by itself (<see cref="MayTake"/>).</item>
+/// is kept goes to a relay the new board controls by itself (<see cref="MayTake"/>). Which groups are kept is worked out
+/// first, counting every relay the mapping gives a channel on the new board, the refused ones too: a refusal only takes
+/// relays away, so a group left out by that count is left out by the plan, and its relays may have any channel.</item>
 /// <item>What comes on at once: the kept schedules whose run is going on now, as the scheduler reconciles at a
 /// reconnect (<see cref="SchedulerService.Decide"/>), with now floored to its minute as the scheduler floors it
 /// (<see cref="BoardScheduler.FloorToMinute"/>); a relay the new board controls by itself is skipped, as the
@@ -148,21 +150,33 @@ public sealed class BoardReplacePlan
     public string Fingerprint { get; }
 
     /// <summary>
-    /// Whether the old relay may go to the new relay <paramref name="channel"/>: the new board has it, and it isn't a relay
-    /// the new board controls by itself while the old relay is in a group and groups are kept. Step 4 offers only these;
-    /// whether another relay takes it is <see cref="Make"/>'s to check.
+    /// Whether the old relay may go to the new relay <paramref name="channel"/>, with the others where
+    /// <paramref name="mapping"/> puts them: the new board has it, and it isn't a relay the new board controls by itself
+    /// while the old relay is in a group that is kept. Whether the group is kept counts the old relay on
+    /// <paramref name="channel"/>, as <see cref="Make"/> counts it, so step 4 offers exactly what <see cref="Make"/>
+    /// allows for this relay; whether another relay takes the channel is <see cref="Make"/>'s to check. A change to another
+    /// relay can change the answer (leaving a group's relay out can drop the group, and giving one back can keep it), so step
+    /// 4 asks again after each change.
     /// </summary>
-    public static bool MayTake(ReplaceOldBoard old, ReplaceNewBoard board, ReplaceChoices choices, int relayId, int channel)
+    public static bool MayTake(ReplaceOldBoard old, ReplaceNewBoard board, ReplaceChoices choices, ReplaceMapping mapping, int relayId, int channel)
     {
         ArgumentNullException.ThrowIfNull(old);
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(choices);
+        ArgumentNullException.ThrowIfNull(mapping);
         if (channel < 1 || channel > board.RelayCount)
         {
             return false;
         }
 
-        return !(choices.Groups && board.Unavailable.Contains(channel) && IsGroupMember(old, relayId));
+        if (!choices.Groups || !board.Unavailable.Contains(channel))
+        {
+            return true;
+        }
+
+        var wanted = mapping.Relays.ToDictionary(p => p.Key, p => p.Value);
+        wanted[relayId] = channel;
+        return !KeptGroupMembers(old, board, choices, wanted).Contains(relayId);
     }
 
     /// <summary>The plan for these inputs, with <paramref name="nowUtc"/> for what comes on at once.</summary>
@@ -201,12 +215,16 @@ public sealed class BoardReplacePlan
 
         List<ReplaceRefusal> refusals = [];
 
+        // First the groups that are kept, then the relays: a relay of one of them is refused a relay the new board
+        // controls by itself.
+        var keptMembers = choices.Groups && !board.Unavailable.IsEmpty ? KeptGroupMembers(old, board, choices, mapping.Relays) : [];
+
         // The relays, by old channel so "taken twice" names the later one.
         var relayChannels = Place(
             old.Relays.OrderBy(r => r.Channel).ThenBy(r => r.Id).Select(r => r.Id),
             mapping.Relays,
             board.RelayCount,
-            (id, channel) => MayTake(old, board, choices, id, channel),
+            (id, channel) => !(board.Unavailable.Contains(channel) && keptMembers.Contains(id)),
             ReplaceRefusalKind.UnknownRelay,
             ReplaceRefusalKind.RelayOutOfRange,
             ReplaceRefusalKind.RelayTwice,
@@ -335,9 +353,19 @@ public sealed class BoardReplacePlan
             refusals, relays, inputs, analogInputs, groups, left, [.. keptScheduleIds.Order()], keptActionIds, actionNotes, groupNotes, turnsOn, fresh, fingerprint);
     }
 
-    private static bool IsGroupMember(ReplaceOldBoard old, int relayId)
+    // The relays of the groups that are kept when every relay the mapping gives a channel on the new board keeps it,
+    // refused or not. A relay refused (on a channel taken twice or one the new board controls by itself) takes none, so the
+    // groups the plan keeps are among these: a relay of one left out here is never in a kept group, wherever it goes.
+    private static HashSet<int> KeptGroupMembers(ReplaceOldBoard old, ReplaceNewBoard board, ReplaceChoices choices, IReadOnlyDictionary<int, int?> wanted)
     {
-        return old.Groups.Any(g => Steps(g).Any(s => s.Members.Any(m => m.RelayId == relayId)));
+        var oldRelayIds = old.Relays.Select(r => r.Id).ToHashSet();
+        var placed = wanted
+            .Where(p => oldRelayIds.Contains(p.Key) && p.Value is { } channel && channel >= 1 && channel <= board.RelayCount)
+            .ToDictionary(p => p.Key, p => p.Value!.Value);
+        return [.. old.Groups
+            .Where(g => Prune(g, placed, choices) is not null)
+            .SelectMany(g => g.Steps.SelectMany(s => s.Members))
+            .Select(m => m.RelayId)];
     }
 
     private static bool Twice(IEnumerable<int> ids)
