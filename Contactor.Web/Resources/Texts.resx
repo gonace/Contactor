@@ -550,6 +550,9 @@
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} couldn't be replaced. Nothing changed.</value>
   </data>
+  <data name="Boards.Replace.FailedRelaysOff" xml:space="preserve">
+    <value>{0} couldn't be replaced. Its relays are off; nothing else changed.</value>
+  </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} has lost contact, so its relays couldn't be turned off. Nothing was replaced.</value>
   </data>

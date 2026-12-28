@@ -219,7 +219,7 @@ public sealed class BoardReplacementTests
     }
 
     // A failure in the transaction (here the board's row can't be written) rolls everything back: both boards run as
-    // before, and the old one takes commands again.
+    // before, and the old one takes commands again. The message says its relays are off when the stop turned them off.
     [Fact]
     public async Task Should_RollBack_AndRunBothBoardsAsBefore_WhenSavingFails()
     {
@@ -236,7 +236,7 @@ public sealed class BoardReplacementTests
 
         var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
-        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "Barn couldn't be replaced. Nothing changed."), result);
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "Barn couldn't be replaced. Its relays are off; nothing else changed."), result);
         AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
         var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
         Assert.False(barn.IsClosed);
@@ -291,7 +291,7 @@ public sealed class BoardReplacementTests
         await Assert.ThrowsAnyAsync<BoardNotConnectedException>(() => boards.App.Services.GetRequiredService<RelayControl>().TurnOnAsync(relayId, John, Cancel));
         Assert.Empty(boards.Barn.Sent);
 
-        await replacements.CancelAsync(boards.BarnId, John, Cancel);
+        Assert.True(await replacements.CancelAsync(boards.BarnId, candidate.BoardId, John, Cancel));
 
         Assert.False(barn.IsHeld);
         await Wait.UntilAsync(() => connection.Running && barn.State.IsConnected);
@@ -323,6 +323,88 @@ public sealed class BoardReplacementTests
         Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
         Assert.True(barn.IsHeld);
         Assert.False(barn.State.IsConnected);
+    }
+
+    // An old board without contact at the press had nothing turned off: a failure in the transaction changes nothing.
+    [Fact]
+    public async Task Should_SayNothingChanged_WhenSavingFailsForAnOldBoardWithoutContact()
+    {
+        var lost = FakeRelayBoard.LostContact(relayCount: 4, inputCount: 2);
+        await using var boards = await TwoBoards.StartAsync(lost);
+        var (_, replacement, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var plan = await PlanAsync(boards.App, replacement, boards.BarnId, candidate, ReplaceChoices.All);
+        await using (var db = await boards.Factory.CreateDbContextAsync(Cancel))
+        {
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER keep_board BEFORE UPDATE OF \"Type\" ON \"Board\" BEGIN SELECT RAISE(ABORT, 'kept'); END;", Cancel);
+        }
+
+        var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
+
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.NotReplaced, "Barn couldn't be replaced. Nothing changed."), result);
+        Assert.Empty(lost.Sent);
+    }
+
+    // Another host typed before the new board has answered at the old board's: a typo, so the hold ends.
+    [Fact]
+    public async Task Should_ReleaseTheHold_WhenAnotherHostIsTyped_BeforeTheNewBoardAnsweredAtTheOldHost()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, _, candidate) = await StartAsync(boards, FakeRelayBoard.LostContact(relayCount: 4, inputCount: 2), waitForContact: false);
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        candidate.SetEndpoint(new BoardEndpoint("192.168.1.50", 80));
+        Assert.False(candidate.State.IsConnected);
+
+        Assert.False(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
+
+        Assert.False(barn.IsHeld);
+        Assert.False(replacements.IsHeld(boards.BarnId));
+    }
+
+    // Once the new board has answered at the old board's host, the device there is the new board: another host typed
+    // later keeps the hold, even when the new board has lost contact since, until Cancel.
+    [Fact]
+    public async Task Should_KeepTheHold_WhenAnotherHostIsTyped_AfterTheNewBoardAnsweredAtTheOldHost()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var newBoard = new FakeRelayBoard(relayCount: 4, inputCount: 2);
+        var (replacements, _, candidate) = await StartAsync(boards, newBoard);
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+        candidate.SetEndpoint(new BoardEndpoint("192.168.1.50", 80));
+        newBoard.SetConnected(false);
+        await Wait.UntilAsync(() => !candidate.State.IsConnected);
+        newBoard.SetConnected(true);
+        await Wait.UntilAsync(() => candidate.State.IsConnected);
+        newBoard.SetConnected(false);
+        await Wait.UntilAsync(() => !candidate.State.IsConnected);
+
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.51", 80), Cancel));
+
+        Assert.True(barn.IsHeld);
+        Assert.True(replacements.IsHeld(boards.BarnId));
+        Assert.True(await replacements.CancelAsync(boards.BarnId, candidate.BoardId, John, Cancel));
+        Assert.False(barn.IsHeld);
+    }
+
+    // A guide cancels only its own new board: with another guide's new board's id, nothing changes, its hold included.
+    [Fact]
+    public async Task Should_ChangeNothing_WhenCancellingAnotherNewBoard()
+    {
+        await using var boards = await TwoBoards.StartAsync();
+        var (replacements, _, candidate) = await StartAsync(boards, new FakeRelayBoard(relayCount: 4, inputCount: 2));
+        var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;
+        barn.SetEndpoint(new BoardEndpoint("192.168.1.50", 9760));
+        Assert.True(await replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel));
+
+        Assert.False(await replacements.CancelAsync(boards.BarnId, candidate.BoardId + 100, John, Cancel));
+
+        Assert.Same(candidate, replacements.CandidateFor(boards.BarnId));
+        Assert.Same(candidate, boards.App.Services.GetRequiredService<BoardRegistry>().Find(candidate.BoardId));
+        Assert.True(barn.IsHeld);
+        Assert.True(replacements.IsHeld(boards.BarnId));
     }
 
     // A board on this computer is the simulator's or the demo's, each on its own port: never held, whatever is typed.
@@ -409,7 +491,7 @@ public sealed class BoardReplacementTests
         Assert.Same(second, replacements.CandidateFor(boards.BarnId));
         Assert.True(second.IsUnfinished);
 
-        await replacements.CancelAsync(boards.BarnId, John, Cancel);
+        Assert.True(await replacements.CancelAsync(boards.BarnId, second.BoardId, John, Cancel));
 
         Assert.Null(replacements.CandidateFor(boards.BarnId));
         Assert.Null(registry.Find(second.BoardId));
@@ -551,14 +633,14 @@ public sealed class BoardReplacementTests
         var replacing = Task.Run(() => replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel), Cancel);
         await Wait.UntilAsync(() => switching.IsSet);
         var holding = replacements.HoldIfOldAddressAsync(boards.BarnId, new BoardEndpoint("192.168.1.50", 80), Cancel);
-        var cancelling = replacements.CancelAsync(boards.BarnId, John, Cancel);
+        var cancelling = replacements.CancelAsync(boards.BarnId, candidate.BoardId, John, Cancel);
         Assert.False(holding.IsCompleted);
         Assert.False(cancelling.IsCompleted);
         goOn.Set();
 
         Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.Replaced, null), await replacing);
         Assert.False(await holding);
-        await cancelling;
+        Assert.False(await cancelling);
         Assert.False(barn.IsHeld);
         Assert.False(replacements.IsHeld(boards.BarnId));
         await Wait.UntilAsync(() => barn.State.IsConnected);
@@ -707,7 +789,12 @@ public sealed class BoardReplacementTests
                     onSwitch?.Invoke();
                 }
 
-                return new FakeBoardParts(queue.Dequeue()).Build(setup.BoardId, model);
+                // Not at the old board's host (a fake connection starts at 192.168.1.50, as Barn's), as a new board
+                // starts with no address: only a test that points it there makes it answer there.
+                var parts = new FakeBoardParts(queue.Dequeue());
+                parts.Connection.DefaultEndpoint = new BoardEndpoint("192.168.1.60", 9760);
+                parts.Connection.SetEndpoint(parts.Connection.DefaultEndpoint);
+                return parts.Build(setup.BoardId, model);
             },
             John,
             Cancel);

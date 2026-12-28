@@ -513,6 +513,9 @@
   <data name="Boards.Replace.Failed" xml:space="preserve">
     <value>{0} kunde inte bytas. Inget ändrades.</value>
   </data>
+  <data name="Boards.Replace.FailedRelaysOff" xml:space="preserve">
+    <value>{0} kunde inte bytas. Dess reläer är avstängda, inget annat ändrades.</value>
+  </data>
   <data name="Boards.Replace.Lost" xml:space="preserve">
     <value>{0} har tappat kontakten, så dess reläer kunde inte stängas av. Inget byttes.</value>
   </data>

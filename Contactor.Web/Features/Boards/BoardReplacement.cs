@@ -307,9 +307,9 @@ public sealed partial class BoardReplacement
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Rolled back: nothing changed.
+            // Rolled back: nothing changed but what the stop did, the old board's relays off when it turned them off.
             LogFailed(ex, boardId);
-            return (NotReplaced(_texts["Boards.Replace.Failed", row.Name]), [], row.Name);
+            return (NotReplaced(_texts[turnOffFirst ? "Boards.Replace.FailedRelaysOff" : "Boards.Replace.Failed", row.Name]), [], row.Name);
         }
         finally
         {
