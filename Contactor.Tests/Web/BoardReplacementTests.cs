@@ -141,7 +141,7 @@ public sealed class BoardReplacementTests
 
         var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
-        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started. Check the review again."), result);
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started."), result);
         AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, candidate);
         Assert.True(boards.Barn.State.IsOn(1));
     }
@@ -551,7 +551,7 @@ public sealed class BoardReplacementTests
 
         var result = await replacement.ReplaceAsync(boards.BarnId, firstId, modelId, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
-        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started. Check the review again."), result);
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed on Barn since you started."), result);
         AssertUnchanged(boards, before, await SnapshotAsync(boards), replacements, second);
         Assert.True(boards.Barn.State.IsOn(1));
     }
@@ -606,7 +606,7 @@ public sealed class BoardReplacementTests
 
         var result = await replacement.ReplaceAsync(boards.BarnId, candidate.BoardId, candidate.Model!.Id, ReplaceChoices.All, plan.Mapping, plan.Plan.Fingerprint, John, Cancel);
 
-        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed while Barn was being stopped. Its relays are off. Check the review again."), result);
+        Assert.Equal(new BoardReplaceResult(BoardReplaceStatus.SomethingChanged, "Something changed while Barn was being stopped. Its relays are off."), result);
         Assert.Equal(1, changed);
         Assert.False(boards.Barn.State.IsOn(1));
         var barn = boards.App.Services.GetRequiredService<BoardRegistry>().Find(boards.BarnId)!;

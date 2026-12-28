@@ -511,10 +511,16 @@
     <value>Byt {0}…</value>
   </data>
   <data name="Boards.Replace.Changed" xml:space="preserve">
-    <value>Något har ändrats på {0} sedan du började. Gå igenom granskningen igen.</value>
+    <value>Något har ändrats på {0} sedan du började.</value>
   </data>
   <data name="Boards.Replace.ChangedWhileStopping" xml:space="preserve">
-    <value>Något ändrades medan {0} stoppades. Dess reläer är avstängda. Gå igenom granskningen igen.</value>
+    <value>Något ändrades medan {0} stoppades. Dess reläer är avstängda.</value>
+  </data>
+  <data name="Boards.Replace.CheckReview" xml:space="preserve">
+    <value>Gå igenom granskningen igen.</value>
+  </data>
+  <data name="Boards.Replace.CheckWhere" xml:space="preserve">
+    <value>Gå igenom var allt hamnar igen.</value>
   </data>
   <data name="Boards.Replace.Confirm" xml:space="preserve">
     <value>Byt kortet</value>

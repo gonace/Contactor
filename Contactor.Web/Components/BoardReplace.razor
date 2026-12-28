@@ -659,11 +659,13 @@
                 if (_plan is { IsAllowed: false })
                 {
                     await ToMapAsync();
-                    if (_plan is { IsAllowed: false })
-                    {
-                        message = Texts["Boards.Replace.Where.NotAllowed"];
-                    }
                 }
+
+                // What changed (e.g. "Its relays are off") first, then what to do on the step the guide is on now.
+                var next = _step != StepMap ? "Boards.Replace.CheckReview"
+                    : _plan is { IsAllowed: false } ? "Boards.Replace.Where.NotAllowed"
+                    : "Boards.Replace.CheckWhere";
+                message = $"{message} {Texts[next]}";
             }
 
             _error = message;

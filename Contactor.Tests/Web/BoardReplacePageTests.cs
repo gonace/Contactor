@@ -1,6 +1,7 @@
 using System.Globalization;
 using Contactor.Boards;
 using Contactor.Boards.Velleman;
+using Contactor.Boards.Waveshare;
 using Contactor.Web.Components;
 using Contactor.Web.Features.Boards;
 using Contactor.Web.Features.Relays;
@@ -61,7 +62,7 @@ public sealed class BoardReplacePageTests
         await page.ClickAsync(Button("Replace the board"));
 
         var text = await page.TextAsync();
-        Assert.Contains("Something changed on Workshop", text, StringComparison.Ordinal);
+        Assert.Contains("Something changed on Workshop since you started. Check the review again.", text, StringComparison.Ordinal);
         Assert.Contains("1 schedule: Lamp's", text, StringComparison.Ordinal);
         Assert.Empty(Errors(page));
         await using (var db = await factory.CreateDbContextAsync(Cancel))
@@ -330,6 +331,8 @@ public sealed class BoardReplacePageTests
 
         var text = await page.TextAsync();
         Assert.Contains("Where each goes", text, StringComparison.Ordinal);
+        Assert.Contains("Something changed on Workshop since you started. Check where each goes again.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Check the review again.", text, StringComparison.Ordinal);
         Assert.False(await page.HasAsync(PageRenderer.With("id", $"relay-{relays[4]}")));
         Assert.Empty(Errors(page));
         await page.ClickAsync(Button("Next"));
@@ -339,6 +342,53 @@ public sealed class BoardReplacePageTests
         await using (var db = await factory.CreateDbContextAsync(Cancel))
         {
             Assert.Equal("vm204", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
+        }
+    }
+
+    // A group made after the review, on two relays the new board's same channels take, one of which it controls by
+    // itself (a Waveshare (B) relay in linkage mode): the plan made again isn't allowed even on "Where each goes", so
+    // the page says both what the replace said and to choose again, the replace's own words first.
+    [Fact]
+    public async Task Should_SayWhatChanged_AndToChooseAgain_WhenWhereEachGoesIsStillNotAllowed()
+    {
+        await using var boards = await SimulatedAsync();
+        await using var waveshare = new WaveshareSimulator(WaveshareModels.Relay8B);
+        waveshare.Start();
+        await waveshare.SetRelayModeAsync(2, WaveshareApi.ModeLinkage);
+        var (app, relays) = (boards.App, boards.Relays);
+        using var page = await PageRenderer.StartAsync<BoardReplace>(app.Services, John, "John", new Dictionary<string, object?> { ["Id"] = 1 });
+        await ChooseAsync(page, WaveshareModels.Brand, WaveshareModels.Relay8B.Id);
+        await page.ClickAsync(Button("Next"));
+        await page.TypeAsync(PageRenderer.With("id", "host"), "localhost");
+        await page.TypeAsync(PageRenderer.With("id", "port"), waveshare.Port.ToString(CultureInfo.InvariantCulture));
+        await page.ClickAsync(Button("Next"));
+        var candidate = app.Services.GetRequiredService<BoardReplacements>().CandidateFor(1)!;
+        await Wait.UntilAsync(() => candidate.State.Unavailable.Contains(2));
+
+        // Its own step about the relay it controls by itself: left as it is, so the relay stays unavailable.
+        await page.ClickAsync(Button("Not now"));
+        Assert.Contains("What to keep", await page.TextAsync(), StringComparison.Ordinal);
+        await page.ClickAsync(Button("Next"));
+        await page.ClickAsync(Button("Next"));
+        Assert.Contains("Review and replace", await page.TextAsync(), StringComparison.Ordinal);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel))
+        {
+            var group = new RelayGroup { BoardId = 1, Name = "Heater", SortOrder = 1 };
+            group.AddStep("Fan", relays[1], startDelaySec: 1, runOnSec: 0);
+            group.AddStep("Heat", relays[2], startDelaySec: 1);
+            db.RelayGroups.Add(group);
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        await page.ClickAsync(Button("Replace the board"));
+
+        var text = await page.TextAsync();
+        Assert.Contains("Where each goes", text, StringComparison.Ordinal);
+        Assert.Contains("Something changed on Workshop since you started. Some of them can't go where they are. Check the red notes and choose again.", text, StringComparison.Ordinal);
+        Assert.Empty(Errors(page));
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<ContactorDbContext>>().CreateDbContextAsync(Cancel))
+        {
+            Assert.Equal("vm201", await db.Boards.Where(b => b.Id == 1).Select(b => b.Type).SingleAsync(Cancel));
         }
     }
 
